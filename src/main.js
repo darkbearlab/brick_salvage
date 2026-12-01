@@ -216,7 +216,6 @@ function thFight(c) {
 }
 function thEnd() {
   const R = TH.R, win = MODE.result === 'win', done = win && R.stage >= TR.RULES.stages;
-  if (win) TR.readBack(R, player);
   const got = win ? TR.harvest(R, TH.infos, TH.grunts) : null;
   if (win && !done) { thBench('loot', got); return; }
   if (done) TR.closePool(R);
@@ -1281,7 +1280,7 @@ AI.onEnemyDeath = (e) => {
   if (MODE.name === 'duel' && !enemies.some(e => e.alive) && !MODE.result) { MODE.endT = 3.4; MODE.result = 'win'; }
   if (MODE.name === 'theseus' && TH) {
     if (e.grunt) TH.grunts++;
-    if (!enemies.some(o => o.alive) && !MODE.result) { MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true; }   // 打完了：清掉還在飛的、地上的火（贏了才被炸死很冤）
+    if (!enemies.some(o => o.alive) && !MODE.result && player.alive) { MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true; TR.lockWin(TH.R, player); }   // 打完了：清掉還在飛的、地上的火（贏了才被炸死很冤）
   }
 };
 function showHud() {

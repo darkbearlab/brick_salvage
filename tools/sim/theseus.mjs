@@ -9,7 +9,7 @@ const RUNS = +(args.runs ?? 40), SEED = +(args.seed ?? 1), DT = 1 / 60, MAX_T = 
 const { G } = await import('../../src/core.js');
 const { arenaMap, loadMap } = await import('../../src/arena.js');
 const { ARENA_LAYOUT, resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
-const { collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
+const { hitMech, collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
 const { clearShots, makeGuns, updateShots } = await import('../../src/weapons.js');
 const { AI, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { CQ_ACES, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
@@ -136,6 +136,18 @@ function rulesTest() {
     const R = T.newRun(); let ok = true;
     for (R.stage = 1; R.stage <= RULES.stages; R.stage++) { const c = T.choices(R), names = c.flatMap(x => x.aces.map(p => p.name)); if (c.length !== 2 || new Set(names).size !== names.length || c.some(x => !x.aces.length || !DIFFS[x.diff])) ok = false; T.choose(R, c[0]); }
     check('每場兩組不同的對手', ok, R.used.join('、'));
+  }
+  { // 過關的那一刻鎖定耐久：之後的傷害、修理、開火都不影響結算
+    const R = T.newRun(); R.slots.wpnL = T.makeItem('wpn', 'shield');
+    const m = build(R), st = () => JSON.stringify(T.PART_SLOTS.map(s => R.slots[s] && [R.slots[s].k, R.slots[s].a]));
+    damagePart(m, 'torso', m.parts.torso.max * 0.9); damagePart(m, 'legs', 20); m.guns.armR.ammo = 100;
+    T.lockWin(R, m);
+    const saved = st(), hp = m.parts.torso.hp, sh = m.shield.hp;
+    damagePart(m, 'torso', 1e9); damagePart(m, 'legs', 1e9);
+    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) hitMech(m, 1e9, dx, dz, 5, 'kinetic');
+    m.parts.legs.hp = m.parts.legs.max; m.guns.armR.ammo = 0;
+    check('過關後不再受傷、不會被擊毀（連盾牌）', m.alive && m.parts.torso.hp === hp && m.shield.hp === sh && !m.parts.legs.broken, `軀幹 ${hp.toFixed(0)}`);
+    check('結算用過關那一刻的耐久和彈藥', st() === saved && near(R.slots.torso.k, 0.1) && R.slots.legs.k < 1 && R.slots.wpnR.a > 0);
   }
   { // 場地：點對稱、建築之間和外牆留得夠寬、出發點是空的、每次一樣
     const A = theseusArena(), { W, H, gap, edge, side } = TH_ARENA, B = A.buildings, area = B.reduce((s, b) => s + b[2] * b[3], 0);

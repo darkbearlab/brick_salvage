@@ -96,6 +96,10 @@ export function readBack(R, m) {
   }
 }
 
+// 達成過關條件的那一刻：記下現在的耐久和彈藥（結算就用這份），機體之後不再受傷
+//   演出還有幾秒，同一幀也可能還有別的傷害 → 沒有這個的話，同歸於盡時會「贏了但軀幹是 0」還能整備、修軀幹
+export function lockWin(R, m) { readBack(R, m); m.hpLock = true; }
+
 // ---------- 收穫 ----------
 // infos = 這場擊毀的王牌（onAceDestroyed 的 info）、grunts = 擊毀幾台雜魚；可以拿的放進 R.pool，壞掉的和雜魚直接變廢料
 export function harvest(R, infos, grunts = 0) {

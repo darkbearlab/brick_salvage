@@ -513,7 +513,7 @@ const lanceMassK = m => BAL.massImpulse ? Math.max(0.7, Math.min(1.4, (m.spec.ma
 // struck：照模型判定打中的部位（BAL.geoHit）；跟 forced 不一樣，軀幹的方向倍率、弱點標定、核心都照算。沒給就從攻擊方向抽一條射線
 export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null, power = dmg, splash = false, struck = null) {
   kb *= impulseK(m);
-  if (!m.alive) return null;
+  if (!m.alive || m.hpLock) return null;
   if (CL.who && CL.who !== m) m.lastHitBy = CL.who;   // 最後打中它的（combatlog.js att）
   if (m.takeK) dmg *= m.takeK;   // 承受傷害倍率（據點戰：甲殼巢的全隊耐久）
   // 蟲群：單發攻擊一次最多打掉一隻；爆風打到一大片
@@ -755,7 +755,9 @@ function coreBreak(m, name, dx, dz) {
   damagePart(m, name, 1e9, dx, dz);
   if (p.core.crit && name !== 'torso' && m.alive) damagePart(m, 'torso', 1e9, dx, dz);
 }
+// m.hpLock：耐久鎖定，什麼傷害都不算（拼裝連戰過關的那一刻起，theseus.js lockWin）
 export function damagePart(m, name, dmg, dx = 0, dz = 0) {
+  if (m.hpLock) return;
   if (m.grunt) name = 'torso';
   const p = m.parts[name];
   if (!m.alive || !p) return;
