@@ -5,7 +5,7 @@ import { clearPressed, input, padUi, updateInput } from './input.js';
 import { arenaMap, fadeBlocks, isSolid, occluders, layerCount, layerGrid, layerGroup, layerU, loadLayers, loadMap, mapId, randomOpenSpot, spreadPack, rayBlock, setLayer, tileC, tileR } from './arena.js';
 import { THEMES, rng } from './mapgen.js';
 import { TERRAINS, genStage, terrainOf } from './stagegen.js';
-import { bigArena, conquestArena } from './blockgen.js';
+import { bigArena, conquestArena, theseusArena } from './blockgen.js';
 import { clearConquest, conquestDeath, cqState, drawOverview, overviewStats, conquestHud, tierBars, focusMech, cqPickInfo, cqSpawnAt, cqJoin, updateOrderMark, ROLE_NAME, startConquestMirror, cqMirrorUpdate, postUpdate as cqPost, preUpdate as cqPre, setFocus, startConquest, teamList, updateConquest } from './conquest.js';
 import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
@@ -41,7 +41,7 @@ import { drawSensors, sensors, setSensorsVisible, updateSensors } from './sensor
 import { closeGarage, garage, openGarage } from './garage.js';
 import * as TR from './theseus.js';
 import { benchOpen, closeBench, openBench, summaryHtml } from './theseusui.js';
-import { forward, s2w, turning, view, w2s } from './camview.js';
+import { forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
 
@@ -100,6 +100,7 @@ const ARENA = arenaMap();
 function resetWorld(map = null) {
   if (benchOpen()) { closeBench(); garage.open = false; }
   clearEnemies();
+  unlockView();   // 拼裝連戰鎖住的視角：離開就換回設定的（還在這個模式的話 thWorld 會再鎖上）
   clearConquest(); G.noKillCam = false; $('cqOver').classList.add('hidden');
   $('cqPick').classList.add('hidden'); document.body.classList.remove('cqplay'); cqPickKey = ''; cqOrderKey = '';
   $('lobby').classList.add('hidden');
@@ -160,17 +161,31 @@ function startDuel(preset, diffKey) {
 }
 // ---------- 拼裝連戰（試玩，2026-12-01）：規則 theseus.js、畫面 theseusui.js ----------
 // 兩場之間：garage.open = true → 世界停住、機體搬進展示間（跟整備一樣），右邊是收穫 / 整備 / 選對手的面板
-// 戰鬥用遠征的新數值（heavy.js）和 64×48 的對戰場地；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
+// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js theseusArena，112×84）；撞牆、撞隊友不扣血（撞敵人照舊）；
+// 視角在一輪開始時選、整輪鎖定（TH.R.view）；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
 const TH_COLORS = [{ accent: 0xe07a2a, glow: 0xff5040 }, { accent: 0xb02840, glow: 0xff6080 }, { accent: 0x7a48c8, glow: 0xc090ff }, { accent: 0x4a9a3a, glow: 0xa0ff70 }, { accent: 0xd0a828, glow: 0xffe060 }, { accent: 0xc84898, glow: 0xff90d8 }];
 let TH = null;   // { R 這一輪, infos 這場擊毀的王牌, grunts 擊毀幾台雜魚, sweep 打完了、下一幀清掉飛行中的東西 }
 onAceDestroyed(i => { if (TH && MODE.name === 'theseus' && i.team === 'enemy') TH.infos.push(i); });
+const TH_MAP = theseusArena();
+// 先選視角（重新開始、再來一輪也要選）：選好才開始這一輪
 function startTheseus() {
-  TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false };
-  thBench('pick');
+  showMenu();
+  $('menu').classList.add('hidden');
+  const go = v => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false }; TH.R.view = v; thBench('pick'); };
+  const pick = ['fixed', 'turn'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
+  showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p>', [
+    ...pick, { label: '回主選單', run: () => { hidePanel(); showMenu(); } },
+  ]);
+}
+// 兩場之間和戰鬥共用：換到這個模式的場地、數值和這一輪的視角
+function thWorld() {
+  resetWorld(TH_MAP); applyHeavy();
+  MODE.name = 'theseus';
+  G.noCrashDmg = true;
+  lockView(TH.R.view);
 }
 function thBench(phase, got = null) {
-  resetWorld(); applyHeavy();
-  MODE.name = 'theseus';
+  thWorld();
   AI.sandbox = false; AI.passive = true;
   const R = TH.R, show = () => spawnPlayer(0, 0, 0, TR.loadoutOf(R));
   show();
@@ -186,8 +201,7 @@ function thBench(phase, got = null) {
 function thFight(c) {
   const R = TH.R;
   TR.choose(R, c);
-  resetWorld(); applyHeavy();   // resetWorld 會關掉面板
-  MODE.name = 'theseus';
+  thWorld();   // resetWorld 會關掉面板
   Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false });
   AI.sandbox = false; AI.passive = false; AI.diff = DIFFS[c.diff];
   spawnPlayer(SIDE_A.x, SIDE_A.z, Math.PI / 2, TR.loadoutOf(R));
@@ -1308,7 +1322,7 @@ const WATCH_LIMIT = 180;   // 觀戰一場最多幾秒（遊戲時間）
 const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : startBrainPack();
 function pause() {
   G.paused = true;
-  showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}<br>重新開始會從第 1 場重來` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
+  showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}・視角 ${VIEW_NAMES[TH.R.view]}<br>重新開始會從第 1 場重來（可以重選視角）` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
     { label: '繼續', primary: true, run: () => { hidePanel(); G.paused = false; } },
     { label: MODE.name === 'watch' ? '下一場' : '重新開始', run: restart },
     ...(MODE.name === 'duel' ? [{ label: '換對手', run: openDuelSetup }] : []),
@@ -1346,7 +1360,7 @@ function showResult(win) {
 const HELP = `<div class="help">
 <b>操作</b>WASD 移動・滑鼠瞄準・左鍵 / 右鍵 左右手・Q / E 左右背・按住 Space / Shift 推進滑行<br>G 整備・F 互動（遠征：開箱、撿武器、傳送門）・Esc 暫停<br>
 手把：左搖桿移動、右搖桿瞄準、LB / RB 左右開火、按住 RT 推進滑行、X / Y 切換左右的手臂 / 背部武器、A 互動 / 確認、B 取消、LT 或按下右搖桿 主動裝置、Back 整備、Start 暫停（設定裡可以換成任天堂配置：A 在右、B 在下）<br>
-<b>移動</b>有慣性：放開方向鍵會滑一段。冰面很滑、泥地很慢。按住推進就一直滑行、一直耗能量，途中可以轉向；放開後靠慣性滑一段，往反方向走會煞得比較快。能量用完要放開再按。擦到牆會沿著牆滑，正面撞上去會受傷（線上模式還是按一下推一段）<br>
+<b>移動</b>有慣性：放開方向鍵會滑一段。冰面很滑、泥地很慢。按住推進就一直滑行、一直耗能量，途中可以轉向；放開後靠慣性滑一段，往反方向走會煞得比較快。能量用完要放開再按。擦到牆會沿著牆滑，正面撞上去會停住、會受傷（拼裝連戰不會受傷）（線上模式還是按一下推一段）<br>
 <b>屬性</b>動能剋鏡面、化學剋複合、能量剋陶瓷；反過來會被擋下（藍白色火花）<br>
 <b>自動鎖定</b>（試玩，設定裡可以關）右手自己追鎖住的敵人，軀幹、鎖定區、左手和背部武器照你的視角：滑鼠轉向鎖最靠近畫面中間的、固定鏡頭鎖最靠近游標的（手把看右搖桿方向）。右手往右轉得多、往左轉得少，標記變橘色 = 轉不到，要自己轉過去。近戰武器和盾牌不會自己追。按住 C（手把：按下左搖桿）暫時解除，自己瞄<br>
 <b>部位</b>打中模型的哪裡就是哪裡，想打不同部位就換武器：狙擊、光束打正對的部位，霰彈灑很開，垂直飛彈打頭和背部，火焰、燒夷彈打腳。軀幹正面最硬、背面是弱點<br>
@@ -1621,7 +1635,8 @@ let lockZoom = 1, lastCd = 30, minimapYaw = '';
 const CAM_SPRING = [10, 6.5, 4.2];
 let camYawV = 0;
 const NO_FADE = new Set();
-const SH_PITCH = 0.663, CHASE_PITCH = 0.61, SH_DIST = 0.55, SH_FOOT = 0.9;   // SH_FOOT：越肩時腳底在畫面的哪裡（1 = 下緣，0.9 ≈ 離下緣 5% 畫面高）
+const SH_PITCH = 0.663, CHASE_PITCH = 0.61, SH_DIST = 0.55, SH_FOOT = 0.9, SH_BACK = 5;   // SH_BACK：越肩照鎖定距離算好之後，再往後拉幾格（2026-12-01）
+//   // SH_FOOT：越肩時腳底在畫面的哪裡（1 = 下緣，0.9 ≈ 離下緣 5% 畫面高）
 // 越肩鏡頭（滑鼠轉向）：仰角 38°（2026-12-01 從 35° 抬高一點）、距離 0.55 倍；據點戰觀戰的追尾鏡頭維持 35°（CHASE_PITCH）
 // 滑鼠轉向模式：遊戲中游標鎖住（點一下畫面才鎖得住，瀏覽器規定要有使用者動作）；離開遊戲畫面就放開
 // 鎖住時按 Esc 瀏覽器會直接放開、不送按鍵給網頁 → 被放開又還在玩 = 當作按了暫停
@@ -1835,7 +1850,8 @@ function step(t) {
     //   → 腳底到上緣看得到 cd · sin p · (1 / tan a − 1 / tan b)
     const R = Math.max(8, sensors.head?.lockRange ?? 18), h = camera.fov * Math.PI / 360, a = SH_PITCH - h, b = SH_PITCH + h * SH_FOOT;
     const per = a > 0.02 ? Math.sin(SH_PITCH) * (1 / Math.tan(a) - 1 / Math.tan(b)) : 1e9;
-    zoomWant = Math.max(1, (R + 2) / (camDist * SH_DIST * per));
+    const base = camDist * SH_DIST;
+    zoomWant = (Math.max(base, (R + 2) / per) + SH_BACK) / base;
   }
   lockZoom += (zoomWant - lockZoom) * (1 - Math.exp(-2.5 * raw));
   const dist = camDist * (1 - garageK * 0.45) * lockZoom;

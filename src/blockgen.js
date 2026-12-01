@@ -101,6 +101,34 @@ export function bigArena(seed = BIG_ARENA_SEED) {
   return { id: 'bigarena' + seed, W, H, grid, buildings, side };
 }
 
+// ---------- 拼裝連戰的場地（2026-12-01）：112 × 84，點對稱 ----------
+// 機動性變高（按住滑行每秒約 13 格）→ 長寬各放大到對戰場地（64 × 48）的 1.75 倍，建築散開：每棟之間至少 gap 格、離外牆 edge 格，滑得過去
+//   兩邊出發點（x = ±side, z = 0）周圍清空；正中央一棟長條建築擋住直線火力；固定種子 → 每次同一張（主題地圖還沒做）
+export const TH_ARENA = { W: 112, H: 84, side: 36, gap: 5, edge: 4, fill: 0.065, seed: 11, clearW: 9, clearH: 13 };
+const TH_SIZES = [[3, 3], [2, 4], [4, 2], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [2, 2], [6, 2], [2, 6]];
+export function theseusArena(T = TH_ARENA) {
+  const { W, H, gap } = T, R = rng(T.seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
+  const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : '.'));
+  const flip = ([c, r, w, h, f, s]) => [W - c - w, H - r - h, w, h, f, (s + 1) % 3];
+  const near = (a, b, g) => a[0] < b[0] + b[2] + g && b[0] < a[0] + a[2] + g && a[1] < b[1] + b[3] + g && b[1] < a[1] + a[3] + g;
+  const mid = [W / 2 - 1, H / 2 - 4, 2, 8, 3, 1], buildings = [mid];
+  const start = [W / 2 - T.side - T.clearW, H / 2 - T.clearH, T.clearW * 2, T.clearH * 2], keep = [start, flip([...start, 0, 0])];   // 出發點的空地
+  let area = mid[2] * mid[3];
+  for (let i = 0; i < 4000 && area < W * H * T.fill; i++) {
+    const [w, h] = TH_SIZES[ri(0, TH_SIZES.length - 1)];
+    const b = [ri(T.edge + 1, W - T.edge - 1 - w), ri(T.edge + 1, H - T.edge - 1 - h), w, h, ri(1, 3), ri(0, 2)], m = flip(b);
+    if (near(b, m, gap) || buildings.some(o => near(o, b, gap)) || keep.some(k => near(k, b, 0))) continue;
+    buildings.push(b, m); area += 2 * w * h;
+  }
+  // 兩片泥地（建築底下不鋪）
+  const inB = (c, r) => buildings.some(([x, y, w, h]) => c >= x && c < x + w && r >= y && r < y + h);
+  for (const [c0, r0, w, h] of [[30, 56, 10, 6], [33, 62, 6, 3]]) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
+    if (!inB(c, r)) grid[r][c] = 'm';
+    if (!inB(W - 1 - c, H - 1 - r)) grid[H - 1 - r][W - 1 - c] = 'm';
+  }
+  return { id: 'theseus' + T.seed, W, H, grid, buildings, side: T.side };
+}
+
 // ---------- 據點戰的大地圖（2026-11-27 第四版）：152 × 112，點對稱，大本營在左上 / 右下 ----------
 // 整張圖 = 一張「通道網」：只有通道（路 7 格寬、叢林小徑 5 格寬）、巢穴空地、營地、大本營走得到，其他全部填滿
 //   （打不壞的岩壁 '#'，夾一些深坑 'v'：擋路，但子彈、視線過得去）→ 沒有死路、沒有藏在叢林裡的小空地

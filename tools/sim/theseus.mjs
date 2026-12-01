@@ -18,6 +18,7 @@ const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applyHeavy } = await import('../../src/heavy.js');
+const { TH_ARENA, theseusArena } = await import('../../src/blockgen.js');
 const T = await import('../../src/theseus.js');
 const { RULES } = T;
 applyHeavy();
@@ -26,7 +27,9 @@ if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
 if (args.junk) RULES.junk = +args.junk;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-loadMap(arenaMap()); setLayout(ARENA_LAYOUT);
+// --old：以前的場地（64×48）、撞牆會受傷
+const MAP = args.old ? { ...arenaMap(), buildings: ARENA_LAYOUT, side: 26 } : theseusArena();
+loadMap(MAP); setLayout(MAP.buildings);
 const C = { accent: 0x2255ff, glow: 0x88aaff };
 
 // ---------- 規則測試 ----------
@@ -134,6 +137,15 @@ function rulesTest() {
     for (R.stage = 1; R.stage <= RULES.stages; R.stage++) { const c = T.choices(R), names = c.flatMap(x => x.aces.map(p => p.name)); if (c.length !== 2 || new Set(names).size !== names.length || c.some(x => !x.aces.length || !DIFFS[x.diff])) ok = false; T.choose(R, c[0]); }
     check('每場兩組不同的對手', ok, R.used.join('、'));
   }
+  { // 場地：點對稱、建築之間和外牆留得夠寬、出發點是空的、每次一樣
+    const A = theseusArena(), { W, H, gap, edge, side } = TH_ARENA, B = A.buildings, area = B.reduce((s, b) => s + b[2] * b[3], 0);
+    const has = ([c, r, w, h]) => B.some(b => b[0] === c && b[1] === r && b[2] === w && b[3] === h);
+    const tight = B.filter((a, i) => B.some((b, j) => j > i && Math.max(a[0] - b[0] - b[2], b[0] - a[0] - a[2], a[1] - b[1] - b[3], b[1] - a[1] - a[3]) < gap));
+    check('場地大小、點對稱', A.W === 112 && A.H === 84 && B.every(([c, r, w, h]) => has([W - c - w, H - r - h, w, h])) && A.grid.every((row, r) => row.every((t, c) => t === A.grid[H - 1 - r][W - 1 - c])), `${W}×${H}、建築 ${B.length} 棟（${(100 * area / W / H).toFixed(1)}%）`);
+    check('建築之間和外牆都夠寬', !tight.length && B.every(([c, r, w, h]) => c > edge && r > edge && c + w < W - edge && r + h < H - edge), `太近 ${tight.length} 棟`);
+    check('出發點附近是空的', [-1, 1].every(s => B.every(([c, r, w, h]) => { const x = s * side + W / 2, y = H / 2; return c + w <= x - 7 || c >= x + 7 || r + h <= y - 11 || r >= y + 11; })));
+    check('每次都是同一張', JSON.stringify(A) === JSON.stringify(theseusArena()));
+  }
   console.log(fail ? `\n${fail} 項失敗` : '\n全部通過');
   return fail;
 }
@@ -146,13 +158,13 @@ function fight(R, c) {
   for (const m of mechs.slice()) removeMech(m);
   enemies.length = 0;
   clearShots(); clearWrecks(); clearDevices(); resetBuildings();
-  G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; killed = [];
+  G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = !args.old; killed = [];
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
   const dummy = { x: 0, z: 0, alive: true, team: 'none' }, D = DIFFS[c.diff];
-  const me = spawnEnemy(dummy, T.loadoutOf(R), { x: -26, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
+  const me = spawnEnemy(dummy, T.loadoutOf(R), { x: -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
-  const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, { x: 26, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });
-  c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: 22, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
+  const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });
+  c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
   const all = [me, ...reds];
   let t = 0;
   while (t < MAX_T && me.alive && reds.some(e => e.alive)) {

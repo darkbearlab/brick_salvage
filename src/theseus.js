@@ -59,13 +59,15 @@ const START = { head: 'std', core: 'std', limbL: 'std', limbR: 'std', legs: 'bip
   armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' } };
 const idIn = (lo, slot) => slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : lo[gunSlot(slot)] ?? null;
 export function newRun(lo = START) {
-  const R = { stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0 };
+  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0 };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }
   R.originals = PART_SLOTS.filter(s => R.slots[s]).length;
   return R;
 }
 // 還裝在身上的原裝零件有幾個
 export const originalsLeft = R => PART_SLOTS.filter(s => R.slots[s] && !R.slots[s].from).length;
+
+// 一輪的視角（R.view）：'fixed' 固定俯視 / 'turn' 越肩，開始時選、整輪鎖定（camview.js lockView）；以後有計分時用它分組
 
 // 這台現在的配裝（parts.js 的 armor / skin / cond / ammo 都照部位記）
 export function loadoutOf(R) {

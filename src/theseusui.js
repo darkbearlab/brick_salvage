@@ -4,6 +4,7 @@
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec } from './parts.js';
 import { sfx } from './audio.js';
+import { VIEW_NAMES } from './camview.js';
 import * as T from './theseus.js';
 
 const $ = id => document.getElementById(id);
@@ -92,6 +93,7 @@ function infoHtml() {
   h += bar('總重量 / 腳部負重', S.total, S.legs.maxLoad, S.loadK > 1) + bar('手臂負重', S.armW, S.armLoad, S.armOver) + bar('背部負重', S.backW, S.core.backLoad, S.backOver);
   if (S.loadK > 1 || S.armOver || S.backOver) h += `<div class="note warn">${[S.loadK > 1 && '超重：移動變慢', S.armOver && '手臂超重：轉得慢、子彈較散', S.backOver && '背部超重：能量回復變慢'].filter(Boolean).join('<br>')}</div>`;
   h += `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　上半身轉速 <b>${S.turn.toFixed(1)}</b></div>`;
+  if (R.view) h += `<div class="line">視角 <b>${VIEW_NAMES[R.view]}</b>（這一輪鎖定）</div>`;
   h += `<div class="line">原裝零件 <b>${left}</b> / ${R.originals}</div>${left ? '' : '<div class="ship">最後一個原裝零件也換掉了。這台機體，還是原來那台嗎？</div>'}`;
   h += `<h4>庫存 ${R.stock.length} / ${R.cap}</h4>${R.stock.map(x => `<div class="bstock"><span>${name(x)}${T.isGear(x) ? '' : ` ${pc(x.k)}`}${x.a != null ? `・彈 ${pc(x.a)}` : ''}</span>${btn('junk', x.uid, `拆 +${n0(T.scrapOf(x))}`)}</div>`).join('') || '<div class="line dim">只放武器、晶片和主動裝置；放著不會自己修好</div>'}`;
   if (cost != null && U.phase !== 'pick') h += btn('cap', '', `多一格庫存（${cost} 廢料）`, R.scrap >= cost);
@@ -145,5 +147,5 @@ $('bench').addEventListener('click', e => {
 export function summaryHtml(R) {
   const rows = T.PART_SLOTS.filter(s => R.slots[s]).map(s => { const it = R.slots[s]; return `<tr><td>${T.SLOT_LABEL[s]}</td><td>${name(it)}</td><td>${origin(it)}</td></tr>`; }).join('');
   const left = T.originalsLeft(R);
-  return `<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}<table class="btable">${rows}</table>`;
+  return `${R.view ? `<p>視角 <b>${VIEW_NAMES[R.view]}</b></p>` : ''}<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}<table class="btable">${rows}</table>`;
 }

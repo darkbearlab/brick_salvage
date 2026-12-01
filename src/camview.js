@@ -6,10 +6,17 @@
 const KEY = 'bricksalvage.view';
 export const view = { mode: 'fixed', yaw: 0, aimDist: 9, sens: 1, smooth: 1 };   // smooth：鏡頭緩衝 0 低 / 1 中 / 2 高
 try { Object.assign(view, JSON.parse(localStorage.getItem(KEY)) ?? {}); view.yaw = 0; } catch { /* 用預設 */ }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode: view.mode, sens: view.sens, smooth: view.smooth })); } catch { /* 存不了就算了 */ } };
-export function setViewMode(mode) { view.mode = mode; if (mode === 'fixed') view.yaw = 0; save(); }
+// pref = 玩家在設定裡選的；拼裝連戰一輪中會鎖住視角（lockView），不動 pref、不存檔，離開模式就換回來（unlockView）
+let pref = view.mode, locked = false;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode: pref, sens: view.sens, smooth: view.smooth })); } catch { /* 存不了就算了 */ } };
+export function setViewMode(mode) { if (locked) return; view.mode = pref = mode; if (mode === 'fixed') view.yaw = 0; save(); }
 export function setViewSens(v) { view.sens = v; save(); }
 export function setViewSmooth(v) { view.smooth = v; save(); }
+export function lockView(mode) { locked = true; view.mode = mode; }
+export function unlockView() { if (locked) { locked = false; view.mode = pref; } }
+export const viewLocked = () => locked;
+export const prefView = () => pref;
+export const VIEW_NAMES = { fixed: '固定俯視', turn: '越肩' };
 export const turning = () => view.mode === 'turn';
 // 畫面方向 → 世界方向
 export function s2w(sx, sy) { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); return [sx * c + sy * s, -sx * s + sy * c]; }

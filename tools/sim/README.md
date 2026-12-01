@@ -66,7 +66,7 @@ node --import ./tools/sim/register.mjs tools/sim/parttest.mjs [--headless]
 node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless --test        # 規則測試
 node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless --runs 120    # 電腦自動打整輪
 ```
-用真的規則（`src/theseus.js`）和真的戰鬥，看每一場的勝率、整備前後的耐久、廢料、換了幾個零件、原裝剩幾個；`--keep` / `--junk` / `--revive` / `--grunt` 可以試不同的廢料數值。電腦不會為了零件改變打法，也沒有自動鎖定，只能當參考
+用真的規則（`src/theseus.js`）和真的戰鬥，看每一場的勝率、整備前後的耐久、廢料、換了幾個零件、原裝剩幾個；`--keep` / `--junk` / `--revive` / `--grunt` 可以試不同的廢料數值；`--old` = 以前的 64×48 場地、撞牆會受傷。電腦不會為了零件改變打法，也沒有自動鎖定，只能當參考
 
 ## 換電腦的大腦
 `--brainA` / `--brainB`：`src/brains/` 裡的名字或 .js 路徑（沒給 = 遊戲內建 AI）。怎麼寫大腦見 [BRAINS.md](BRAINS.md)。
