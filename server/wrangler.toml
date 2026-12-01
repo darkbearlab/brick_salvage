@@ -1,5 +1,5 @@
-# 線上據點戰的伺服器：只讓 Pages（brick-mecha.pages.dev，有密碼）透過 Durable Object 綁定進來
-name = "brick-mecha-server"
+# 從 brick-mecha 帶過來的線上伺服器（這個專案沒有部署）。名字不能改回 brick-mecha-server：那是舊專案正在用的伺服器，一部署就會蓋掉它
+name = "brick-salvage-server"
 main = "dist/worker.js"
 compatibility_date = "2025-11-01"
 workers_dev = false

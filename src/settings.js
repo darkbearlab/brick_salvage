@@ -1,6 +1,6 @@
 // ---------- 設定（畫面） ----------
 // 主選單、暫停選單的「設定」打開；分頁「畫面」：品質預設（高 / 中 / 低）+ 每一項各自調，最後是效能面板開關
-// 存在 localStorage（brickmecha.gfx）；模型桌效果沿用 post.js 自己存的（O 鍵也能切）
+// 存在 localStorage（bricksalvage.gfx）；模型桌效果沿用 post.js 自己存的（O 鍵也能切）
 // 沒列進來的（方塊明暗、碎片、焦痕、迷霧的視線多邊形）幾乎不花效能，就不給關
 import { renderer, resize, scene, sun } from './core.js';
 import { dioramaOn, setBloom, setDiorama, setMsaa, setTone } from './post.js';
@@ -13,7 +13,7 @@ import { setViewMode, setViewSens, setViewSmooth, view } from './camview.js';
 import { BAL } from './parts.js';
 import { autoCfg, setAuto } from './autolock.js';
 
-const KEY = 'brickmecha.gfx';
+const KEY = 'bricksalvage.gfx';
 // 每一項：選項（值、顯示文字）、說明（花在哪）
 const ITEMS = [
   { k: 'scale', name: '解析度', opts: [[1, '100%'], [0.85, '85%'], [0.7, '70%'], [0.5, '50%']], note: '畫面實際算幾成的像素再放大；顯卡吃不消時最有效' },
@@ -37,8 +37,8 @@ try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { /
 S.dio = dioramaOn();
 const save = () => { try { const { dio, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); } catch { /* 存不了就算了 */ } };
 
-// 戰鬥規則（存在 brickmecha.rules）：直接改 parts.js 的 BAL，馬上生效；線上模式的規則是伺服器的，不受影響
-const RULES_KEY = 'brickmecha.rules';
+// 戰鬥規則（存在 bricksalvage.rules）：直接改 parts.js 的 BAL，馬上生效；線上模式的規則是伺服器的，不受影響
+const RULES_KEY = 'bricksalvage.rules';
 try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; } catch { /* 用預設 */ }
 function setRule(k, v) { BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill })); } catch { /* 存不了就算了 */ } }
 

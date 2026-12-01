@@ -7,7 +7,7 @@
 //   關節（手臂的手肘、單腳的膝蓋 / 腳踝）：功能磚的底面 = 切開的高度、位置 = 轉軸；沒放 = 照外型自動算（model.js 的 autoJoints），畫面上用半透明的磚和一圈線標出來
 // 參考：整台機體半透明疊在旁邊（參考配裝 = 目前的玩家配裝，換成這個零件；菁英用菁英自己的）；武器預覽開關
 // 標示：命中判定（機體中心的圓柱，半徑 = 碰撞半徑，高 2.2）、這個零件的可編輯範圍（框外放不下去）
-// 存檔：草稿自動存在 localStorage（brickmecha.workshop）；「試穿」= 這次開著遊戲時把草稿套到所有機體；「匯出」= 下載 / 複製 JSON（給 Claude 合併進 src/shapes.js）
+// 存檔：草稿自動存在 localStorage（bricksalvage.workshop）；「試穿」= 這次開著遊戲時把草稿套到所有機體；「匯出」= 下載 / 複製 JSON（給 Claude 合併進 src/shapes.js）
 import * as THREE from 'three';
 import { renderer } from './core.js';
 import { CORES, ELITES, HEADS, LEGS, WEAPONS, loadLoadout } from './parts.js';
@@ -17,7 +17,7 @@ import { voxelBody } from './voxbody.js';
 import { PLAYER_COLORS } from './mech.js';
 
 const $ = id => document.getElementById(id);
-const KEY = 'brickmecha.workshop';
+const KEY = 'bricksalvage.workshop';
 const S = V / 2;   // 一顆細格（公尺）
 // 可編輯範圍（設計單位，部位本地座標，[x0, y0, z0, x1, y1, z1]）
 const BOUNDS = {
@@ -495,7 +495,7 @@ const exportJson = () => JSON.stringify({ version: 1, unit: 'boxes = 細格 1/32
 function download() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([exportJson()], { type: 'application/json' }));
-  a.download = `brickmecha-shapes-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  a.download = `bricksalvage-shapes-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   flash('已下載');

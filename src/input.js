@@ -19,7 +19,7 @@ export const input = {
   boostPressed: false, techPressed: false, pausePressed: false, resetPressed: false, passivePressed: false, garagePressed: false, interactPressed: false,
 };
 // 手把按鍵配置：xbox（A 在下、B 在右）/ nintendo（A 在右、B 在下）；X / Y 切換武器照位置（左邊的切左、上面的切右），兩種配置一樣
-const PAD_KEY = 'brickmecha.pad';
+const PAD_KEY = 'bricksalvage.pad';
 export const padCfg = { layout: 'xbox' };
 try { Object.assign(padCfg, JSON.parse(localStorage.getItem(PAD_KEY)) ?? {}); } catch { /* 用預設 */ }
 export function setPadLayout(v) { padCfg.layout = v; try { localStorage.setItem(PAD_KEY, JSON.stringify(padCfg)); } catch { /* 存不了就算了 */ } }

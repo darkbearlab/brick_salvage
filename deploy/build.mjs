@@ -1,6 +1,7 @@
+// （這個專案的網站還沒建立，見 wrangler.toml）
 // 打包測試網站：遊戲執行要的檔案（index.html、style.css、src/）複製到 deploy/dist
 //   部署：cd deploy && node build.mjs && npx wrangler pages deploy --branch main --commit-dirty=true
-//   密碼：npx wrangler pages secret put SITE_PASSWORD --project-name brick-mecha（值在 ../.secrets/site-password.txt，不進 git）
+//   密碼：npx wrangler pages secret put SITE_PASSWORD --project-name brick-salvage（值在 ../.secrets/site-password.txt，不進 git）
 import { cp, rm, mkdir } from 'node:fs/promises';
 const root = new URL('../', import.meta.url), out = new URL('./dist/', import.meta.url);
 await rm(out, { recursive: true, force: true });

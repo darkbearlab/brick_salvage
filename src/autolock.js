@@ -14,7 +14,7 @@ import { headStats } from './sensors.js';
 import { aimHeight } from './hitbox.js';
 import { flightTime, leadBy } from './weapons.js';
 
-const KEY = 'brickmecha.auto', LOST = 0.6, VEL_T = 0.2, KEEP = 0.7;
+const KEY = 'bricksalvage.auto', LOST = 0.6, VEL_T = 0.2, KEEP = 0.7;
 export const autoCfg = { on: true, lead: 0.6 };
 if (!HEADLESS) try { const s = JSON.parse(localStorage.getItem(KEY)) ?? {}; if (typeof s.on === 'boolean') autoCfg.on = s.on; if (Number.isFinite(s.lead)) autoCfg.lead = Math.max(0, Math.min(1, s.lead)); } catch { /* 用預設 */ }
 export function setAuto(k, v) { autoCfg[k] = v; try { localStorage.setItem(KEY, JSON.stringify(autoCfg)); } catch { /* 存不了就算了 */ } }

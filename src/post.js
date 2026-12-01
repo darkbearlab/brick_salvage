@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { GFX, renderer } from './core.js';
 import { flushVoxBodies } from './voxbody.js';
 
-const KEY = 'brickmecha.diorama';
+const KEY = 'bricksalvage.diorama';
 let on = !/[?&]flat\b/.test(location.search);
 try { const v = localStorage.getItem(KEY); if (v != null) on = v === '1'; } catch { /* 讀不到就用預設 */ }
 

@@ -437,7 +437,7 @@ function startEndless() {
   AI.sandbox = false; AI.passive = false; AI.diff = DIFFS.easy;
   spawnPlayer(0, 0, Math.PI);
   let best = 0;
-  try { best = +(localStorage.getItem('brickmecha.endlessBest') ?? 0) || 0; } catch { /* 沒有就 0 */ }
+  try { best = +(localStorage.getItem('bricksalvage.endlessBest') ?? 0) || 0; } catch { /* 沒有就 0 */ }
   EN = { t: 0, kills: 0, spawnT: 2, aceT: EN_ACE, mods: {}, best };
   for (let i = 0; i < 3; i++) enDrop();
   showHud();
@@ -539,7 +539,7 @@ function showEndlessResult() {
   G.paused = true;
   sfx.click();
   const best = Math.max(EN.best, EN.t), rec = EN.t > EN.best;
-  try { localStorage.setItem('brickmecha.endlessBest', String(best)); } catch { /* 存不了就算了 */ }
+  try { localStorage.setItem('bricksalvage.endlessBest', String(best)); } catch { /* 存不了就算了 */ }
   const mods = Object.entries(EN.mods).map(([k, n]) => `${MODS[k].name}${n > 1 ? ' ×' + n : ''}`).join('、') || '無';
   showPanel(rec ? '新紀錄' : '機體損毀', `撐了 <b>${mmss(EN.t)}</b>（最佳 ${mmss(best)}）・擊破 <b>${EN.kills}</b> 台・威脅 ${enLevel().toFixed(1)}<br>強化：${mods}`, [
     { label: '再來一次', primary: true, run: startEndless },

@@ -619,7 +619,7 @@ export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重�
 }
 
 // 存取玩家配裝
-const KEY = 'brickmecha.loadout';
+const KEY = 'bricksalvage.loadout';
 export function loadLoadout() {
   try {
     const lo = JSON.parse(localStorage.getItem(KEY));

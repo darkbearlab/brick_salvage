@@ -1,10 +1,6 @@
-# 測試網站（Cloudflare Pages，pages.dev 從台灣走台北機房）；部署方式見 build.mjs
-name = "brick-mecha"
+# 這個專案自己的測試網站（還沒建立；2026-12-01 從 brick-mecha 分出來）
+# 名字不能改回 brick-mecha：那是舊專案正在用的網站，一部署就會蓋掉它
+# 線上伺服器的綁定（ROOM → brick-mecha-server）已經拿掉，這個專案不連舊專案的伺服器
+name = "brick-salvage"
 pages_build_output_dir = "./dist"
 compatibility_date = "2025-11-01"
-
-# 線上據點戰：/ws 轉給伺服器 Worker（server/）的房間物件
-[[durable_objects.bindings]]
-name = "ROOM"
-class_name = "ConquestRoom"
-script_name = "brick-mecha-server"

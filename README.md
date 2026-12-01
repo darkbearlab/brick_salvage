@@ -1,3 +1,25 @@
+# Brick Salvage（暫名）
+
+以「拼裝連戰」為主的方塊機甲動作遊戲：打一場短戰鬥、拿走敵方沒壞的零件換到自己身上，再空投到下一場。
+2026-12-01 從 [top_down_brick_mecha](https://github.com/darkbearlab/top_down_brick_mecha) 的 `54c955c` 分出來，提交紀錄一起帶過來；
+除了移除紀錄裡的一個 Cloudflare 工具快取檔，分出來時內容完全一樣（因此 `73b6372` 之後的提交編號跟舊專案不同）。
+
+## 這個專案要做的事（依序）
+1. 手臂瞄準：軀幹和鎖定區跟著視角，左右手臂各自追目標（有自己的轉速和活動範圍）；背部武器跟著軀幹。先做玩家的單手，再做雙手，最後 AI 也用同一套
+2. 速度和重量感：起步、剎車、轉向、推進、後座力、鏡頭分開調。先把手感定下來，再調傷害和難度
+3. 清掉用不到的舊模式
+4. 主題地圖、更多關卡
+
+## 開發
+- 本機：`python tools/serve.py 8091`（舊專案用 8090，可以同時開著比較）
+- 拼裝連戰：規則 `src/theseus.js`（沒有畫面）、畫面 `src/theseusui.js`、流程在 `src/main.js`
+- 測試和自動對戰：[tools/sim/README.md](tools/sim/README.md)
+- 從舊專案搬修正：`git fetch legacy` 之後 `git cherry-pick <提交>`（`legacy` 只能讀，推不上去）
+- **部署設定不能指回 `brick-mecha` / `brick-mecha-server`**，那是舊專案正在用的網站和伺服器
+
+---
+以下是從舊專案帶過來的說明，還沒整理：
+
 # Brick Mecha（試玩場）
 
 俯視角方塊機器人動作，以電腦版為主（鍵盤滑鼠或手把雙搖桿）。硬派但節奏輕快。Three.js 0.160、ES modules、不需要建置。
