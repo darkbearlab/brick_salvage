@@ -252,6 +252,8 @@ html, body {
 .bsteps u { text-decoration: none; opacity: .5; } .bsteps u.on { opacity: 1; color: #7ff0ff; font-weight: 800; }
 .ship { color: #ffd060; font-weight: 700; line-height: 1.6; }
 .btable { border-collapse: collapse; width: 100%; font-size: 13px; } .btable td { padding: 4px 8px; border-top: 1px solid rgba(255,255,255,.1); text-align: left; }
+.brew { margin: 8px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,208,96,.35); background: rgba(255,208,96,.07); font-size: 13px; } .brew > b { color: #ffd060; margin-right: 8px; } .brew > span { opacity: .85; }
+.brew > div { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.08); } .brew u { text-decoration: none; opacity: .65; margin-right: 6px; } .brew em { font-style: normal; margin-left: 6px; color: #7ff0ff; } .brew small { display: block; opacity: .75; }
 .btable th { padding: 4px 8px; text-align: left; opacity: .65; font-weight: 400; }
 .broute { margin: 6px 0; padding-left: 20px; font-size: 13px; line-height: 1.7; text-align: left; list-style: none; } .broute .down { color: #ff8a70; }
 .brec { border-top: 1px solid rgba(255,255,255,.12); padding: 6px 0; text-align: left; } .brec summary { cursor: pointer; }

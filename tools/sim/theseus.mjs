@@ -155,6 +155,51 @@ async function rulesTest() {
     check('小兵戰：兩組的部隊類型和地形都不同、沒有王牌、不會連續同一張地圖', okWave && !same);
     check('路線記得小兵戰的部隊、地圖、波數、台數', R.route.length === 9 && R.route[0].force in FORCES && R.route[0].waves === 3 && R.route[0].grunts >= 6 && R.route[2].aces.length === 1);
   }
+  { // 關卡獎勵：每一關、兩條路線都有；取得方式不同；零件照規則
+    let bad = 0, sameMode = 0, dupIn = 0, useless = 0, tierBad = 0, gearBad = 0, none = 0, share = 0, n = 0; const modes = {}, kinds = {};
+    const tierOf = {}; for (const P of CQ_ACES) { for (const [s, id] of [['head', P.head], ['torso', P.core], ['legs', P.legs], ['wpn', P.armL], ['wpn', P.armR], ['back', P.backL], ['back', P.backR], ['gen', P.gen], ['jet', P.jet], ['device', P.device], ...(P.chips ?? []).map(c => ['chip', c])]) tierOf[`${s}:${id}`] = Math.min(tierOf[`${s}:${id}`] ?? 9, P.tier); }
+    for (const [i, S] of T.STAGES.entries()) for (let k = 0; k < 120; k++) {
+      const R = T.newRun(); R.stage = i + 1; R.slots.legs.k = 0.3;
+      const c = T.choices(R); n++;
+      if (c.length !== 2 || c.some(x => !x.reward)) { none++; continue; }
+      const [a, b] = c.map(x => x.reward);
+      if (a.mode === b.mode) sameMode++;
+      if (a.parts.some(p => b.parts.some(q => q.kind === p.kind))) share++;
+      for (const r of [a, b]) {
+        const M = T.REWARDS[r.mode]; modes[r.mode] = (modes[r.mode] ?? 0) + 1;
+        if (!M || r.parts.length !== M.n || r.scrap !== Math.round(S.scrap * M.scrap) || r.noDrops !== (S.kind === 'waves')) bad++;
+        if (new Set(r.parts.map(p => p.kind)).size !== r.parts.length) dupIn++;
+        for (const q of r.parts) {
+          kinds[q.kind] = (kinds[q.kind] ?? 0) + 1;
+          const fullK = T.isPower(q) || T.isGear(q);
+          if (!T.defOf(q) || T.defOf(q).low || (fullK ? q.k !== 1 : q.k < M.k[0] - 0.001 || q.k > M.k[1] + 0.001) || q.from?.name !== '關卡獎勵' || q.from.stage !== i + 1 || q.a != null && q.a !== q.k) bad++;
+          if (T.isGear(q) && S.kind !== 'ace') gearBad++;
+          if (T.ALL_SLOTS.some(s => T.kindOf(s) === q.kind && R.slots[s]?.id === q.id && R.slots[s].k >= q.k)) useless++;
+          if (q.kind !== 'arm' && tierOf[`${q.kind}:${q.id}`] > S.tier) tierBad++;
+        }
+      }
+    }
+    check('每一關的兩條路線都有獎勵（王牌戰也有），取得方式不同', !none && !sameMode && Object.keys(modes).length === 3, `${n} 次：${Object.entries(modes).map(([k, v]) => `${T.REWARDS[k].name} ${v}`).join('、')}`);
+    check('　零件數量、完整度、廢料照取得方式', !bad && !tierBad, Object.entries(kinds).map(([k, v]) => `${T.KIND_LABEL[k]} ${v}`).join('、'));
+    check('　同一份候選不會有兩個同類；晶片、裝置只在王牌戰；不給已經有而且沒有比較差的', !dupIn && !gearBad && !useless && kinds.chip > 0 && kinds.device > 0);
+    check('　兩條路線的零件類別大多不一樣', share / n < 0.05, `重複 ${(100 * share / n).toFixed(1)}%`);
+  }
+  { // 三種取得方式
+    const S = T.STAGES[0], mk = mode => { const R = T.newRun(); return [R, T.makeReward(R, S, mode)]; };
+    const [R1, r1] = mk('sure'), g1 = T.harvest(R1, [], 99, r1);
+    check('保底：拿到預覽的那個零件；廢料固定，擊毀幾台都一樣', R1.pool.length === 1 && R1.pool[0] === r1.parts[0] && R1.scrap === 110 && g1.grunts === 0 && !R1.offer.length);
+    const cnt = [0, 0, 0];
+    for (let k = 0; k < 3000; k++) { const [R2, r2] = mk('draw'), g = T.harvest(R2, [], 0, r2); if (R2.pool.length !== 1 || R2.pool[0] !== g.drawn || R2.scrap !== 121) cnt[0] = -1e9; cnt[r2.parts.indexOf(g.drawn)]++; }
+    check('抽選：只拿到 1 個、三個候選機率相同，沒抽到的不會變成廢料', cnt.every(v => Math.abs(v - 1000) < 110), cnt.join(' / '));
+    const [R3, r3] = mk('pick'); T.harvest(R3, [], 0, r3);
+    const before = R3.scrap, wrong = T.takeOffer(R3, 999999), still = R3.offer.length, it = T.takeOffer(R3, r3.parts[1].uid);
+    check('三選一：選之前拿不到；選 1 個，其他消失，不會變成廢料', before === 88 && wrong === null && still === 3 && it === r3.parts[1] && R3.pool.length === 1 && !R3.offer.length && R3.scrap === before);
+    check('　選過就不能再選', T.takeOffer(R3, r3.parts[0].uid) === null && R3.pool.length === 1);
+    const [R4, r4] = mk('pick'); T.harvest(R4, [], 0, r4); const none4 = T.takeOffer(R4, null); check('　可以都不拿', none4 === null && !R4.pool.length && !R4.offer.length && T.closePool(R4) === 0);
+    const R5 = T.newRun(); R5.stage = 3; const r5 = T.makeReward(R5, T.STAGES[2], 'sure'), e = ace('前線修理機'); e.halfBase = 1; const I5 = info(e), g5 = T.harvest(R5, [I5], 2, r5);
+    check('王牌戰：關卡獎勵 + 王牌沒壞的零件 + 雜魚的廢料', R5.pool.includes(r5.parts[0]) && R5.pool.length > 5 && g5.reward === 60 && g5.grunts === 16 && g5.junk > 0 && near(R5.scrap, 60 + 16 + g5.junk));
+    const R6 = T.newRun(); T.choose(R6, T.choices(R6)[0]); check('沒過關什麼都沒有；紀錄的路線不存獎勵', R6.scrap === 0 && !R6.pool.length && !R6.offer.length && !('reward' in T.recordOf(R6).route[0]));
+  }
   { // 強度一場比一場高、介於新手和普通之間
     const P = T.STAGES.filter(q => q.kind === 'waves').map(q => q.power), a = waveDiff(DIFFS, 0), b = waveDiff(DIFFS, 1), m = waveDiff(DIFFS, 0.5);
     check('小兵強度逐場提高', P.every((v, i) => v >= 0 && v <= 1 && (!i || v > P[i - 1])), P.join(' → '));
@@ -287,6 +332,7 @@ async function rulesTest() {
     check('紀錄只有視角、過了幾關（和總關數）、路線、最初和最後的構成', Object.keys(r).sort().join() === 'cleared,first,last,route,stages,v,view' && r.view === 'turn');
     check('　過了 1 關；路線包含最後輸掉的那一場', r.cleared === 1 && r.stages === 9 && r.route.length === 2 && r.route[0].force === c1.force && r.route[1].stage === 2 && r.route[1].map === c2.map);
     check('　最初的構成不會被後來的換裝改到；最後的記得來源', JSON.stringify(r.first) === first && r.first.gen.id === 'std' && r.first.head.from === null && r.last.head.from?.name === '前線修理機' && r.last.head.from.stage === 1 && r.last.head.id === 'dome');
+    // 最後一關：先存一筆，換裝後更新同一筆（下面的 replace）
     // 存檔：壞資料略過、最多 50 筆、最新的在前面、存不進去不會出錯
     const { loadRecords, saveRecord } = await import('../../src/threcords.js');
     const box = {}, old = globalThis.localStorage;
@@ -294,6 +340,8 @@ async function rulesTest() {
     for (let i = 0; i < 55; i++) saveRecord({ ...r, cleared: i });
     const L = loadRecords(), key = Object.keys(box)[0];
     check('存檔：最新的在前面、最多 50 筆', L.length === 50 && L[0].cleared === 54 && key.startsWith('bricksalvage.'));
+    saveRecord({ ...r, cleared: 99 }, true); const L2 = loadRecords();
+    check('　更新最新的那一筆：不會多一筆、其他不變', L2.length === 50 && L2[0].cleared === 99 && L2[1].cleared === L[1].cleared);
     box[key] = JSON.stringify([null, 5, { v: 1 }, r, { ...r, route: null }]); const some = loadRecords().length;
     box[key] = '{壞掉'; const none = loadRecords().length;
     globalThis.localStorage = { getItem: () => null, setItem: () => { throw new Error('滿了'); } };
@@ -390,7 +438,11 @@ for (let run = 0; run < RUNS; run++) {
     s.win++; s.end += total(R);
     for (const I of f.infos) { s.aces++; s.kills[I.cause] = (s.kills[I.cause] ?? 0) + 1; if (I.parts.some(p => p.slot === 'torso')) s.torso++; }
     s.broke += T.PART_SLOTS.filter(k => R.slots[k]?.k === 0).length;
-    const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts);
+    const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts, c.reward);
+    if (R.offer.length) {   // 三選一：挑比身上最差的那個好最多的
+      const gain = it => T.isGear(it) ? 0 : worth(it) - Math.min(...T.ALL_SLOTS.filter(q => T.kindOf(q) === it.kind).map(q => worth(R.slots[q])));
+      T.takeOffer(R, R.offer.slice().sort((a, b) => gain(b) - gain(a))[0].uid);
+    }
     s.loot += g.items;
     dress(R);
     T.closePool(R);

@@ -1,5 +1,6 @@
 // ---------- 拼裝連戰（忒修斯之船，2026-12-01 試玩版）：規則，沒有畫面 ----------
-// 一輪 9 場：大部分是純小兵戰（分好幾波從不同方向進場，thwaves.js），每 3 場有一場王牌戰（像頭目，拿得到零件）；小兵只給廢料
+// 一輪 9 場：大部分是純小兵戰（分好幾波從不同方向進場，thwaves.js），每 3 場有一場王牌戰（像頭目，敵人沒壞的零件都能拿）
+//   每一關都有「關卡獎勵」（選路線時就看得到）：保底的廢料 + 零件（保底 / 抽選 / 三選一）；小兵戰的小兵不另外給廢料。第 9 關也能先換上獎勵再結束
 // 流程：選對手 → 空投 → 打 → 收穫（換裝 / 放庫存）→ 剩下的拆成廢料 → 修理、補彈藥、升級庫存 → 下一場；一輪 RULES.stages 場
 //   收穫：敵方王牌沒壞的部位都可以拿（mech.js onAceDestroyed）；晶片 1 要頭還在、晶片 2 和主動裝置要軀幹還在
 //   廢料：壞掉的部位（junk）、沒拿的零件（keep）、雜魚；修理、補彈藥、升級庫存用同一種，可以留到下一場
@@ -24,7 +25,7 @@ export const RULES = {
   revive: 2, reviveTo: 0.5,   // 修自己壞掉的部位：價格 ×2、一次要修到一半（之後照一般價格）
   ammoFull: 40,     // 任何武器補滿彈藥（從 0 到滿）的廢料；拆掉還有彈藥的武器也照這個 × keep
   gear: 10,         // 拆掉一個晶片 / 主動裝置
-  grunt: 14,        // 每台雜魚（2026-12-02 從 8 提高：小兵戰變多，8 的話修理跟不上）
+  grunt: 8,         // 王牌戰的每台雜魚（小兵戰不照台數給）
   powerHp: 60,      // 發電機、噴射器的耐久（只用來算拆掉和修復的價格）
   cap: 2, capCost: [60, 100],   // 庫存格數、每多一格的價格（最多 2 + 2 格）
   backupK: 0.35,    // 備用零件的耐久（真的沒有腳 / 沒有武器可用又付不起時才給）
@@ -69,7 +70,7 @@ const START = { head: 'std', core: 'std', limbL: 'std', limbR: 'std', legs: 'bip
   armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' } };
 const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(lo) : slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : lo[gunSlot(slot)] ?? null;
 export function newRun(lo = START) {
-  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
+  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], offer: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }
   R.originals = BUILD_SLOTS.filter(s => R.slots[s]).length;
   R.first = buildOf(R);
@@ -124,9 +125,10 @@ export function lockWin(R, m) { readBack(R, m); m.hpLock = true; }
 
 // ---------- 收穫 ----------
 // infos = 這場擊毀的王牌（onAceDestroyed 的 info）、grunts = 擊毀幾台雜魚；可以拿的放進 R.pool，壞掉的和雜魚直接變廢料
-export function harvest(R, infos, grunts = 0) {
-  const got = { junk: 0, grunts: grunts * RULES.grunt, items: 0 };
-  R.pool = []; R.open = true; R.cleared = Math.max(R.cleared, R.stage);
+// reward = 關卡獎勵：抽選在這裡抽（got.drawn = 抽到的）、三選一放進 R.offer 等玩家選（takeOffer）
+export function harvest(R, infos, grunts = 0, reward = null, rand = Math.random) {
+  const got = { junk: 0, grunts: reward?.noDrops ? 0 : grunts * RULES.grunt, reward: reward?.scrap ?? 0, mode: reward?.mode ?? null, noDrops: !!reward?.noDrops, drawn: null, items: 0 };
+  R.pool = []; R.offer = []; R.open = true; R.cleared = Math.max(R.cleared, R.stage);
   for (const I of infos) {
     const lo = I.mech.loadout, from = { name: I.name, stage: R.stage }, alive = new Set(I.parts.map(p => p.slot));
     for (const p of I.parts) if (p.id && PART_SLOTS.includes(p.slot)) R.pool.push(makeItem(kindOf(p.slot), p.id, { k: Math.min(1, p.k), a: p.ammoMax ? p.ammo / p.ammoMax : null, armor: p.armor, skin: p.skin, from }));
@@ -142,8 +144,11 @@ export function harvest(R, infos, grunts = 0) {
     }
     R.kills++;
   }
+  if (reward?.mode === 'sure') R.pool.push(...reward.parts);
+  else if (reward?.mode === 'draw') R.pool.push(got.drawn = reward.parts[Math.floor(rand() * reward.parts.length)]);
+  else if (reward?.mode === 'pick') R.offer = reward.parts.slice();
   got.items = R.pool.length;
-  R.scrap += got.junk + got.grunts;
+  R.scrap += got.junk + got.grunts + got.reward;
   return got;
 }
 const take = (R, it) => { for (const L of [R.pool, R.stock]) { const i = L.indexOf(it); if (i >= 0) return { L, i }; } return null; };
@@ -188,7 +193,7 @@ export function scrapStock(R, it) {
 }
 export const poolScrap = R => R.pool.reduce((a, it) => a + scrapOf(it), 0);
 // 收穫結束：沒拿的全部拆掉
-export function closePool(R) { const v = poolScrap(R); R.scrap += v; R.pool = []; R.open = false; return v; }
+export function closePool(R) { const v = poolScrap(R); R.scrap += v; R.pool = []; R.offer = []; R.open = false; return v; }
 
 // ---------- 整備 ----------
 // 修理：{ cost 要多少、to 修到幾成 }；壞掉的一次要修到 reviveTo（廢料不夠就不能修）；其他的有多少修多少
@@ -294,27 +299,69 @@ export const canLaunch = R => !R.open && armed(R);
 // kind 'waves' 小兵戰：tier 小隊的階級、power 強度（0 新手 ~ 1 普通，thwaves.js waveDiff）、waves 幾波、size 每波台數 [最少, 最多]（thwaves.js makeWaves）；兩組的部隊類型和地形都不一樣
 // kind 'ace' 王牌戰：tiers 從哪幾階的王牌挑（parts.js CQ_ACES 的 tier）、aces 幾台、grunts 幾台雜魚
 //   diff 王牌戰的難度（ai.js DIFFS）
+// 兩種都有：tier 關卡獎勵的零件最高到第幾階、scrap 關卡獎勵的基本廢料
 export const STAGES = [
-  { kind: 'waves', tier: 1, power: 0, waves: 3, size: [2, 3] },
-  { kind: 'waves', tier: 1, power: 0.05, waves: 4, size: [2, 3] },
-  { kind: 'ace', tiers: [1], aces: 1, diff: 'easy', grunts: 2 },
-  { kind: 'waves', tier: 2, power: 0.1, waves: 4, size: [2, 3] },
-  { kind: 'waves', tier: 2, power: 0.12, waves: 4, size: [2, 3] },
-  { kind: 'ace', tiers: [1, 2], aces: 1, diff: 'normal', grunts: 2 },
-  { kind: 'waves', tier: 2, power: 0.15, waves: 5, size: [2, 3] },
-  { kind: 'waves', tier: 3, power: 0.2, waves: 5, size: [2, 3] },
-  { kind: 'ace', tiers: [1, 2], aces: 2, diff: 'normal', grunts: 1 },
+  { kind: 'waves', tier: 1, power: 0, scrap: 110, waves: 3, size: [2, 3] },
+  { kind: 'waves', tier: 1, power: 0.05, scrap: 150, waves: 4, size: [2, 3] },
+  { kind: 'ace', tier: 1, tiers: [1], scrap: 60, aces: 1, diff: 'easy', grunts: 2 },
+  { kind: 'waves', tier: 2, power: 0.1, scrap: 150, waves: 4, size: [2, 3] },
+  { kind: 'waves', tier: 2, power: 0.12, scrap: 150, waves: 4, size: [2, 3] },
+  { kind: 'ace', tier: 2, tiers: [1, 2], scrap: 80, aces: 1, diff: 'normal', grunts: 2 },
+  { kind: 'waves', tier: 2, power: 0.15, scrap: 185, waves: 5, size: [2, 3] },
+  { kind: 'waves', tier: 3, power: 0.2, scrap: 185, waves: 5, size: [2, 3] },
+  { kind: 'ace', tier: 3, tiers: [1, 2], scrap: 100, aces: 2, diff: 'normal', grunts: 1 },
 ];
 const GRUNT_POOL = ['scout', 'trooper', 'brawler', 'marksman'];
 const shuffle = (L, rand) => { const a = L.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-// 每一組 { kind, map（blockgen.js TH_MAPS）, diff, aces, grunts（王牌戰的雜魚）, force / waves（小兵戰）}
+// ---------- 關卡獎勵（每一關都有，選路線時就看得到；不是敵人掉的）----------
+// { mode, scrap 保底的廢料, parts 零件（候選）, noDrops 小兵戰：擊毀幾台都不另外給廢料 }；兩條路線的取得方式不一樣
+//   sure 保底：一個確定的零件；draw 抽選：3 個候選、機率相同，過關時抽 1 個；pick 三選一：過關後自己選 1 個（也可以不拿）
+//   n 幾個、k 零件剩幾成 [最少, 最多]（彈藥一樣；發電機、噴射器、晶片、裝置一定全新）、scrap 廢料倍率（× STAGES 的 scrap）
+//   沒抽到、沒選的就沒了，不會變成廢料
+export const REWARDS = {
+  sure: { name: '保底', n: 1, k: [0.6, 0.9], scrap: 1 },
+  draw: { name: '抽選', n: 3, k: [0.8, 1], scrap: 1.1 },
+  pick: { name: '三選一', n: 3, k: [0.5, 0.7], scrap: 0.8 },
+};
+// 零件從王牌的配裝挑（階級不超過這一關的 tier）：先抽類別（同一組裡不重複，盡量也不跟另一條路線的 used 重複）再抽型號
+//   晶片、主動裝置只出現在王牌戰的獎勵。身上已經有同一型、而且沒有比較差的不給
+const rewardSlots = S => S.kind === 'ace' ? ALL_SLOTS : BUILD_SLOTS;
+export function makeReward(R, S, mode, used = new Set(), rand = Math.random) {
+  const draw = L => L[Math.floor(rand() * L.length)], M = REWARDS[mode], [k0, k1] = M.k, pool = {}, SL = rewardSlots(S);
+  for (const P of CQ_ACES) if (P.tier <= S.tier) for (const s of SL) { const id = idIn(P, s); if (id && KINDS[kindOf(s)][id]) (pool[kindOf(s)] ??= new Set()).add(id); }
+  const full = kind => kind === 'chip' || kind === 'device' || POWER_SLOTS.includes(kind);
+  const parts = [];
+  for (let n = 0; n < M.n; n++) {
+    const k = Math.round((k0 + (k1 - k0) * rand()) * 20) / 20, kOf = kind => full(kind) ? 1 : k;
+    const useful = (kind, id) => !SL.some(s => kindOf(s) === kind && R.slots[s]?.id === id && R.slots[s].k >= kOf(kind));
+    const kinds = Object.keys(pool).filter(kind => !parts.some(q => q.kind === kind) && [...pool[kind]].some(id => useful(kind, id))), fresh = kinds.filter(kind => !used.has(kind));
+    const kind = draw(fresh.length ? fresh : kinds), id = draw([...pool[kind]].filter(q => useful(kind, q)));
+    parts.push(makeItem(kind, id, { k: kOf(kind), a: kOf(kind), armor: kind === 'chip' || kind === 'device' ? null : draw(['composite', 'ceramic', 'mirror']), from: { name: '關卡獎勵', stage: R.stage } }));
+  }
+  return { mode, scrap: Math.round(S.scrap * M.scrap), parts, noDrops: S.kind === 'waves' };
+}
+// 兩條路線各一份：取得方式一定不同
+function makeRewards(R, S, rand) {
+  const [m1, m2] = shuffle(Object.keys(REWARDS), rand), a = makeReward(R, S, m1, new Set(), rand);
+  return [a, makeReward(R, S, m2, new Set(a.parts.map(q => q.kind)), rand)];
+}
+// 三選一：選一個（uid）放進收穫區，或都不拿（null）；其他的消失。回傳選到的零件
+export function takeOffer(R, uid) {
+  const it = R.offer.find(q => q.uid === +uid) ?? null;
+  if (uid != null && !it) return null;
+  if (it) R.pool.push(it);
+  R.offer = [];
+  return it;
+}
+// 每一組 { kind, map（blockgen.js TH_MAPS）, diff, aces, grunts（王牌戰的雜魚）, reward 關卡獎勵, force / waves（小兵戰）}
 export function choices(R, rand = Math.random) {
   const S = STAGES[Math.min(R.stage, STAGES.length) - 1], out = [], seen = new Set(R.used);
   const draw = list => list[Math.floor(rand() * list.length)];
+  const rewards = makeRewards(R, S, rand);
   if (S.kind === 'waves') {
     const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== last), rand);
     const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain);
-    return [a, b].map((map, i) => ({ kind: 'waves', map, power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand) }));
+    return [a, b].map((map, i) => ({ kind: 'waves', map, power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), reward: rewards[i] }));
   }
   for (let n = 0; n < 2; n++) {
     const aces = [];
@@ -323,7 +370,7 @@ export function choices(R, rand = Math.random) {
       const P = draw(fresh.length ? fresh : all);
       seen.add(P.name); aces.push(P);
     }
-    out.push({ kind: 'ace', map: 'ace', diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)) });
+    out.push({ kind: 'ace', map: 'ace', diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)), reward: rewards[n] });
   }
   return out;
 }

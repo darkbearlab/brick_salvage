@@ -13,14 +13,16 @@ const $ = id => document.getElementById(id);
 const U = { open: false, R: null, phase: 'pick', slot: 'wpnL', got: null, options: [], cb: {} };
 export const benchOpen = () => U.open;
 export function openBench(R, phase, o = {}) {
-  U.open = true; U.R = R; U.phase = phase; U.got = o.got ?? null; U.options = o.options ?? []; U.cb = o;
-  if (phase === 'loot') U.slot = T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it) && upgrade(s, it))) ?? 'wpnL';
+  U.open = true; U.R = R; U.phase = phase; U.got = o.got ?? null; U.options = o.options ?? []; U.final = !!o.final; U.cb = o;
+  if (phase === 'offer') U.slot = fitSlot(R.offer[0]);
+  else if (phase === 'loot') U.slot = T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it) && upgrade(s, it))) ?? T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it))) ?? 'wpnL';
   else if (phase === 'prep') U.slot = T.BUILD_SLOTS.filter(s => R.slots[s]).sort((a, b) => R.slots[a].k - R.slots[b].k)[0];
   $('bench').classList.remove('hidden');
   render();
 }
 export function closeBench() { U.open = false; $('bench').classList.add('hidden'); }
 
+const fitSlot = it => T.ALL_SLOTS.find(s => T.fits(U.R, s, it)) ?? 'wpnL';
 const pc = v => `${Math.round(100 * v)}%`, n0 = v => Math.round(v);
 const hex = c => '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6);
 const upgrade = (slot, it) => { const c = U.R.slots[slot]; return !c || (T.isGear(it) ? false : it.k * T.itemMax(it) > c.k * T.itemMax(c) + 1); };
@@ -70,6 +72,18 @@ function slotsHtml() {
     return `<button data-act="slot" data-arg="${s}" class="${s === U.slot ? 'on' : ''}"><span>${T.SLOT_LABEL[s]}${n && U.phase !== 'pick' ? `<s>${n}</s>` : ''}</span><small>${it ? `${name(it)}${it.a != null ? `・彈藥 ${pc(it.a)}` : ''}` : '（空）'}</small>${it ? hpBar(it) : ''}</button>`;
   }).join('');
 }
+// 關卡獎勵的預覽（選路線時）：保底的廢料 + 怎麼拿到零件 + 每個（候選）零件
+const REWARD_HINT = { sure: '過關就拿到', draw: '過關時從這 3 個抽 1 個，機率相同', pick: '過關後自己選 1 個' };
+function rewardHtml(r) {
+  return `<div class="brew"><b>過關獎勵・${T.REWARDS[r.mode].name}</b><span>廢料 ${n0(r.scrap)} ＋ 零件（${REWARD_HINT[r.mode]}）</span>${r.parts.map(p => `<div><u>${T.KIND_LABEL[p.kind]}</u><b>${name(p)}</b>${T.isGear(p) ? '' : `<em>${pc(p.k)}</em>`}<small>${lines(p)}</small></div>`).join('')}</div>`;
+}
+// 三選一：過關後選一個（旁邊列出現在裝著的來比）
+function offerHtml() {
+  return `<h4>三選一：選一個零件，其他兩個會消失</h4>` + U.R.offer.map(it => {
+    const on = T.ALL_SLOTS.filter(s => T.kindOf(s) === it.kind).map(s => { const c = U.R.slots[s]; return `${T.SLOT_LABEL[s]}：${c ? `${name(c)}${T.isGear(c) ? '' : ` ${pc(c.k)}`}` : '（空）'}`; }).join('・');
+    return card(it, [btn('take', it.uid, '拿這個', true, 'primary')], T.KIND_LABEL[it.kind]).replace('</small>', `<br>現在　${on}</small>`);
+  }).join('') + btn('skip', '', '都不拿');
+}
 // 小兵戰的一組：部隊、地形、幾波、會出現的兵種和陣型（各波的方向不會先講）
 const powerText = p => `${Math.round(100 * (Number(p) || 0))}%`;   // 0% = 新手、100% = 普通
 const terrainName = map => TH_TERRAINS[TH_MAPS[map]?.terrain] ?? '';
@@ -77,14 +91,15 @@ const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑�
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
   return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.waves.length} 波共 ${waveUnits(c.waves)} 台</span></div>
-    <small>${F.desc}<br>${TERRAIN_DESC[TH_MAPS[c.map].terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}<br><q>沒有王牌，只拿得到廢料</q></small>
+    <small>${F.desc}<br>${TERRAIN_DESC[TH_MAPS[c.map].terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
 function middleHtml() {
   const R = U.R, s = U.slot, it = R.slots[s];
-  if (U.phase === 'pick') return U.options.map((c, i) => c.kind === 'waves' ? wavesCard(c, i) : `<p class="bnote">${i ? '' : '王牌戰：打贏可以拿零件'}</p><div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
+  if (U.phase === 'pick') return U.options.map((c, i) => c.kind === 'waves' ? wavesCard(c, i) : `<p class="bnote">${i ? '' : '王牌戰：除了過關獎勵，還可以拿走王牌所有沒壞的零件'}</p><div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
     c.aces.map(p => `<small>${['armL', 'armR', 'backL', 'backR'].filter(k => p[k]).map(k => `<span class="tag" style="--c:${DMG_TYPES[WEAPONS[p[k]].type].css}">${WEAPONS[p[k]].name}</span>`).join(' ')}<br>裝甲　頭 ${ARMORS[p.armor.head].name}・軀幹 ${ARMORS[p.armor.torso].name}・手臂 ${ARMORS[p.armor.arms].name}・腳 ${ARMORS[p.armor.legs].name}<br><q>${p.note ?? ''}</q></small>`).join('')
-  }<div class="bb">${btn('go', i, '空投', T.canLaunch(R), 'primary')}</div></div>`).join('');
+  }${rewardHtml(c.reward)}<div class="bb">${btn('go', i, '空投', T.canLaunch(R), 'primary')}</div></div>`).join('');
+  if (U.phase === 'offer') return offerHtml();
   let h = it ? card(it, [
     ...(U.phase === 'prep' ? prepButtons(s) : []),
     ...(T.isWeapon(it) || T.isGear(it) ? [btn('off', s, '拆下', R.open || T.stockable(it) && R.stock.length < R.cap)] : []),
@@ -109,7 +124,8 @@ function infoHtml() {
   const R = U.R, S = computeSpec(T.loadoutOf(R)), sum = T.PART_SLOTS.reduce((a, s) => { const it = R.slots[s]; return it ? [a[0] + it.k * T.itemMax(it), a[1] + T.itemMax(it)] : a; }, [0, 0]);
   const left = T.originalsLeft(R), need = T.needBackup(R), cost = T.capCost(R), pool = T.poolScrap(R);
   let h = `<div class="bscrap">廢料 <b>${n0(R.scrap)}</b>${U.phase === 'loot' && R.pool.length ? `<span>＋沒拿的 ${n0(pool)}</span>` : ''}</div>`;
-  if (U.got) h += `<div class="line">這場：壞掉的部位 +${n0(U.got.junk)}、雜魚 +${n0(U.got.grunts)}</div>`;
+  if (U.got?.reward) h += `<div class="line">關卡獎勵（${T.REWARDS[U.got.mode].name}）：廢料 +${n0(U.got.reward)}${U.got.drawn ? `・抽到 ${name(U.got.drawn)}` : ''}</div>`;
+  if (U.got && !U.got.noDrops) h += `<div class="line">這場：壞掉的部位 +${n0(U.got.junk)}、雜魚 +${n0(U.got.grunts)}</div>`;
   h += `<div class="stat"><span>總耐久</span><b>${n0(sum[0])} / ${n0(sum[1])}</b><i><u style="width:${pc(sum[0] / sum[1])}"></u></i></div><div class="line dim">出擊後被打掉一半（剩 ${n0(sum[0] / 2)}）或軀幹被打爆就會擊毀</div>`;
   h += bar('總重量 / 腳部負重', S.total, S.legs.maxLoad, S.loadK > 1) + bar('手臂負重', S.armW, S.armLoad, S.armOver) + bar('背部負重', S.backW, S.core.backLoad, S.backOver);
   if (S.loadK > 1 || S.armOver || S.backOver) h += `<div class="note warn">${[S.loadK > 1 && '超重：移動變慢', S.armOver && '手臂超重：轉得慢、子彈較散', S.backOver && '背部超重：能量回復變慢'].filter(Boolean).join('<br>')}</div>`;
@@ -119,11 +135,11 @@ function infoHtml() {
   h += `<h4>庫存 ${R.stock.length} / ${R.cap}</h4>${R.stock.map(x => `<div class="bstock"><span>${name(x)}${T.isGear(x) ? '' : ` ${pc(x.k)}`}${x.a != null ? `・彈 ${pc(x.a)}` : ''}</span>${btn('junk', x.uid, `拆 +${n0(T.scrapOf(x))}`)}</div>`).join('') || '<div class="line dim">只放武器、晶片和主動裝置；放著不會自己修好</div>'}`;
   if (cost != null && U.phase !== 'pick') h += btn('cap', '', `多一格庫存（${cost} 廢料）`, R.scrap >= cost);
   h += '<div class="bgo">';
-  if (U.phase === 'loot') h += btn('close', '', '拆掉沒拿的 → 整備', true, 'primary');
+  if (U.phase === 'loot') h += U.final ? btn('finish', '', '換好了，看結果', true, 'primary') : btn('close', '', '拆掉沒拿的 → 整備', true, 'primary');
   if (U.phase === 'prep') {
     h += btn('auto', '', '自動整備', T.BUILD_SLOTS.some(s => T.repairQuote(R, s)?.ok || T.refillQuote(R, s)?.ok));
     if (need.length) h += btn('backup', '', `領備用零件（${need.map(n => n === 'legs' ? '腳' : '武器').join('、')}）`, true, 'primary');
-    h += btn('next', '', '選下一場對手', T.canLaunch(R), need.length ? '' : 'primary');
+    h += btn('next', '', '選下一場路線', T.canLaunch(R), need.length ? '' : 'primary');
     if (!T.canLaunch(R)) h += '<div class="note warn">至少要有一把能用的武器才能出擊</div>';
     else if (R.slots.gen.k <= 0 || R.slots.jet.k <= 0) h += `<div class="note warn">${[R.slots.gen.k <= 0 && '發電機壞了：沒有能量，不能推進、不能用能量武器', R.slots.jet.k <= 0 && '噴射器壞了：不能推進'].filter(Boolean).join('<br>')}</div>`;
     else if (R.slots.legs.k <= 0) h += '<div class="note warn">腳壞了：可以出擊，但會走得很慢</div>';
@@ -133,7 +149,7 @@ function infoHtml() {
 }
 function render() {
   const R = U.R, root = $('bench'), keep = ['bSlots', 'bItems', 'bInfo'].map(id => $(id).scrollTop);
-  const steps = [['loot', '收穫'], ['prep', '整備'], ['pick', '選對手']];
+  const steps = [...(U.phase === 'offer' ? [['offer', '選獎勵']] : []), ['loot', '收穫'], ...(U.final ? [] : [['prep', '整備'], ['pick', '選路線']])];
   root.querySelector('.ghead').innerHTML = `<b>第 ${R.stage} 場 / ${T.RULES.stages}</b><span class="bsteps">${steps.map(([k, l]) => `<u class="${k === U.phase ? 'on' : ''}">${l}</u>`).join(' → ')}</span>`;
   $('bSlots').innerHTML = slotsHtml(); $('bItems').innerHTML = middleHtml(); $('bInfo').innerHTML = infoHtml();
   ['bSlots', 'bItems', 'bInfo'].forEach((id, i) => { $(id).scrollTop = keep[i]; });
@@ -150,6 +166,9 @@ const ACT = {
   refill: a => T.refill(U.R, a),
   auto: () => { T.autoFix(U.R); return true; },
   backup: () => { T.giveBackup(U.R); return true; },
+  take: a => { const it = T.takeOffer(U.R, a); if (!it) return false; U.phase = 'loot'; U.slot = fitSlot(it); return 'view'; },
+  skip: () => { T.takeOffer(U.R, null); U.phase = 'loot'; const it = U.R.pool[0]; U.slot = it ? fitSlot(it) : 'wpnL'; return 'view'; },
+  finish: () => { U.cb.onFinish?.(); return null; },
   close: () => { T.closePool(U.R); U.phase = 'prep'; U.slot = T.BUILD_SLOTS.filter(s => U.R.slots[s]).sort((a, b) => U.R.slots[a].k - U.R.slots[b].k)[0]; return 'view'; },
   next: () => { U.cb.onNext?.(); return null; },
   back: () => { U.cb.onBack?.(); return null; },
@@ -180,4 +199,4 @@ export function recordHtml(r, title = true) {
   const rows = T.ALL_SLOTS.filter(s => r.first[s] || r.last[s]).map(s => `<tr><td>${T.SLOT_LABEL[s]}</td><td>${part(s, r.first[s])}</td><td>${part(s, r.last[s])}</td><td>${r.last[s] ? esc(origin(r.last[s])) : ''}</td></tr>`).join('');
   return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;
 }
-export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打完整輪或被擊毀時會存一筆。</p>';
+export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打贏最後一關或被擊毀時會存一筆。</p>';

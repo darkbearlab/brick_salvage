@@ -190,7 +190,8 @@ function thWorld(map = TH.map ?? 'ace') {
   G.noCrashDmg = true;
   lockView(TH.R.view);
 }
-function thBench(phase, got = null) {
+// final：打贏最後一關，換好獎勵就看結果
+function thBench(phase, got = null, final = false) {
   thWorld();
   AI.sandbox = false; AI.passive = true;
   const R = TH.R, show = () => spawnPlayer(0, 0, 0, TR.loadoutOf(R));
@@ -199,7 +200,8 @@ function thBench(phase, got = null) {
   setSensorsVisible(false);
   garage.open = true;
   if (phase === 'pick') TH.options ??= TR.choices(R);   // 返回整備再回來還是同樣兩組
-  openBench(R, phase, { got, options: TH.options ?? [], onChange: show,
+  openBench(R, phase, { got, final, options: TH.options ?? [], onChange: show,
+    onFinish: () => thResult(true, true),
     onNext: () => { if (!TH.moved) { R.stage++; TH.moved = true; } thBench('pick'); },
     onBack: () => thBench('prep'),
     onGo: thFight });
@@ -209,7 +211,7 @@ function thFight(c) {
   TR.choose(R, c);
   thWorld(c.map);   // resetWorld 會關掉面板
   const waves = c.kind === 'waves';
-  Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves ? startWaves(c.waves) : null });
+  Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves ? startWaves(c.waves) : null, reward: c.reward ?? null });
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   spawnPlayer(waves ? 0 : SIDE_A.x, 0, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
   setHalfBase(player); dropIn(player);
@@ -247,14 +249,17 @@ function thCheckWin() {
 }
 function thEnd() {
   const R = TH.R, win = MODE.result === 'win', done = win && R.stage >= TR.RULES.stages;
-  const got = win ? TR.harvest(R, TH.infos, TH.grunts) : null;
-  if (win && !done) {
-    if (TH.infos.length) thBench('loot', got); else { TR.closePool(R); thBench('prep', got); }   // 小兵戰沒有零件可以拿：直接整備
-    return;
-  }
-  if (done) TR.closePool(R);
+  const got = win ? TR.harvest(R, TH.infos, TH.grunts, TH.reward) : null;
+  if (done) saveRecord(TR.recordOf(R));   // 最後一關一打贏就先存；換好獎勵再更新同一筆（thResult）→ 換裝途中離開也不會不見
+  if (win) thBench(R.offer.length ? 'offer' : 'loot', got, done);
+  else thResult(false);
+}
+// 結果畫面。fromBench：從最後的換裝畫面過來（收掉面板、更新剛才存的那一筆）
+function thResult(done, fromBench = false) {
+  const R = TH.R;
+  if (fromBench) { TR.closePool(R); closeBench(); garage.open = false; MODE.result = 'win'; }   // result：結果畫面按 Esc 不會回到場上
   G.paused = true; sfx.click();
-  saveRecord(TR.recordOf(R));
+  saveRecord(TR.recordOf(R), fromBench);
   showPanel(done ? '拼裝連戰・完成' : `拼裝連戰・止步第 ${R.stage} 場`, summaryHtml(R), [
     { label: '再來一輪', primary: true, run: startTheseus },
     { label: '回主選單', run: showMenu },

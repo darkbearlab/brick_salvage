@@ -9,7 +9,7 @@ const ok = r => isObj(r) && r.v === 1 && Number.isFinite(r.cleared) && okBuild(r
 export function loadRecords() {
   try { const L = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(L) ? L.filter(ok).slice(0, MAX) : []; } catch { return []; }
 }
-// 存得進去 → true
-export function saveRecord(rec) {
-  try { localStorage.setItem(KEY, JSON.stringify([rec, ...loadRecords()].slice(0, MAX))); return true; } catch { return false; }
+// 存得進去 → true。replace：蓋掉最新的那一筆（打完最後一關先存，換好獎勵再更新同一筆）
+export function saveRecord(rec, replace = false) {
+  try { localStorage.setItem(KEY, JSON.stringify([rec, ...loadRecords().slice(replace ? 1 : 0)].slice(0, MAX))); return true; } catch { return false; }
 }
