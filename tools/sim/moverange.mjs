@@ -72,6 +72,6 @@ for (const [name, lo, prep] of LIST) {
   tryBoost(m, 0, 1);
   const z0 = m.z;
   for (let i = 0; i < 60; i++) { driveMech(m, DT, 0, 1, 0); top = Math.max(top, m.vz); }
-  console.log(`  推進（按著前進 1 秒）：最快 ${top.toFixed(1)}、走 ${(m.z - z0).toFixed(1)} 格`);
+  console.log(`  電腦推一下（之後按著前進，共 1 秒；按住滑行看 glidetest.mjs）：最快 ${top.toFixed(1)}、走 ${(m.z - z0).toFixed(1)} 格`);
 }
 process.exit(0);

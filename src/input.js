@@ -13,6 +13,7 @@ export const input = {
   mouse: { x: innerWidth / 2, y: innerHeight / 2, seen: false },
   look: { dx: 0, dy: 0 },     // 游標鎖住時（滑鼠轉向模式）：這一幀滑鼠移了多少（像素）
   locked: false,
+  boostHold: false,           // 推進鍵還按著（Space / Shift / RT）：按住滑行
   freeAim: false,             // 按住：暫時解除自動鎖定（C / 手把按下左搖桿）
   padAim: { x: 0, y: -1, active: false },
   fireL: false, fireR: false, readyL: false, readyR: false,   // readyL / R：這一幀按下切換
@@ -67,7 +68,7 @@ const dz = v => Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD);
 export function updateInput() {
   // 手把
   const pad = [...(navigator.getGamepads?.() ?? [])].find(p => p && p.connected);
-  let px = 0, py = 0, ax = 0, ay = 0, padFireL = false, padFireR = false, padFree = false;
+  let px = 0, py = 0, ax = 0, ay = 0, padFireL = false, padFireR = false, padFree = false, padBoost = false;
   padUi.present = !!pad; padUi.confirm = padUi.cancel = false; padUi.nav.x = padUi.nav.y = 0;
   if (pad) {
     px = dz(pad.axes[0] ?? 0); py = dz(pad.axes[1] ?? 0);
@@ -75,7 +76,7 @@ export function updateInput() {
     const b = i => !!pad.buttons[i]?.pressed;
     const down = i => b(i) && !padPrev[i];
     const OK = padCfg.layout === 'nintendo' ? 1 : 0, NO = 1 - OK;
-    padFireL = b(4); padFireR = b(5); padFree = b(10);
+    padFireL = b(4); padFireR = b(5); padFree = b(10); padBoost = b(7);
     if (down(2)) input.readyL = true;
     if (down(3)) input.readyR = true;
     if (down(7)) input.boostPressed = true;
@@ -98,7 +99,7 @@ export function updateInput() {
     const am = Math.hypot(ax, ay);
     input.padAim.active = am > 0.35;
     if (am > 0.35) { input.padAim.x = ax / am; input.padAim.y = ay / am; }
-    input.fireL = padFireL; input.fireR = padFireR; input.freeAim = padFree;
+    input.fireL = padFireL; input.fireR = padFireR; input.freeAim = padFree; input.boostHold = padBoost;
   } else {
     let x = 0, y = 0;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
@@ -108,6 +109,7 @@ export function updateInput() {
     const d = Math.hypot(x, y) || 1;
     input.move.x = x / d; input.move.y = y / d;
     input.fireL = mouseL; input.fireR = mouseR; input.freeAim = keys.has('KeyC');
+    input.boostHold = keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight');
   }
 }
 // 單次事件：每幀最後清掉

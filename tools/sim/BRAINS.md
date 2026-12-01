@@ -43,7 +43,7 @@ node tools/sim/report.mjs <輸出資料夾> [場次]
 | `zones[]` | 附近的火海 / 酸池：`x, z, r, t 剩幾秒, status, mine` |
 
 機體（`me` / `foe`）：
-- `x, z, vx, vz, r`（碰撞半徑）, `yaw`（上半身）, `legYaw`, `alive`, `energy`（0–100，推進一次 30、光束 / 騎槍另外吃）
+- `x, z, vx, vz, r`（碰撞半徑）, `yaw`（上半身）, `legYaw`, `alive`, `energy`（0–100，推進一次約 21（起動 8 + 每秒 32）、光束 / 騎槍另外吃）
 - `staggered, staggerT`（失衡中：不能動、不能開火）, `boosting, boostCd`, `charge`（騎槍：`ignite` / `dash` / null）, `swinging, punching, beaming`
 - `legs`（biped / reverse / tread / hover）, `vmax`, `turn`, `canBoost`, `staggerAt`（單發多少威力會失衡）
 - `hp[part] = { hp, max, broken, armor }`（部位：head, torso, armL, armR, backL, backR, legs；軀幹歸零 = 擊毀）, `hpFrac`
@@ -57,7 +57,7 @@ node tools/sim/report.mjs <輸出資料夾> [場次]
 | `aimYaw` 或 `aimAt: { x, z }` | 上半身要轉到的角度 / 要瞄的點（拋射物會落在 aimAt） |
 | `fire: { L, R }` | 按著左 / 右鍵：打那一邊現在準備的武器（冷卻、彈藥、能量不夠就不會發） |
 | `back: { L, R }` | true = 那一邊架起背部武器、false = 換回手臂（切換要 0.3 秒，期間不能開火） |
-| `boost: { x, z }` 或 `true` | 推進（true = 照 move 的方向）；要 30 能量、有冷卻 |
+| `boost: { x, z }` 或 `true` | 推進（true = 照 move 的方向）：鎖定方向推 0.4 秒，放開後靠慣性再滑一段；`{ x, z, t }` 可以指定推幾秒（最多 3，每秒吃 32 能量）。至少要 14 能量、停了之後有短冷卻 |
 | `target: id` | 選目標（`obs.enemies[].id`）：下一幀起 `obs.foe`、`dist`、`dir`、鎖定、預設瞄準點都換成它；`null` = 交回預設（最近的）；目標死了自動退回最近的 |
 | `note: '文字'` | 意圖，會記進戰鬥紀錄（`intent` 事件），報告裡看得到；同樣的字連續只記一次 |
 
@@ -65,7 +65,7 @@ node tools/sim/report.mjs <輸出資料夾> [場次]
 - `angleDiff(a, b)`：b − a 的角度差（−π..π）
 - `rayBlock(x, z, dx, dz, max)`：從某點往某方向多遠撞牆
 - `clearAhead(ux, uz, len)`：自己整台往那個方向過得去多遠（空洞也算擋）
-- `boostLen(ux, uz)`：往那個方向推進大概滑多遠
+- `boostLen(ux, uz, t)`：往那個方向推進 t 秒（沒給 = 0.4）大概滑多遠
 - `steer(mx, mz)`：內建避牆（前面有牆就轉開），回傳 `{ mx, mz }`
 - `lineClear(slot)`、`leadYaw(slot)`（照彈速預判的瞄準角度）、`facing()`、`note(text)`
 

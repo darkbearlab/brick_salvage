@@ -43,6 +43,12 @@ node --import ./tools/sim/register.mjs tools/sim/moverange.mjs --headless
 ```
 量幾種配裝的起步、急停、反向、轉 90° 和推進，跟 11/06 的兩個早期版本比。改 `LEGS` 的 `acc` / `brake` 或 `mech.js` 的 `START` 時跑一次
 
+## 按住滑行
+```
+node --import ./tools/sim/register.mjs tools/sim/glidetest.mjs [--headless]
+```
+先量每種腳的滑行（極速、能量撐多久、放開滑多遠、反向煞車、轉向、輕點一下），再測規則（放開、沒能量、冷卻中按、失衡、履帶、擦牆和撞牆、AI 預估的距離）。改 `LEGS` 的 `glide` 或 `mech.js` 的 `GLIDE` 時跑一次
+
 ## 王牌機擊毀的鉤子
 ```
 node --import ./tools/sim/register.mjs tools/sim/hooktest.mjs --headless

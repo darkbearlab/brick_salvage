@@ -82,12 +82,13 @@ export const LEGS = {
   // stagger：單發傷害到這個值就失衡（履帶不會失衡）
   // acc 起步、brake 剎車和轉向時把舊速度剎掉的力（格 / 秒²，都再照重量調；超過地面抓地力的部分沒用）：分開調，越不會剎的越滑
   //   2026-12-01 使用者要的：有慣性，但加速比以前快很多 → acc 約 ×1.7～1.85，brake 比以前（acc × 2.2，懸浮 × 1.3）小一點、多滑一小段
-  biped: { name: '雙足', type: 'biped', stagger: 50, hp: 170, maxLoad: 42, vmax: 6.5, acc: 20, brake: 18, legTurn: 8, boost: 1, hipY: 1.0, weight: 10 },
-  reverse: { name: '逆關節', type: 'reverse', stagger: 30, hp: 140, maxLoad: 34, vmax: 7.4, acc: 24, brake: 20, legTurn: 9, boost: 1.3, hipY: 1.05, weight: 8 },
-  tread: { name: '履帶', type: 'tread', stagger: Infinity, hp: 260, maxLoad: 62, vmax: 5.0, acc: 15, brake: 17, legTurn: 2.4, boost: 0.6, hipY: 0.75, weight: 16, grip: 1.6 },
+  // glide 推進（按住滑行，mech.js）：speed 極速（格 / 秒）、acc 推力、turn 轉彎時把舊方向的速度吃掉的力（越小越飄）、slide 放開之後的減速（越小滑越遠）；都再照重量調
+  biped: { name: '雙足', type: 'biped', stagger: 50, hp: 170, maxLoad: 42, vmax: 6.5, acc: 20, brake: 18, legTurn: 8, glide: { speed: 12.5, acc: 40, turn: 24, slide: 13 }, hipY: 1.0, weight: 10 },
+  reverse: { name: '逆關節', type: 'reverse', stagger: 30, hp: 140, maxLoad: 34, vmax: 7.4, acc: 24, brake: 20, legTurn: 9, glide: { speed: 14, acc: 46, turn: 28, slide: 14 }, hipY: 1.05, weight: 8 },
+  tread: { name: '履帶', type: 'tread', stagger: Infinity, hp: 260, maxLoad: 62, vmax: 5.0, acc: 15, brake: 17, legTurn: 2.4, glide: { speed: 9, acc: 30, turn: 18, slide: 18 }, hipY: 0.75, weight: 16, grip: 1.6 },
   // 高速雙足（2026-11-28，據點戰）：長腿、走得快、負重和耐久低；大地圖跑營地 / 側路用
-  strider: { name: '高速雙足', type: 'biped', stagger: 38, hp: 135, maxLoad: 34, vmax: 7.9, acc: 22, brake: 18, legTurn: 9, boost: 1.15, hipY: 1.15, weight: 9 },
-  hover: { name: '懸浮', type: 'hover', stagger: 25, hp: 130, maxLoad: 36, vmax: 8.2, acc: 12, brake: 8, legTurn: 6, boost: 1.2, hipY: 0.85, weight: 9, slide: 0.35, noMud: true },
+  strider: { name: '高速雙足', type: 'biped', stagger: 38, hp: 135, maxLoad: 34, vmax: 7.9, acc: 22, brake: 18, legTurn: 9, glide: { speed: 13.5, acc: 42, turn: 24, slide: 12 }, hipY: 1.15, weight: 9 },
+  hover: { name: '懸浮', type: 'hover', stagger: 25, hp: 130, maxLoad: 36, vmax: 8.2, acc: 12, brake: 8, legTurn: 6, glide: { speed: 14, acc: 30, turn: 16, slide: 6 }, hipY: 0.85, weight: 9, slide: 0.35, noMud: true },
 };
 // 武器
 //   interval 射擊間隔、ammo 總彈藥（沒有彈匣、不用換彈，打完就沒了；飛彈 / 火箭算發數；能量武器沒有彈藥、吃能量）
@@ -616,7 +617,8 @@ export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重�
     head, core, legs, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
     vmax: legs.vmax * moveK * vk, acc: legs.acc * moveK * ik, brake: legs.brake * moveK * ik, legTurn: legs.legTurn * (loadK > 1 ? 0.8 : 1) * ik,
     turn: core.turn * (armOver ? 0.7 : 1) * [lo.armL, lo.armR].reduce((k, id) => k * (id ? WEAPONS[id].turnMul ?? 1 : 1), 1) * tk, spreadMul: armOver ? 1.6 : 1,
-    regen: backOver ? 0.6 : 1, boost: legs.boost * (loadK > 1 ? 0.8 : 1) * ik,
+    regen: backOver ? 0.6 : 1, boost: 1,   // boost：0 = 不能推進（菁英可以蓋掉）
+    glide: { speed: legs.glide.speed * Math.sqrt(ik) * (loadK > 1 ? 0.85 : 1), acc: legs.glide.acc * ik * moveK, turn: legs.glide.turn * ik, slide: legs.glide.slide * ik },
     // 整體耐久 ×HP_MUL（節奏放慢、多打幾輪）；背部武器的掛架也有自己的耐久
     hp: { head: head.hp * HP_MUL, torso: core.hp * HP_MUL, armL: Math.round(limbL.hp * HP_MUL), armR: Math.round(limbR.hp * HP_MUL), wpnL: lo.armL ? wpnHp(lo.armL) : 0, wpnR: lo.armR ? wpnHp(lo.armR) : 0, backL: backHp(lo.backL), backR: backHp(lo.backR), legs: legs.hp * HP_MUL },
   };

@@ -26,7 +26,15 @@ import { CL, att, log, srcOf } from './combatlog.js';
 export const PART_NAMES = { head: '頭部', torso: '軀幹', armL: '左臂', armR: '右臂', backL: '左背', backR: '右背', legs: '腳部' };
 
 export const GRIP = 30, AIR_DRAG = 0.1;
-export const BOOST_COST = 30, BOOST_DV = 9, BOOST_TIME = 0.22, BOOST_PUSH = 18, BOOST_CD = 0.35, ENERGY_REGEN = 28, ENERGY_DELAY = 0.6;
+// 推進 = 按住滑行（2026-12-01；速度、推力、轉向、放開後的減速在每種腳自己的 glide，parts.js LEGS）。玩家和電腦同一套物理：
+//   玩家：按住一直推、可以轉彎；放開、沒能量、撞牆、失衡就停，要重新按（不會一頓一頓）
+//   電腦、大腦、線上：按一下 = 鎖定方向推 auto 秒（AI 可以指定更久）
+//   推進結束後 m.sliding：超過走路極速的部分用 glide.slide 慢慢降下來；往反方向推會剎得比較快
+// start 起動耗能、drain 每秒耗能、need 至少要有這麼多能量才起動、kick 起動瞬間的加速（不會超過滑行極速）、
+// min 最短推幾秒（輕點一下）、auto 電腦按一下推幾秒、cd 停了之後多久才能再推、cool 每用 1 點能量甩掉幾層火
+export const GLIDE = { start: 8, drain: 32, need: 14, kick: 4, min: 0.12, auto: 0.4, cd: 0.2, cool: 0.05 };
+const BOOST_PUSH = 18;   // 衝鋒機、衝鋒蟲的直線衝刺（ai.js 直接設 boostT）
+export const ENERGY_REGEN = 28, ENERGY_DELAY = 0.6;
 export const CRASH_SPEED = 6;
 // 厚重感：剎車比起步快（腳踩住地）、超速時用整個抓地力剎住；撞到東西不反彈，卡住一下要慢慢拔出來
 const STICK_SPEED = 2.5;
@@ -50,7 +58,7 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   const E = loadout.elite;
   if (E) {
     for (const p in spec.hp) spec.hp[p] *= E.hpMul ?? 1;
-    if (E.vmax) spec.vmax = E.vmax; if (E.acc) { spec.acc = E.acc; spec.brake = E.acc * (spec.legs.type === 'hover' ? 1.3 : 2.2); } if (E.boost != null) spec.boost = E.boost;   // boost 0 = 不能推進
+    if (E.vmax) spec.vmax = E.vmax; if (E.acc) { spec.acc = E.acc; spec.brake = E.acc * (spec.legs.type === 'hover' ? 1.3 : 2.2); } if (E.boost != null) { spec.boost = E.boost; spec.glide = { ...spec.glide, speed: spec.glide.speed * Math.sqrt(E.boost), acc: spec.glide.acc * E.boost }; }   // boost 0 = 不能推進
     if (E.turn) spec.turn = E.turn; if (E.legTurn) spec.legTurn = E.legTurn;
     if (E.stagger) spec.legs = { ...spec.legs, stagger: E.stagger };
     spec.regen = 1; spec.backOver = false;   // 肩炮很重但不拖慢能量回復（推進要常用）
@@ -77,7 +85,7 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   const m = {
     team, colors, loadout, spec, model: M, parts, x, z, vx: 0, vz: 0, r: (loadout.legs === 'tread' ? 0.95 : 0.85) * k, k, grunt: !!grunt,
     legYaw: yaw, torsoYaw: yaw, walk: 0, lean: { x: 0, z: 0 }, lastV: { x: 0, z: 0 }, bob: 0,
-    energy: 100, energyT: 0, boostT: 0, boostCd: 0, boostDir: { x: 0, z: 0 }, stuckT: 0, stuckMax: 0, stuckN: { x: 0, z: 0 },
+    energy: 100, energyT: 0, boostT: 0, boostCd: 0, boostDir: { x: 0, z: 0 }, glide: null, sliding: false, boostHold: false, boostReq: false, stuckT: 0, stuckMax: 0, stuckN: { x: 0, z: 0 },
     alive: true, ace: ace && !grunt, elite: !!E, surf: null, guns: null, onDeath: null, swing: null,
     // 背部武器準備：ready = 那一邊現在用背部武器、deployT = 展開 / 收回中還剩幾秒（不能開火）、readyK = 動畫 0..1
     ready: { L: false, R: false }, deployT: { L: 0, R: 0 }, readyK: { L: 0, R: 0 },
@@ -196,25 +204,55 @@ export function boostDirOf(m, mx, mz) {
   if (m.loadout.legs === 'tread') { const lf = { x: Math.sin(m.legYaw), z: Math.cos(m.legYaw) }; const s = d.x * lf.x + d.z * lf.z >= 0 ? 1 : -1; d = { x: lf.x * s, z: lf.z * s }; }
   return d;
 }
-export const boostKOf = m => m.spec.boost * (m.parts.legs.broken ? 0.75 : 1) * (hasChip(m, 'lowCG') ? 0.6 : 1);   // 低重心：推進短
-// 推進耗能（供能模組 ×0.75）
-export const boostCost = m => BOOST_COST * (hasModule(m, 'power') ? WEAPONS.power.boostK : 1);
+// 現在的滑行極速：腳壞了 ×0.75、低重心 ×0.75
+export const glideSpeed = m => m.spec.glide.speed * (m.parts.legs.broken ? 0.75 : 1) * (hasChip(m, 'lowCG') ? 0.75 : 1);
+const energyK = m => hasModule(m, 'power') ? WEAPONS.power.boostK : 1;
+// 起動耗能（供能模組 ×0.75、雙段推進不用）
+const startCost = m => hasChip(m, 'doubleBoost') ? 0 : GLIDE.start * energyK(m);
 // 現在推不推得動（不改狀態；控制器插槽的預判用）
-export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < boostCost(m) || m.charge);
-export function tryBoost(m, mx, mz) {
+export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < GLIDE.need || m.charge || m.glide);
+const autoT = (m, t) => (t ?? GLIDE.auto) * Math.max(1, m.spec.boost);   // 推進特別強的菁英推得久
+// hold：按住才繼續、可以轉彎（玩家，看 m.boostHold）；不然鎖定方向推 t 秒
+export function tryBoost(m, mx, mz, { hold = false, t = null } = {}) {
   if (!canBoost(m)) return false;
-  const d = boostDirOf(m, mx, mz), k = boostKOf(m);
-  // 噴射只往一個方向：原本的速度只留沿著噴射方向的分量（往反方向跑的會被抵銷），橫向的全部吃掉
-  const along = Math.max(0, m.vx * d.x + m.vz * d.z);
-  m.vx = d.x * (along + BOOST_DV * k); m.vz = d.z * (along + BOOST_DV * k);
-  m.stuckT = 0;
-  m.boostDir = d; m.boostK = k; m.boostT = BOOST_TIME; m.boostCd = BOOST_TIME + (hasChip(m, 'doubleBoost') ? 0.02 : BOOST_CD);
-  m.energy -= boostCost(m); m.energyT = ENERGY_DELAY;
+  const d = boostDirOf(m, mx, mz), cost = startCost(m);
+  m.glide = { hold, t: hold ? GLIDE.min : autoT(m, t), age: 0, dx: d.x, dz: d.z, sfx: 0,
+    rev: m.spec.legs.type === 'tread' && d.x * Math.sin(m.legYaw) + d.z * Math.cos(m.legYaw) < 0 };   // rev：履帶倒車推進
+  const add = Math.max(0, Math.min(GLIDE.kick, glideSpeed(m) - (m.vx * d.x + m.vz * d.z)));
+  m.vx += d.x * add; m.vz += d.z * add;
+  m.stuckT = 0; m.sliding = false;
+  m.energy -= cost; m.energyT = ENERGY_DELAY;
   log('boost', { m: m.id, dx: Math.round(d.x * 100) / 100, dz: Math.round(d.z * 100) / 100 });
-  reduceStatus(m, 'burn', 1.5);   // 推進甩掉一些火
+  reduceStatus(m, 'burn', cost * GLIDE.cool);   // 推進甩掉一些火（照用掉的能量）
   sfx.boost();
-  if (m.isPlayer) addTrauma(0.12);
+  if (m.isPlayer) addTrauma(0.08);
   return true;
+}
+export function endGlide(m) {
+  if (!m.glide) return;
+  m.glide = null; m.sliding = true;
+  m.boostCd = hasChip(m, 'doubleBoost') ? 0.02 : GLIDE.cd;
+  m.energyT = Math.max(m.energyT, ENERGY_DELAY);
+}
+// 滑行一步：v = 速度、(dx, dz) = 推的方向、g = spec.glide、top = 滑行極速
+//   橫向的速度用 turn 慢慢吃掉（有慣性）、沿推的方向加速到 top；比 top 還快（被撞飛）就用 slide 降下來
+function glideStep(v, dx, dz, g, top, dt) {
+  const va = v.x * dx + v.z * dz, px = v.x - dx * va, pz = v.z - dz * va, pl = Math.hypot(px, pz);
+  const pk = pl > g.turn * dt ? 1 - g.turn * dt / pl : 0, na = va < top ? Math.min(top, va + g.acc * dt) : Math.max(top, va - g.slide * dt);
+  const lim = Math.max(top, Math.hypot(v.x, v.z));   // 總速度不能因為推進超過極速（斜推著牆會一直加速）
+  v.x = dx * na + px * pk; v.z = dz * na + pz * pk;
+  const l = Math.hypot(v.x, v.z);
+  if (l > lim) { v.x *= lim / l; v.z *= lim / l; }
+}
+// 電腦往 (ux, uz) 推 t 秒，再滑到走路極速，總共多遠（上面的算法直接跑一遍；AI 檢查前面夠不夠空用）
+export function glideLen(m, ux, uz, t = null) {
+  const g = m.spec.glide, top = glideSpeed(m), L = m.spec.legs, va = m.vx * ux + m.vz * uz, v = { x: va + Math.max(0, Math.min(GLIDE.kick, top - va)), z: 0 }, dt = 1 / 30;
+  const slide = Math.min(g.slide, (m.surf?.mu ?? 1) * (L.slide ?? 1) * (L.grip ?? 1) * GRIP);
+  const drag = Math.exp(-(AIR_DRAG + (L.noMud ? 0 : m.surf?.drag ?? 0)) * dt);
+  let d = 0;
+  for (let T = Math.min(autoT(m, t), m.energy / (GLIDE.drain * energyK(m))); T > 0; T -= dt) { glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
+  for (const end = m.spec.vmax * 1.05; v.x > end; ) { v.x = (v.x - slide * dt) * drag; d += v.x * dt; }   // 滑到 m.sliding 結束的速度
+  return d;
 }
 export function useEnergy(m, n) {
   if (m.energy < n) return false;
@@ -254,13 +292,24 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   }
   const ml = Math.hypot(mx, mz);
 
+  // 推進中：耗能；放開 / 時間到 / 沒能量就停
+  if (m.glide) {
+    const q = m.glide, use = Math.min(m.energy, GLIDE.drain * energyK(m) * dt);
+    q.age += dt; m.energy -= use; m.energyT = ENERGY_DELAY;
+    reduceStatus(m, 'burn', use * GLIDE.cool);
+    if (m.isPlayer && (q.sfx -= dt) <= 0) { q.sfx = 0.16; sfx.glide(); }
+    if (m.energy <= 0 || m.staggerT > 0 || m.charge || q.age >= q.t && !(q.hold && m.boostHold)) endGlide(m);
+  }
+  const gl = m.glide;
+
   // 履帶：只能沿車身前後開，方向鍵決定車身要轉去哪；往後按就倒車
   let tx = mx * vmax, tz = mz * vmax;
   if (L.type === 'tread') {
     const lf = { x: Math.sin(m.legYaw), z: Math.cos(m.legYaw) };
     const dot = ml > 0.1 ? (mx * lf.x + mz * lf.z) / ml : 0;
     const back = dot < -0.3;
-    if (ml > 0.1 && m.boostT <= 0) m.legYaw = approachAngle(m.legYaw, Math.atan2(back ? -mx : mx, back ? -mz : mz), S.legTurn * lk * dt);
+    if (gl) { if (ml > 0.1 && gl.hold) m.legYaw = approachAngle(m.legYaw, Math.atan2(gl.rev ? -mx : mx, gl.rev ? -mz : mz), S.legTurn * lk * dt); }   // 滑行中不會忽然換成倒車
+    else if (ml > 0.1 && m.boostT <= 0) m.legYaw = approachAngle(m.legYaw, Math.atan2(back ? -mx : mx, back ? -mz : mz), S.legTurn * lk * dt);
     const sp = ml * vmax * (back ? -0.6 : Math.max(0, dot));
     tx = lf.x * sp; tz = lf.z * sp;
   } else if (ml > 0.1 && m.boostT <= 0) m.legYaw = approachAngle(m.legYaw, Math.atan2(mx, mz), S.legTurn * lk * dt);
@@ -287,6 +336,15 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     m.vx = m.boostDir.x * sp; m.vz = m.boostDir.z * sp;
     const back = { x: -m.boostDir.x, z: -m.boostDir.z }, f = facing(m);
     for (let i = 0; i < 2; i++) flame(m.x - f.x * 0.4 + (Math.random() - 0.5) * 0.4, m.model.hipY + 0.5, m.z - f.z * 0.4 + (Math.random() - 0.5) * 0.4, back.x, back.z);
+  } else if (gl) {
+    // 按住滑行：往按的方向推（沒按方向就維持原本的；衝角推進一律正面；履帶沿車身）
+    if (L.type === 'tread') { const k = gl.rev ? -1 : 1; gl.dx = Math.sin(m.legYaw) * k; gl.dz = Math.cos(m.legYaw) * k; }
+    else if (gl.hold && hasChip(m, 'ram')) { const f = facing(m); gl.dx = f.x; gl.dz = f.z; }
+    else if (gl.hold && ml > 0.2) { gl.dx = mx / ml; gl.dz = mz / ml; }
+    const v = { x: m.vx, z: m.vz }, f = facing(m);
+    glideStep(v, gl.dx, gl.dz, S.glide, glideSpeed(m), dt);
+    m.vx = v.x; m.vz = v.z;
+    for (let i = 0; i < 2; i++) flame(m.x - f.x * 0.4 + (Math.random() - 0.5) * 0.4, m.model.hipY + 0.5, m.z - f.z * 0.4 + (Math.random() - 0.5) * 0.4, -gl.dx, -gl.dz);
   } else {
     const mu = s.mu * (L.slide ?? 1) * (L.grip ?? 1), gripMax = mu * GRIP;
     const dvx = tx - m.vx, dvz = tz - m.vz, dl = Math.hypot(dvx, dvz);
@@ -298,7 +356,13 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     // 撞進東西裡：剛撞到時幾乎動不了，慢慢拔出來
     if (m.stuckT > 0) { m.stuckT -= dt; stuckK = 0.12 + 0.88 * (1 - m.stuckT / m.stuckMax) ** 2; }
     const tl = Math.hypot(tx, tz);
-    if (!hover && v > vmax * 1.05 || tl < 0.1) {
+    if (v <= vmax * 1.05 || m.staggerT > 0) m.sliding = false;
+    if (m.sliding) {
+      // 推進剛停：靠慣性滑；往反方向推才會加上腳的剎車
+      const against = v > 1e-4 ? Math.max(0, -(mx * m.vx + mz * m.vz) / v) : 0, acc = S.glide.slide + Math.max(0, S.brake * lk - S.glide.slide) * against;
+      const cap = Math.min(acc, gripMax) * stuckK * dt, k = dl > cap ? cap / dl : 1;
+      m.vx += dvx * k; m.vz += dvz * k;
+    } else if (!hover && v > vmax * 1.05 || tl < 0.1) {
       // 超速（噴射完、被撞飛）：整個抓地力剎住（懸浮例外）；沒有方向指令：照原本的剎車
       let acc = accB + (S.brake * lk - accB) * brake;
       if (!hover && v > vmax * 1.05) acc = Math.max(acc, gripMax * lk);
@@ -349,7 +413,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     stick(m, hit.hit, hit.nx, hit.nz);
     hit.hit = 0;   // 不再另外算一般的撞牆傷害
   }
-  if (hit.hit > STICK_SPEED) {
+  if (hit.hit > STICK_SPEED && !((m.glide || m.sliding) && hit.hit <= CRASH_SPEED)) {   // 滑行時擦到牆：沿著牆滑過去，不會卡住；正面撞上去（超過 CRASH_SPEED）照舊
     // 不反彈，連沿著牆滑的速度也被磨掉一大半
     const vt = m.vx * -hit.nz + m.vz * hit.nx, keep = Math.max(0.15, 1 - hit.hit * 0.08);
     m.vx = -hit.nz * vt * keep; m.vz = hit.nx * vt * keep;
@@ -362,7 +426,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   const prev = m.walk;
   m.walk += dt * (L.type === 'tread' || L.type === 'hover' ? 0 : ml * 9 * lk * (L.type === 'reverse' ? 1.15 : 1));
   m.bob += dt;
-  if (m.isPlayer && Math.floor(prev / Math.PI) !== Math.floor(m.walk / Math.PI)) sfx.step();
+  if (m.isPlayer && !m.glide && !m.sliding && Math.floor(prev / Math.PI) !== Math.floor(m.walk / Math.PI)) sfx.step();
 
   const ax = (m.vx - m.lastV.x) / Math.max(dt, 1e-3), az = (m.vz - m.lastV.z) / Math.max(dt, 1e-3);
   m.lastV.x = m.vx; m.lastV.z = m.vz;
@@ -399,7 +463,7 @@ function lanceHit(m) {
 // 卡住：撞得越重卡越久；畫面上機體陷進去一點、震一下
 export function stick(m, speed, nx, nz) {
   const t = Math.min(0.7, 0.08 + (speed - STICK_SPEED) * 0.035);
-  m.boostT = 0;   // 撞到東西噴射就斷了
+  m.boostT = 0; endGlide(m); m.sliding = false;   // 撞到東西噴射就斷了
   if (t > m.stuckT) { m.stuckT = m.stuckMax = t; m.stuckN = { x: nx, z: nz }; m.stuckHit = Math.min(1, speed / 14); }
   if (speed > 4) burst(m.x - nx * m.r, 0.5, m.z - nz * m.r, [0x8a8478, 0x5a5650], 3, 1.5);
   if (m.isPlayer) addTrauma(Math.min(0.35, speed * 0.025));
@@ -544,7 +608,7 @@ export function stagger(m, dmg, dx, dz) {
   m.staggerT = m.staggerMax = 0.35 + 0.25 * over;
   log('stagger', { m: m.id, power: Math.round(dmg) });
   m.stagDir = { x: dx, z: dz };
-  m.boostT = 0;
+  m.boostT = 0; endGlide(m); m.sliding = false;
   m.lockBreak = true;   // 鎖定進度歸零（玩家：sensors；電腦：ai.lockT）
   sparks(m.x, 0.3, m.z, 0xffd060, 14, 0, 0, 0.8);
   burst(m.x, 0.2, m.z, [0x8a8478, 0x5a5650], 5, 2);

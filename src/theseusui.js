@@ -33,7 +33,7 @@ function lines(it) {
   if (T.isWeapon(it)) out.push(`<span class="tag" style="--c:${DMG_TYPES[D.type].css}">${DMG_TYPES[D.type].name}</span>`);
   if (it.kind === 'arm') out.push(`武器負重 ${D.load}`, `瞄準轉速 ${D.aim.turn}・往外 ${D.aim.out}°・往內 ${D.aim.in}°`);
   if (it.kind === 'torso') out.push(`轉速 ${D.turn}・背部負重 ${D.backLoad}`);
-  if (it.kind === 'legs') out.push(`極速 ${D.vmax}・加速 ${D.acc}・剎車 ${D.brake}・負重 ${D.maxLoad}`);
+  if (it.kind === 'legs') out.push(`極速 ${D.vmax}・加速 ${D.acc}・剎車 ${D.brake}・滑行 ${D.glide.speed}・負重 ${D.maxLoad}`);
   if (it.kind === 'head') out.push(`鎖定 ${D.lockCount} 台・${D.lockRange} 格`);
   if (D.weight != null) out.push(`重 ${D.weight}`);
   return out.join('・');

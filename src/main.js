@@ -67,7 +67,7 @@ let player = null, respawnT = 0;
 function localFrame() {
   const [mx, mz] = s2w(input.move.x, input.move.y);   // WASD / 左搖桿是畫面方向
   return { mx, mz, aimYaw, aim: aimPoint, fire: { L: input.fireL, R: input.fireR }, ready: { L: input.readyL, R: input.readyR },
-    boost: input.boostPressed ? { x: mx, z: mz } : null, device: input.techPressed && player.device ? { x: aimPoint.x, z: aimPoint.z } : null, locks: sensors.locks };
+    boost: input.boostPressed ? { x: mx, z: mz } : null, hold: input.boostHold, device: input.techPressed && player.device ? { x: aimPoint.x, z: aimPoint.z } : null, locks: sensors.locks };
 }
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };   // 據點戰：沒有對手時給 AI 的空目標
 function spawnPlayer(x = PLAYER_START.x, z = PLAYER_START.z, yaw = Math.PI, lo = loadout) {
@@ -1344,9 +1344,9 @@ function showResult(win) {
   ]);
 }
 const HELP = `<div class="help">
-<b>操作</b>WASD 移動・滑鼠瞄準・左鍵 / 右鍵 左右手・Q / E 左右背・Space / Shift 推進衝刺<br>G 整備・F 互動（遠征：開箱、撿武器、傳送門）・Esc 暫停<br>
-手把：左搖桿移動、右搖桿瞄準、LB / RB 左右開火、RT 衝刺、X / Y 切換左右的手臂 / 背部武器、A 互動 / 確認、B 取消、LT 或按下右搖桿 主動裝置、Back 整備、Start 暫停（設定裡可以換成任天堂配置：A 在右、B 在下）<br>
-<b>移動</b>有慣性：放開方向鍵會滑一段。冰面很滑、泥地很慢。衝刺吃能量，不受摩擦限制<br>
+<b>操作</b>WASD 移動・滑鼠瞄準・左鍵 / 右鍵 左右手・Q / E 左右背・按住 Space / Shift 推進滑行<br>G 整備・F 互動（遠征：開箱、撿武器、傳送門）・Esc 暫停<br>
+手把：左搖桿移動、右搖桿瞄準、LB / RB 左右開火、按住 RT 推進滑行、X / Y 切換左右的手臂 / 背部武器、A 互動 / 確認、B 取消、LT 或按下右搖桿 主動裝置、Back 整備、Start 暫停（設定裡可以換成任天堂配置：A 在右、B 在下）<br>
+<b>移動</b>有慣性：放開方向鍵會滑一段。冰面很滑、泥地很慢。按住推進就一直滑行、一直耗能量，途中可以轉向；放開後靠慣性滑一段，往反方向走會煞得比較快。能量用完要放開再按。擦到牆會沿著牆滑，正面撞上去會受傷（線上模式還是按一下推一段）<br>
 <b>屬性</b>動能剋鏡面、化學剋複合、能量剋陶瓷；反過來會被擋下（藍白色火花）<br>
 <b>自動鎖定</b>（試玩，設定裡可以關）右手自己追鎖住的敵人，軀幹、鎖定區、左手和背部武器照你的視角：滑鼠轉向鎖最靠近畫面中間的、固定鏡頭鎖最靠近游標的（手把看右搖桿方向）。右手往右轉得多、往左轉得少，標記變橘色 = 轉不到，要自己轉過去。近戰武器和盾牌不會自己追。按住 C（手把：按下左搖桿）暫時解除，自己瞄<br>
 <b>部位</b>打中模型的哪裡就是哪裡，想打不同部位就換武器：狙擊、光束打正對的部位，霰彈灑很開，垂直飛彈打頭和背部，火焰、燒夷彈打腳。軀幹正面最硬、背面是弱點<br>

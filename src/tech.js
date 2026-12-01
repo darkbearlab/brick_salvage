@@ -10,10 +10,10 @@ export const CHIPS = {
   reactive: { name: '反應裝甲', basic: true, weight: 1, desc: '每個部位每 8 秒，第一次被打中的傷害減半' },
   quickSwap: { name: '快速換裝', basic: true, weight: 1, desc: '手臂 / 背部武器切換幾乎不用展開時間' },
   steady: { name: '穩定架', basic: true, weight: 2, desc: '幾乎沒在動時：散布歸零、傷害 +20%；移動中散布 ×1.5' },
-  doubleBoost: { name: '雙段推進', basic: true, weight: 1, desc: '推進幾乎沒有冷卻（可以連噴），但能量回復 −25%' },
+  doubleBoost: { name: '雙段推進', basic: true, weight: 1, desc: '推進起動不耗能、幾乎沒有間隔（可以連點），但能量回復 −25%' },
   ram: { name: '衝角推進', weight: 2, desc: '推進一律往機體正面噴；主動撞上敵人時自己受傷 −70%、對方 ×2.5 並失衡' },
   lastStand: { name: '背水', weight: 1, desc: '軀幹耐久低於 30%：傷害 +40%、射速 +25%' },
-  lowCG: { name: '低重心', weight: 2, desc: '不會失衡；推進距離 −40%' },
+  lowCG: { name: '低重心', weight: 2, desc: '不會失衡；滑行極速 −25%' },
   lockPlus: { name: '鎖定擴充', weight: 1, desc: '多鎖一個目標；鎖定扇形角度 ×0.6' },
   salvage: { name: '殘骸回收', weight: 1, desc: '每擊破一台，所有武器回復上限 4% 的彈藥' },
 };

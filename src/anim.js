@@ -281,7 +281,7 @@ export function animMech(m, dt, air = false) {
     A.mF += (mF - A.mF) * (1 - Math.exp(-22 * adt));
     A.mS += (mS - A.mS) * (1 - Math.exp(-22 * adt));
     // 推進 / 騎槍衝刺：腳離地；噴完之後還超速（或被撞飛）的時候腳也還沒踩回去
-    const jetOn = m.boostT > 0 || m.charge?.phase === 'dash';
+    const jetOn = m.boostT > 0 || !!m.glide || m.charge?.phase === 'dash';
     const jetT = jetOn ? 1 : A.legged ? clamp((sp / vmax - 1.15) / 0.4, 0, 1) * (1 - A.mk) : 0;   // 近戰的突進：腳是踏著滑出去的，不算騰空
     A.jet += (jetT - A.jet) * (1 - Math.exp(-(jetT > A.jet ? 30 : 9) * adt));
     if (jetOn && !A.pjet) A.y.v += 0.6;                             // 點火：整台往上浮一下

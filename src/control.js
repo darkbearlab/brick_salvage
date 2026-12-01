@@ -12,10 +12,11 @@
 //     aimYaw, aim: { x, z },  上半身方向、瞄準點（拋射武器的落點、裝置丟的位置）
 //     fire: { L, R },         左右扳機（按住）
 //     ready: { L, R },        這一幀要不要切換左 / 右的背部武器（按一下）
-//     boost: { x, z } | null, 推進方向（按一下）
+//     boost: { x, z, t } | null, 推進方向（按下去的那一幀；t = 沒有 hold 的要推幾秒，沒給就用預設）
+//     hold,                   推進鍵還按著沒（玩家：true / false = 按住滑行、可以轉彎；沒有這個欄位 = 按一下推一段，AI、大腦、線上用）
 //     device: { x, z } | null 主動裝置用在哪（按一下）
 //     locks                   鎖定中的目標（伺服器算，客戶端不用給） }
-import { canBoost, canToggle, driveMech, mechs, toggleReady, tryBoost } from './mech.js';
+import { GLIDE, canBoost, canToggle, driveMech, mechs, toggleReady, tryBoost } from './mech.js';
 import { updateArms, updateGuns } from './weapons.js';
 import { deviceReady, updateDeviceCd, useDevice } from './devices.js';
 import { computeLocks, makeLockState } from './sensors.js';
@@ -28,7 +29,7 @@ export const beginFrame = m => (m.frame = blankFrame());
 
 // ---- AI / 大腦用：把要做的事記進這一幀 ----
 export function qGuns(m, trig, locks, aim) { const f = frameOf(m); f.fire = { L: !!trig.L, R: !!trig.R }; f.locks = locks; f.aim = aim; }
-export function qBoost(m, x, z) { if (!canBoost(m)) return false; frameOf(m).boost = { x, z }; return true; }
+export function qBoost(m, x, z, t = null) { if (!canBoost(m)) return false; frameOf(m).boost = { x, z, t }; return true; }
 export function qReady(m, side) { const f = frameOf(m); if (f.ready[side] || !canToggle(m, side)) return false; f.ready[side] = true; return true; }
 export function qDevice(m, at) { if (!m.device || !deviceReady(m)) return false; frameOf(m).device = { x: at.x, z: at.z }; return true; }
 
@@ -36,7 +37,13 @@ export function qDevice(m, at) { if (!m.device || !deviceReady(m)) return false;
 export function applyFrame(m, f, dt) {
   if (!m.alive || m.drop) return;
   for (const side of ['L', 'R']) if (f.ready?.[side] && !toggleReady(m, side) && m.isPlayer) sfx.click();
-  if (f.boost) tryBoost(m, f.boost.x, f.boost.z);
+  if (f.hold == null) { if (f.boost) tryBoost(m, f.boost.x, f.boost.z, { t: f.boost.t }); }
+  else {
+    // 玩家：按下去時還在冷卻或失衡 → 只要還按著，一能推就推；能量不夠就算了（要重新按）
+    m.boostHold = f.hold;
+    if (f.boost) { m.boostReq = true; if (m.energy < GLIDE.need && m.isPlayer) sfx.click(); }
+    if (m.boostReq && (tryBoost(m, f.mx ?? 0, f.mz ?? 0, { hold: true }) || !f.hold || m.energy < GLIDE.need)) m.boostReq = false;
+  }
   const aimYaw = f.aimYaw ?? (f.aim ? Math.atan2(f.aim.x - m.x, f.aim.z - m.z) : m.torsoYaw);
   driveMech(m, dt, f.mx ?? 0, f.mz ?? 0, aimYaw);
   updateArms(m, dt, f.aim);

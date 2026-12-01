@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { G, HEADLESS, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
 import { isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
 import { headStats } from './sensors.js';
-import { reportDestroyed, BOOST_DV, BOOST_PUSH, BOOST_TIME, ENEMY_COLORS, activeSlot, boostDirOf, boostKOf, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
+import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
 import { LOB_G, aimLine, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
 import { applyFrame, beginFrame, ctrlOf, qBoost, qGuns, qReady, remoteFrame } from './control.js';
 import { BAL, ENEMY_PRESETS, SLOTS, WEAPONS, fcsOn } from './parts.js';
@@ -184,7 +184,7 @@ const reachOf = d => d.kind === 'pulse' ? d.range : d.kind === 'pile' ? d.reach 
 // 外掛的 AI 大腦（src/brainapi.js 掛上來）：有 e.brain 的機體，移動 / 瞄準 / 開火都交給大腦，下面這套內建 AI 不跑
 export const brainHook = { run: null };
 // 給大腦用的內建工具（避牆、推進距離、射線檢查、射程）
-export const aiTools = { steer: (e, mx, mz) => steer(e, mx, mz), clearAhead: (e, ux, uz, len) => clearAhead(e, ux, uz, len), boostLen: (e, ux, uz) => boostLen(e, ux, uz), lineClear: (e, slot, d, tgt) => lineClear(e, slot, d, tgt), reachOf: d => reachOf(d) };
+export const aiTools = { steer: (e, mx, mz) => steer(e, mx, mz), clearAhead: (e, ux, uz, len) => clearAhead(e, ux, uz, len), boostLen: (e, ux, uz, t) => boostLen(e, ux, uz, t), lineClear: (e, slot, d, tgt) => lineClear(e, slot, d, tgt), reachOf: d => reachOf(d) };
 export function updateEnemy(e, dt, player) {
   if (e.fall) { updateFall(e, dt); return; }
   if (!e.alive) return;
@@ -357,7 +357,7 @@ export function updateEnemy(e, dt, player) {
 
   // 推進：重的子彈 / 飛彈飛過來往旁邊噴；偶爾推進換位置；近戰型推進衝過去
   A.reposition -= dt;
-  let boost = false, bx = mx, bz = mz;
+  let boost = false, long = false, bx = mx, bz = mz;   // long：換位置 / 接近 → 前面夠空就推久一點；閃避只推一下
   if (DF.dodge) for (const s of shots) {
     if (s.team === e.team || s.kind === 'fuel' || !(s.heavy || s.kind !== 'bullet' || s.dmg > 20)) continue;
     const sdx = s.dx ?? s.vx / s.speed, sdz = s.dz ?? s.vz / s.speed;
@@ -381,24 +381,26 @@ export function updateEnemy(e, dt, player) {
       //   方向去掉往目標的分量（遠程機不往前噴），剩下太小就往橫的噴
       const why = A.urgent || A.painK > 0.04 || (W ? W.here : exposure(e, player)) >= 2;
       if (why) {
-        boost = true;
+        boost = long = true;
         const fw = bx * nx + bz * nz;
         if (fw > 0) { bx -= nx * fw; bz -= nz * fw; }
         if (Math.hypot(bx, bz) < 0.3) { bx = -nz * A.strafe; bz = nx * A.strafe; }
       }
-    } else { boost = true; if (A.want <= 3 && dist > 4) { bx = nx; bz = nz; } }
+    } else { boost = long = true; if (A.want <= 3 && dist > 4) { bx = nx; bz = nz; } }
   }
   A.urgent = false;
-  if (A.dodgeDir) { bx = A.dodgeDir.x; bz = A.dodgeDir.z; boost = true; A.dodgeDir = null; }   // 反近戰：往側面閃開突進
+  if (A.dodgeDir) { bx = A.dodgeDir.x; bz = A.dodgeDir.z; boost = true; long = false; A.dodgeDir = null; }   // 反近戰：往側面閃開突進
   if (boost && !DF.dodge && !(A.reposition > 3.9)) boost = false;
   if (e.fixed || Hd) boost = false;
   if (boost && e.energy > 55) {
     // 噴出去的方向要夠空，不然換反方向 / 斜的，都不行就不噴（推進撞牆是以前的頭號死因）
     const d = Math.hypot(bx, bz) || 1, ux = bx / d, uz = bz / d;
-    for (const [cx, cz] of [[ux, uz], [ux * 0.7 - uz * 0.7, uz * 0.7 + ux * 0.7], [ux * 0.7 + uz * 0.7, uz * 0.7 - ux * 0.7], [-ux, -uz]]) {
-      const bd = boostDirOf(e, cx, cz), len = boostLen(e, bd.x, bd.z);
+    // 想走的方向先試久的、再試短的；換方向的只推短的
+    const tries = [...(long ? [[ux, uz, 0.9], [ux, uz, 0.6]] : []), [ux, uz], [ux * 0.7 - uz * 0.7, uz * 0.7 + ux * 0.7], [ux * 0.7 + uz * 0.7, uz * 0.7 - ux * 0.7], [-ux, -uz]];
+    for (const [cx, cz, t = GLIDE.auto] of tries) {
+      const bd = boostDirOf(e, cx, cz), len = boostLen(e, bd.x, bd.z, t);
       if (disc && ranged && closesOn(e, bd.x, bd.z, W, player)) continue;   // 紀律：遠程機不往任何一台（理想距離 + 4 格內的）敵人噴
-      if (clearAhead(e, bd.x, bd.z, len) >= len) { if (qBoost(e, cx, cz)) A.lastBoost = { x: e.x, z: e.z, len, t: G.now }; break; }
+      if (clearAhead(e, bd.x, bd.z, len) >= len) { if (qBoost(e, cx, cz, t)) A.lastBoost = { x: e.x, z: e.z, len, t: G.now }; break; }
     }
   }
   e.drive = { mx, mz };
@@ -573,14 +575,8 @@ function clearAhead(e, ux, uz, len) {
   return Math.min(ray(e.x, e.z, ux, uz, len), ray(e.x - uz * o, e.z + ux * o, ux, uz, len), ray(e.x + uz * o, e.z - ux * o, ux, uz, len));
 }
 const hoverOf = e => e.spec.legs.type === 'hover';
-// 往 (ux, uz) 推進會滑多遠：噴射段 + 從噴射速度剎回極速的距離 + 餘裕（原本就往那邊跑的速度會疊上去）
-// 剎車：一般腳超速時用整個抓地力（約 26），懸浮只有約 7；腳受傷都更差
-function boostLen(e, ux, uz) {
-  const k = boostKOf(e), along = Math.max(0, e.vx * ux + e.vz * uz);
-  const v0 = along + BOOST_DV * k + BOOST_PUSH * k * BOOST_TIME, vmax = e.spec.vmax;
-  const decel = (hoverOf(e) ? 7 : 26) * legK(e);
-  return v0 * BOOST_TIME + Math.max(0, v0 * v0 - vmax * vmax) / (2 * decel) + 1.5;
-}
+// 往 (ux, uz) 推 t 秒（沒給 = 預設）會走多遠：推進 + 放開後滑回走路極速 + 餘裕（mech.js glideLen，跟真的移動同一個算法）
+const boostLen = (e, ux, uz, t = null) => glideLen(e, ux, uz, t) + 1.5;
 // 雜魚小隊分路：同一小隊（同一個集結點 flank / 同一個 e.squad）照 id 排成左、中、右三路，
 //   沿著「目標 → 小隊重心」那條中線，每台追自己那一路上離目標近 14 格的點（往旁邊偏 8 格，離目標越近越收攏）
 //   → 一出發就走平行的不同街道、最後從不同方向包過來，不會排成一列被連發火箭 / 爆風一次帶走；中路（或只剩一台）照舊直接過去

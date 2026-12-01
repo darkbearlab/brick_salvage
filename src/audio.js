@@ -50,6 +50,7 @@ export const sfx = {
   partBreak() { tone('sawtooth', 220, 40, 0.45, 0.3); noise(0.4, 0.6, 700, 0.6); },
   explode() { tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); },
   boost() { noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); },
+  glide() { noise(0.26, 0.13, 560, 0.5); },   // 按住推進的持續聲（每 0.16 秒一次，接在一起）
   crash() { tone('triangle', 90, 30, 0.3, 0.3); noise(0.2, 0.5, 380, 0.6); },
   step() { tone('triangle', 70, 40, 0.08, 0.05); noise(0.05, 0.06, 500, 1); },
   land() { tone('triangle', 80, 25, 0.5, 0.35); noise(0.45, 0.6, 300, 0.5); },

@@ -45,7 +45,7 @@ function view(m, self) {
   const tot = Object.values(m.parts).reduce((a, p) => a + p.hp / p.max, 0) / Object.keys(m.parts).length;
   return {
     id: m.id, x: m.x, z: m.z, vx: m.vx, vz: m.vz, r: m.r, yaw: m.torsoYaw, legYaw: m.legYaw, alive: m.alive,
-    energy: m.energy, staggered: m.staggerT > 0, staggerT: m.staggerT, boosting: m.boostT > 0, boostCd: Math.max(0, m.boostCd),
+    energy: m.energy, staggered: m.staggerT > 0, staggerT: m.staggerT, boosting: m.boostT > 0 || !!m.glide, boostCd: Math.max(0, m.boostCd),
     charge: m.charge?.phase ?? null, swinging: !!m.swing, punching: !!m.punch, beaming: !!(m.pulses && Object.keys(m.pulses).length),
     legs: m.spec.legs.type, vmax: m.spec.vmax, turn: m.spec.turn, canBoost: !!m.spec.boost && !m.grunt, staggerAt: m.spec.legs.stagger,
     hp, hpFrac: r2(tot), weapons, ready: { ...m.ready }, deploying: { L: m.deployT.L > 0, R: m.deployT.R > 0 },
@@ -94,7 +94,7 @@ function tools(e, foe) {
     // 自己往 (ux, uz) 整台過得去多遠（肩寬三條射線，空洞也算擋住）
     clearAhead: (ux, uz, len) => aiTools.clearAhead(e, ux, uz, len),
     // 往 (ux, uz) 推進大概會滑多遠
-    boostLen: (ux, uz) => aiTools.boostLen(e, ux, uz),
+    boostLen: (ux, uz, t) => aiTools.boostLen(e, ux, uz, t),
     // 想往 (mx, mz) 走：內建的避牆（前面有牆就轉開），回傳 { mx, mz }
     steer: (mx, mz) => aiTools.steer(e, mx, mz),
     // 某個掛點現在開火，彈道會不會馬上撞牆
@@ -129,7 +129,7 @@ function apply(e, act, dt, foe) {
     const want = act.back?.[side];
     if (want != null && e.ready[side] !== want && e.deployT[side] <= 0) qReady(e, side);
   }
-  if (act.boost) { const b = act.boost === true ? { x: mx, z: mz } : act.boost; qBoost(e, b.x, b.z); }
+  if (act.boost) { const b = act.boost === true ? { x: mx, z: mz } : act.boost; qBoost(e, b.x, b.z, b.t > 0 ? Math.min(b.t, 3) : null); }
   if (act.note) note(e, act.note);
   // 選目標：act.target = 敵人的 id（obs.enemies[].id）；下一幀起 obs.foe、鎖定、預設的 aimAt 都換成它；null = 交回預設（最近的）
   if (act.target !== undefined) e.btarget = act.target;

@@ -50,7 +50,7 @@ function options(key) {
   if (key.startsWith('limb')) return Object.entries(ARMS).map(([id, A]) => ({ id, name: A.name,
     html: `耐久 ${Math.round(A.hp * HP_MUL)}・重 ${A.weight}<br>武器負重 ${A.load}（兩手加起來算）<br>瞄準轉速 ${A.aim.turn}・往外 ${A.aim.out}°・往內 ${A.aim.in}°（目前只有右手會自己瞄準）` }));
   if (key === 'legs') return Object.entries(LEGS).map(([id, L]) => ({ id, name: L.name,
-    html: `極速 ${L.vmax}・加速 ${L.acc}・剎車 ${L.brake}・轉向 ${L.legTurn}<br>負重 ${L.maxLoad}・衝刺 ×${L.boost}・失衡門檻 ${L.stagger === Infinity ? '不會失衡' : L.stagger}・耐久 ${Math.round(L.hp * HP_MUL)}${L.type === 'tread' ? '<br>只能前後開＋旋轉' : L.type === 'hover' ? '<br>到處都滑、不怕泥地' : ''}` }));
+    html: `極速 ${L.vmax}・加速 ${L.acc}・剎車 ${L.brake}・轉向 ${L.legTurn}<br>負重 ${L.maxLoad}・滑行 ${L.glide.speed}（推力 ${L.glide.acc}・轉向 ${L.glide.turn}・放開減速 ${L.glide.slide}）・失衡門檻 ${L.stagger === Infinity ? '不會失衡' : L.stagger}・耐久 ${Math.round(L.hp * HP_MUL)}${L.type === 'tread' ? '<br>只能前後開＋旋轉' : L.type === 'hover' ? '<br>到處都滑、不怕泥地' : ''}` }));
   const mount = key.startsWith('arm') ? 'arm' : 'back';
   return [{ id: null, name: '（空）', html: '不裝武器' }, ...Object.entries(WEAPONS).filter(([, W]) => W.mount === mount && !W.low).map(([id, W]) => ({ id, name: W.name,
     html: W.desc ? `${typeTag(W.type)} ${W.desc}<br>${W.info}・重 ${W.weight}` : W.kind === 'flame' ? `${typeTag(W.type)} 火焰・${W.range} 格內扇形全部燒到（穿透、繞過盾）・每下 ${W.dmg}＋燃燒 ${W.burn} 層・${(1 / W.interval).toFixed(0)} 下/秒<br>燃料 ${W.ammo}・連噴 ${Math.round(fireTime(W))} 秒・重 ${W.weight}`
@@ -82,7 +82,7 @@ function render() {
     bar('總重量 / 腳部負重', S.total, S.legs.maxLoad, S.loadK > 1) +
     bar('手臂負重', S.armW, S.armLoad, S.armOver) +
     bar('背部負重', S.backW, S.core.backLoad, S.backOver) +
-    `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　加速 <b>${S.acc.toFixed(1)}</b>　剎車 <b>${S.brake.toFixed(1)}</b>　衝刺 <b>×${S.boost.toFixed(2)}</b></div>` +
+    `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　加速 <b>${S.acc.toFixed(1)}</b>　剎車 <b>${S.brake.toFixed(1)}</b>　滑行 <b>${S.glide.speed.toFixed(1)}</b></div>` +
     `<div class="line">上半身轉速 <b>${S.turn.toFixed(1)}</b>　下半身轉速 <b>${S.legTurn.toFixed(1)}</b></div>` +
     `<div class="line">鎖定 <b>${S.head.lockCount}</b> 台・<b>${S.head.lockRange}</b> 格・<b>${S.head.lockArc}°</b></div>` +
     (S.loadK > 1 ? '<div class="note warn">超重：移動變慢</div>' : '') +
