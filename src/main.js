@@ -5,7 +5,7 @@ import { clearPressed, input, padUi, updateInput } from './input.js';
 import { arenaMap, fadeBlocks, isSolid, occluders, layerCount, layerGrid, layerGroup, layerU, loadLayers, loadMap, mapId, randomOpenSpot, spreadPack, rayBlock, setLayer, tileC, tileR } from './arena.js';
 import { THEMES, rng } from './mapgen.js';
 import { TERRAINS, genStage, terrainOf } from './stagegen.js';
-import { bigArena, conquestArena, theseusMap } from './blockgen.js';
+import { TH_MAPS, TH_TERRAINS, bigArena, conquestArena, theseusMap } from './blockgen.js';
 import { clearConquest, conquestDeath, cqState, drawOverview, overviewStats, conquestHud, tierBars, focusMech, cqPickInfo, cqSpawnAt, cqJoin, updateOrderMark, ROLE_NAME, startConquestMirror, cqMirrorUpdate, postUpdate as cqPost, preUpdate as cqPre, setFocus, startConquest, teamList, updateConquest } from './conquest.js';
 import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
@@ -42,7 +42,9 @@ import { closeGarage, garage, openGarage } from './garage.js';
 import * as TR from './theseus.js';
 import { benchOpen, closeBench, openBench, recordsHtml, summaryHtml } from './theseusui.js';
 import { loadRecords, saveRecord } from './threcords.js';
-import { groupSpots, resupply, startWaves, stepWaves, waveDiff } from './thwaves.js';
+import { FORCES, groupSpots, resupply, startWaves, stepWaves, waveDiff, waveUnits } from './thwaves.js';
+import { useLegacy } from './legacy.js';
+import { setPilot } from './pilot.js';
 import { forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
@@ -283,16 +285,69 @@ const ACE_PACKS = [
   { name: '精英小隊 ×2 + 重裝隊（難）', squads: ['elite', 'elite', 'heavy'] },
   { name: '裝甲小隊 + 自爆小隊 + 遊獵隊（難）', squads: ['armor', 'kamikaze', 'hunters'] },
 ];
+// 觀戰「王牌 vs 雜魚包」的種類（跟 tools/sim/specab.mjs 同一套規則）：
+//   ace：normal 內建 AI、pilot 會用新規格的駕駛（pilot.js）、old 舊規格（legacy.js）；foe：new 現在的、old 舊的移動；stage：拼裝連戰的關卡（startStageWatch）
+let bpCfg = { ace: 'normal', foe: 'new' };
+const BP_NAMES = { normal: '', pilot: '（新規格）', old: '（舊規格）' };
+// 拼裝連戰的關卡：電腦開開場機，一場一關輪流打（第 1～9 關；每一場都是全新的開場機，不會累積零件），地形、分波、王牌、撞牆規則都跟拼裝連戰一樣
+function startStageWatch(fresh = false) {
+  if (fresh || MODE.name !== 'watch') { MODE.round = 0; MODE.score = { blue: 0, red: 0 }; }
+  const round = MODE.round + 1, score = MODE.score, R = TR.newRun();
+  R.stage = (round - 1) % TR.RULES.stages + 1;
+  applyHeavy();   // 小隊的兵種要先換成新數值的，才能抽分波
+  const opts = TR.choices(R), c = opts[Math.floor(Math.random() * opts.length)], waves = c.kind === 'waves';
+  resetWorld(theseusMap(c.map)); applyHeavy();
+  MODE.name = 'watch'; MODE.kind = 'brainpack'; MODE.round = round; MODE.score = score;
+  G.noCrashDmg = true;
+  AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
+  if (player) { removeMech(player); player.alive = false; }
+  const ace = spawnEnemy(SIDE_B, TR.loadoutOf(R), waves ? { x: 0, z: 0 } : SIDE_A, { team: 'blue', colors: BLUE_COLORS, diff: DIFFS.hard });
+  setHalfBase(ace); setPilot(ace);
+  const reds = [];
+  c.aces.forEach((P, i) => { const e = spawnEnemy(ace, P, { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'red', colors: TH_COLORS[i] }); setHalfBase(e); e.foe = ace; reds.push(e); });
+  c.grunts.forEach((k, i) => { const e = spawnEnemy(ace, gruntOf(k), { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'red', colors: GRUNT_COLORS, grunt: true }); e.foe = ace; reds.push(e); });
+  const name = `第 ${R.stage} 關・${waves ? `${FORCES[c.force].name}・${TH_TERRAINS[TH_MAPS[c.map].terrain]}` : c.aces.map(P => P.name).join(' ＋ ')}`;
+  MODE.bp = { ace, reds, total: waves ? waveUnits(c.waves) : reds.length, pack: { name }, queue: [], wave: 1, waves: waves ? c.waves.length : 1, W: waves ? startWaves(c.waves) : null };
+  watchHud(ace, name);
+  toast(name);
+}
+// 分波：每幀看要不要進下一波（全部投入、場上清空 → 藍方贏）
+function updateStageWatch(dt) {
+  const B = MODE.bp, W = B?.W;
+  if (!B || MODE.result || !B.ace.alive || B.ace.drop) return;
+  for (const e of B.reds) if (e.alive && !e.drop) resupply(e);
+  if (!W) return;
+  const n = stepWaves(W, dt, B.reds.filter(e => e.alive).length, (g, used) => {
+    const pts = groupSpots(B.ace, g, openAround, used), S = { wave: true, hunt: true, awake: true, members: [], x: pts[0]?.x, z: pts[0]?.z };
+    pts.forEach((p, i) => { const e = spawnEnemy(B.ace, gruntOf(g.units[i]), p, { team: 'red', colors: GRUNT_COLORS, grunt: true }); e.squad = S; e.foe = B.ace; S.members.push(e); B.reds.push(e); });
+    return pts.length;
+  });
+  if (n) toast(`第 ${n} / ${W.waves.length} 波`);
+  if (W.done && !B.reds.some(e => e.alive)) endWatch('blue');
+}
+// 觀戰的介面：左邊藍方的武器、右邊對手的名字
+function watchHud(ace, foeName) {
+  $('menu').classList.add('hidden'); $('duel').classList.add('hidden'); $('hud').classList.add('hidden');
+  $('watch').classList.remove('hidden');
+  setSensorsVisible(false);
+  $('wBName').textContent = ace.preset.name;
+  $('wBGuns').innerHTML = SLOTS.map(s => ace.preset[s]).filter(Boolean).map(id => `<span class="wt" style="--c:${DMG_TYPES[WEAPONS[id].type].css}">${WEAPONS[id].name}</span>`).join('');
+  $('wRName').textContent = foeName;
+  document.querySelector('#watch .whint').textContent = 'Esc 暫停 / 下一場 / 回主選單';
+  $('cqCamBar').classList.add('hidden');
+}
 // AI vs 雜魚（新數值）：上一隊全滅 → 下一隊從天上空投到它自己的集結點
 function bpNextWave() {
   const B = MODE.bp, W = B.queue.shift();
   B.wave++;
-  for (const u of W) { const g = spawnEnemy(SIDE_A, gruntOf(u.k), u.at, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, grunt: true }); g.ai.flank = u.at.flank; g.foe = B.ace; B.reds.push(g); }
+  for (const u of W) { const g = spawnEnemy(SIDE_A, gruntOf(u.k), u.at, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, grunt: true }); if (bpCfg.foe === 'old') useLegacy(g); g.ai.flank = u.at.flank; g.foe = B.ace; B.reds.push(g); }
   toast(`第 ${B.wave} / ${B.waves} 隊投入`);
 }
 // 觀戰唯一的模式「王牌 vs 雜魚包」—— 內建王牌 AI（新數值戰術 + 紀律）、配裝從 NEW_ACES 挑，打三個小隊（每隊 3 台、一次一隊）
 //   舊的觀戰（電腦一對一、王牌 vs 18 台、雜魚 vs 雜魚、代理作品 AI 對打 / 2v2 / AI vs 雜魚）2026-11-26 拿掉了；代理作品還在 tools/sim（無頭模擬）
-function startBrainPack(fresh = false) {
+function startBrainPack(fresh = false, cfg = null) {
+  if (cfg) bpCfg = cfg;
+  if (bpCfg.stage) { startStageWatch(fresh); return; }
   resetWorld(BIG_ARENA);
   applyHeavy();
   const E = { lo: watchLoadout() };
@@ -304,9 +359,10 @@ function startBrainPack(fresh = false) {
   if (player) { removeMech(player); player.alive = false; }
   const pack = ACE_PACKS[(MODE.round - 1) % ACE_PACKS.length], groups = pack.squads.map(k => packUnits(SQUADS, k)), units = groups.flat();   // 每隊最多 3 台（HEAVY.packSquadMax）
   const ace = spawnEnemy(SIDE_B, E.lo, SIDE_A, { team: 'blue', colors: BLUE_COLORS, diff: DIFFS.hard });
+  if (bpCfg.ace === 'old') useLegacy(ace); else if (bpCfg.ace === 'pilot') setPilot(ace);
   // 每個小隊各自的集結點沿著右側整個高度散開（spreadPack），路上也往自己那一側繞
   const spots = spreadPack(groups, SIDE_B.x);
-  const mk = (k, at) => { const g = spawnEnemy(SIDE_A, gruntOf(k), at, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, grunt: true }); g.ai.flank = at.flank; g.foe = ace; return g; };
+  const mk = (k, at) => { const g = spawnEnemy(SIDE_A, gruntOf(k), at, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, grunt: true }); if (bpCfg.foe === 'old') useLegacy(g); g.ai.flank = at.flank; g.foe = ace; return g; };
   // 一次只投入一個小隊（場上同時交戰的數量少，總量不變）→ 這隊全滅才空投下一隊（bpNextWave）
   let j = 0;
   const waves = groups.map(G => G.map(k => ({ k, at: spots[j++] })));
@@ -316,9 +372,9 @@ function startBrainPack(fresh = false) {
   $('menu').classList.add('hidden'); $('duel').classList.add('hidden'); $('hud').classList.add('hidden');
   $('watch').classList.remove('hidden');
   setSensorsVisible(false);
-  $('wBName').textContent = ace.preset.name;
+  $('wBName').textContent = ace.preset.name + BP_NAMES[bpCfg.ace];
   $('wBGuns').innerHTML = SLOTS.map(s => E.lo[s]).filter(Boolean).map(id => `<span class="wt" style="--c:${DMG_TYPES[WEAPONS[id].type].css}">${WEAPONS[id].name}</span>`).join('') + `<span class="wt" style="--c:#8a96a6">${LEGS[E.lo.legs].name}</span>`;
-  $('wRName').textContent = pack.name;
+  $('wRName').textContent = pack.name + (bpCfg.foe === 'old' ? '（舊規格）' : '');
   document.querySelector('#watch .whint').textContent = 'Esc 暫停 / 下一場 / 回主選單';
   $('cqCamBar').classList.add('hidden');
   toast(`第 ${MODE.round} 場・雜魚 ${reds.length} 台`);   // 小隊名字在右下的面板
@@ -1314,7 +1370,7 @@ AI.onEnemyDeath = (e) => {
   if (MODE.name === 'watch' && MODE.kind === 'brainpack') {
     if (MODE.result) return;
     if (e === MODE.bp.ace) endWatch('red');
-    else if (!MODE.bp.reds.some(g => g.alive)) { if (MODE.bp.queue?.length) bpNextWave(); else endWatch('blue'); }
+    else if (!MODE.bp.reds.some(g => g.alive)) { if (MODE.bp.queue?.length) bpNextWave(); else if (!MODE.bp.W || MODE.bp.W.done) endWatch('blue'); }
     return;
   }
   if (MODE.name === 'duel' && !enemies.some(e => e.alive) && !MODE.result) { MODE.endT = 3.4; MODE.result = 'win'; }
@@ -1438,7 +1494,10 @@ $('mWatchMenu').onclick = () => {
   // 觀戰只剩一個模式：王牌 vs 雜魚包（新數值）；舊的電腦對電腦、王牌 vs 18 台、雜魚 vs 雜魚、代理作品、舊數值切換都撤掉了（2026-11-25，程式還在、選單不放）
   showSub('觀戰', [
     { label: '據點戰（3 對 3）', desc: '藍紅各 3 台王牌機搶三座蟲巢：九座不同功能的蟲巢（全隊耐久、攻擊、速度、能源、增援）：先打掉蟲族守衛、站圈佔領，持有越多得分越快；增援條滿了就從大本營空投一隊雜魚・先到 600 分（或 12 分鐘）・數字鍵 1～6 切換鏡頭跟的機體', run: () => startConquestMode(true) },
-    { label: '王牌 vs 雜魚包', desc: '一台王牌機（測試前幾名的配裝）對上三個雜魚小隊（每隊 3 台，一次空投一隊，全滅才來下一隊）・每場換一組小隊・打完自動下一場', primary: true, run: () => startBrainPack(true) },
+    { label: '王牌 vs 雜魚包', desc: '一台王牌機（測試前幾名的配裝）對上三個雜魚小隊（每隊 3 台，一次空投一隊，全滅才來下一隊）・每場換一組小隊・打完自動下一場', primary: true, run: () => startBrainPack(true, { ace: 'normal', foe: 'new' }) },
+    { label: '新機體 vs 舊敵人', desc: '同一套雜魚包，敵人用舊規格的起步和剎車；王牌用現在的規格，由會按住滑行、右手自己追目標的駕駛操作', run: () => startBrainPack(true, { ace: 'pilot', foe: 'old' }) },
+    { label: '舊機體 vs 舊敵人（對照）', desc: '王牌和敵人都用分出專案時的規格（舊的起步和短衝），拿來跟上面那個比', run: () => startBrainPack(true, { ace: 'old', foe: 'old' }) },
+    { label: '拼裝連戰的關卡', desc: '電腦開開場機，一場一關輪流打第 1～9 關（每場都是全新的開場機）：分波進場、坑洞和掩體、每三關一場王牌戰', run: () => startBrainPack(true, { ace: 'pilot', foe: 'new', stage: true }) },
   ]);
 };
 $('mGarage').onclick = () => { unlockAudio(); sfx.click(); openGarageFrom('menu'); };
@@ -1792,6 +1851,7 @@ function step(t) {
     if (MODE.name === 'theseus') updateThWaves(dt);
     if (MODE.name === 'explore') updateExplore(dt);
     if (!watching && player.alive) updateFlow(dt, player.x, player.z);
+    if (watching && MODE.kind === 'brainpack') updateStageWatch(dt);
     // 王牌 vs 雜魚包：王牌每幀打最近的那台（跟無頭模擬一樣；新戰術的王牌會自己再挑，ai.js aceTarget）
     if (watching && MODE.kind === 'brainpack' && MODE.bp?.ace.alive) {
       const A = MODE.bp.ace; let bd = Infinity;
@@ -2014,7 +2074,7 @@ function step(t) {
       $('wBGuns').innerHTML = teamList('blue'); $('wRGuns').innerHTML = teamList('red');
     }
     if (MODE.kind === 'brainpack' && MODE.bp) {
-      const left = MODE.bp.reds.filter(g => g.alive).length;
+      const left = MODE.bp.total - MODE.bp.reds.filter(g => !g.alive).length;   // 還沒投入的也算
       $('wRGuns').innerHTML = `<span class="wt" style="--c:#e08a50">剩 ${left} / ${MODE.bp.total}</span>`;
     }
     const CS = MODE.kind === 'conquest' ? cqState() : null;

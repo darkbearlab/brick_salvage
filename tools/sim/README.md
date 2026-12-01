@@ -68,6 +68,21 @@ node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless --runs 1
 ```
 用真的規則（`src/theseus.js`）和真的戰鬥，看每一場的勝率、整備前後的耐久、廢料、換了幾個零件、原裝剩幾個；`--keep` / `--junk` / `--revive` / `--grunt`（只影響王牌戰的雜魚）可以試不同的廢料數值；`--power 0,0.05,…` 可以試每一場小兵戰的強度，`--brief` 只印一行（各場勝率和耐久）。電腦不會為了零件改變打法，也沒有自動鎖定，只能當參考
 
+## 新舊規格對比
+```
+node --import ./tools/sim/register.mjs tools/sim/specab.mjs --headless --ace pilot --foe old --n 10 --seed 101
+```
+規則跟觀戰的「王牌 vs 雜魚包」一樣。`--ace`：`old` 舊規格、`new` 現在的、`pilot` 現在的規格加新駕駛、`accel` / `glide` 只換起步剎車 / 只換推進；`--foe` 是敵人的移動規格；`--lo` 是王牌配裝；其他選項看檔案開頭
+- 改到 `src/legacy.js` 或移動、推進、AI 的程式，要重新確認舊規格有沒有還原：把這個檔案放進 `fca11e3` 的 `tools/sim`，兩邊都跑 `--ace old --foe old --check --n 2`，再加 `--lo 王牌` 跑一次，輸出要完全一樣（60 + 180 場）
+- 調駕駛和驗證要用不同的種子：試過很多組設定之後，最高的通常有運氣成分
+
+## 關卡資料
+```
+node --import ./tools/sim/register.mjs tools/sim/stagelab.mjs --headless --exp base
+node --import ./tools/sim/register.mjs tools/sim/stagelab.mjs --headless --exp custom --file tools/sim/stage_candidates.json --n 100 --seed 101
+```
+分開量波數、台數、強度、陣型、地形、小隊、王牌和零件的影響（`--exp` 有哪些看檔案開頭）；`custom` 是自己寫的候選關卡。每場都是滿耐久的開場機（`part` 會換一個零件），損傷不會累積，所以不能代替 `theseus.mjs` 的完整流程。結果整理在 [docs/STAGE_PROPOSAL.md](../../docs/STAGE_PROPOSAL.md)
+
 ## 換電腦的大腦
 `--brainA` / `--brainB`：`src/brains/` 裡的名字或 .js 路徑（沒給 = 遊戲內建 AI）。怎麼寫大腦見 [BRAINS.md](BRAINS.md)。
 

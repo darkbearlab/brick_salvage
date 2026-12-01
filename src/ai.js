@@ -396,7 +396,7 @@ export function updateEnemy(e, dt, player) {
     // 噴出去的方向要夠空，不然換反方向 / 斜的，都不行就不噴（推進撞牆是以前的頭號死因）
     const d = Math.hypot(bx, bz) || 1, ux = bx / d, uz = bz / d;
     // 想走的方向先試久的、再試短的；換方向的只推短的
-    const tries = [...(long ? [[ux, uz, 0.9], [ux, uz, 0.6]] : []), [ux, uz], [ux * 0.7 - uz * 0.7, uz * 0.7 + ux * 0.7], [ux * 0.7 + uz * 0.7, uz * 0.7 - ux * 0.7], [-ux, -uz]];
+    const tries = [...(long && !e.legacy ? [[ux, uz, 0.9], [ux, uz, 0.6]] : []), [ux, uz], [ux * 0.7 - uz * 0.7, uz * 0.7 + ux * 0.7], [ux * 0.7 + uz * 0.7, uz * 0.7 - ux * 0.7], [-ux, -uz]];
     for (const [cx, cz, t = GLIDE.auto] of tries) {
       const bd = boostDirOf(e, cx, cz), len = boostLen(e, bd.x, bd.z, t);
       if (disc && ranged && closesOn(e, bd.x, bd.z, W, player)) continue;   // 紀律：遠程機不往任何一台（理想距離 + 4 格內的）敵人噴
@@ -710,6 +710,7 @@ export function stepMech(e, dt, foe, post = null, stuck = true) {
   post?.(e);
   if (stuck) antiStuck(e, dt);
   f.mx = e.drive?.mx ?? 0; f.mz = e.drive?.mz ?? 0; f.aimYaw = e.aimYaw;
+  e.pilot?.step(e, f, dt, foe);   // 會用新規格的駕駛（pilot.js；觀戰和模擬的王牌）
   applyFrame(e, f, dt);
 }
 

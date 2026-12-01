@@ -635,7 +635,7 @@ export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重�
   const cl = (v, a, b) => Math.max(a, Math.min(b, v)), MM = BAL.massMove && !noMass;
   const vk = MM ? cl(1 + 0.45 * (0.75 - loadK), 0.85, 1.08) : 1, ik = MM ? cl(Math.sqrt(30 / total), 0.78, 1.25) : 1, tk = MM ? cl(Math.sqrt(24 / (armW + backW + 6)), 0.8, 1.15) : 1;
   return {
-    head, core, legs, gen, jet, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
+    ik, head, core, legs, gen, jet, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
     vmax: legs.vmax * moveK * vk, acc: legs.acc * moveK * ik, brake: legs.brake * moveK * ik, legTurn: legs.legTurn * (loadK > 1 ? 0.8 : 1) * ik,
     turn: core.turn * (armOver ? 0.7 : 1) * [lo.armL, lo.armR].reduce((k, id) => k * (id ? WEAPONS[id].turnMul ?? 1 : 1), 1) * tk, spreadMul: armOver ? 1.6 : 1,
     energyMax: genOk ? gen.cap : 0, energyRegen: genOk ? gen.regen : 0, drain: jet.drain,

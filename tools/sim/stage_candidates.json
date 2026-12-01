@@ -1,0 +1,22 @@
+[
+  {"label": "遭遇戰", "power": 0, "waves": 3, "forms": ["front", "flank", "rear"], "pool": [["scout", "trooper"], ["brawler"]]},
+  {"label": "突擊戰（短）", "power": 0.3, "waves": 3, "forms": ["pincer"], "pool": [["brawler", "brawler"], ["brawler", "scout"], ["bomber", "brawler"]]},
+  {"label": "精英獵隊", "power": 0.4, "waves": 4, "forms": ["pincer", "rear"], "pool": [["rifle*"], ["blade*", "rifle*"], ["rocket*"]]},
+  {"label": "夾擊戰", "power": 0.05, "waves": 4, "forms": ["pincer", "rear"], "pool": [["scout", "brawler"], ["trooper"], ["scout"], ["marksman", "brawler"]]},
+  {"label": "突擊戰（長）", "power": 0.3, "waves": 4, "forms": ["pincer", "triangle"], "pool": [["brawler"], ["brawler", "scout"], ["bomber"]]},
+  {"label": "戰車護送", "power": 0.1, "waves": 2, "forms": ["flank"], "pool": [["tank"], ["trooper", "scout"], ["scout"], ["trooper"]]},
+  {"label": "包圍戰", "power": 0.1, "waves": 4, "forms": ["triangle", "sweep"], "pool": [["scout"], ["trooper"], ["brawler"]]},
+  {"label": "火網", "power": 0.05, "waves": 4, "forms": ["flank", "pincer"], "pool": [["marksman"], ["trooper", "trooper"], ["marksman", "trooper"], ["trooper"]]},
+  {"label": "空中獵隊", "power": 0.15, "waves": 4, "forms": ["pincer", "front"], "pool": [["gunship"], ["gunship", "marksman"], ["gunship", "gunship"]]},
+  {"label": "砲擊區", "power": 0.3, "waves": 4, "forms": ["rear", "flank"], "pool": [["mortar", "marksman"], ["brawler", "brawler"], ["mortar", "trooper"], ["trooper", "brawler"]]},
+  {"label": "消耗戰", "power": 0.1, "waves": 6, "forms": ["front"], "pool": [["scout", "trooper"], ["brawler", "scout"], ["trooper", "marksman"]]},
+  {"label": "坑洞衝鋒", "power": 0.2, "waves": 3, "forms": ["rear", "flank"], "pool": [["charger"], ["trooper", "scout"], ["charger", "scout"]], "maps": ["chasm1", "chasm2"]},
+  {"label": "自爆突襲", "power": 0.2, "waves": 5, "forms": ["triangle", "pincer"], "pool": [["bomber"], ["bomber", "scout"], ["bomber"]]},
+  {"label": "王牌：低威脅一台", "aces": ["飛彈指揮機", "劍光刺客", "懸浮遊獵機", "前線修理機", "騎槍突破機"], "diff": "normal"},
+  {"label": "王牌：中威脅一台", "aces": ["重裝攻城砲", "拋射清巢機", "穿甲狙擊機", "護盾修理機", "爆破工兵", "快速奪點機", "高速打野機", "堡壘佔點機"], "diff": "normal"},
+  {"label": "王牌：低威脅兩台", "aces": ["飛彈指揮機", "劍光刺客", "懸浮遊獵機", "前線修理機", "騎槍突破機"], "pick": 2},
+  {"label": "王牌：中威脅＋1 波增援", "aces": ["重裝攻城砲", "拋射清巢機", "穿甲狙擊機", "護盾修理機", "爆破工兵", "快速奪點機", "高速打野機", "堡壘佔點機"], "waves": 1, "power": 0.1, "forms": ["rear", "flank"], "pool": [["scout"], ["trooper"]]},
+  {"label": "王牌：低威脅＋2 波增援", "aces": ["飛彈指揮機", "劍光刺客", "懸浮遊獵機", "前線修理機", "騎槍突破機"], "waves": 2, "power": 0.1, "forms": ["rear", "flank"], "pool": [["scout"], ["trooper"]]},
+  {"label": "王牌：高威脅一台", "aces": ["電漿決鬥機", "酸蝕突擊機"], "diff": "normal"},
+  {"label": "王牌：中威脅兩台", "aces": ["重裝攻城砲", "拋射清巢機", "穿甲狙擊機", "護盾修理機", "爆破工兵", "快速奪點機", "高速打野機", "堡壘佔點機"], "pick": 2}
+]

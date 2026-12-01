@@ -12,6 +12,7 @@ import { hasBoxes, samplePart } from './hitbox.js';
 import { G, HEADLESS, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
 import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
 import { armPivot, armState, armTurn } from './armaim.js';
+import { OLD_BOOST } from './legacy.js';
 import { animMech } from './anim.js';
 import { RAMP, burnAt, burst, chipDebris, explosion, fire, flame, hitSparks, smoke, sparks, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
@@ -208,13 +209,27 @@ export function boostDirOf(m, mx, mz) {
 export const glideSpeed = m => m.spec.glide.speed * (m.parts.legs.broken ? 0.75 : 1) * (hasChip(m, 'lowCG') ? 0.75 : 1);
 const energyK = m => hasModule(m, 'power') ? WEAPONS.power.boostK : 1;
 // 起動耗能（供能模組 ×0.75、雙段推進不用）
+// 舊規格（legacy.js useLegacy）的短衝：力道和耗能
+const oldBoostK = m => m.spec.oldBoost * (m.parts.legs.broken ? 0.75 : 1) * (hasChip(m, 'lowCG') ? 0.6 : 1);
+const oldBoostCost = m => OLD_BOOST.cost * (hasModule(m, 'power') ? WEAPONS.power.boostK : 1);
 const startCost = m => hasChip(m, 'doubleBoost') ? 0 : GLIDE.start * energyK(m);
 // 現在推不推得動（不改狀態；控制器插槽的預判用）
-export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < GLIDE.need || m.charge || m.glide);
+export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < (m.legacy ? oldBoostCost(m) : GLIDE.need) || m.charge || m.glide);
 const autoT = (m, t) => (t ?? GLIDE.auto) * Math.max(1, m.spec.boost);   // 推進特別強的菁英推得久
 // hold：按住才繼續、可以轉彎（玩家，看 m.boostHold）；不然鎖定方向推 t 秒
 export function tryBoost(m, mx, mz, { hold = false, t = null } = {}) {
   if (!canBoost(m)) return false;
+  if (m.legacy) {
+    const d = boostDirOf(m, mx, mz), k = oldBoostK(m), along = Math.max(0, m.vx * d.x + m.vz * d.z);
+    m.vx = d.x * (along + OLD_BOOST.dv * k); m.vz = d.z * (along + OLD_BOOST.dv * k);
+    m.stuckT = 0;
+    m.boostDir = d; m.boostK = k; m.boostT = OLD_BOOST.time; m.boostCd = OLD_BOOST.time + (hasChip(m, 'doubleBoost') ? 0.02 : OLD_BOOST.cd);
+    m.energy -= oldBoostCost(m); m.energyT = ENERGY_DELAY;
+    log('boost', { m: m.id, dx: Math.round(d.x * 100) / 100, dz: Math.round(d.z * 100) / 100 });
+    reduceStatus(m, 'burn', OLD_BOOST.burn);
+    sfx.boost();
+    return true;
+  }
   const d = boostDirOf(m, mx, mz), cost = startCost(m);
   m.glide = { hold, t: hold ? GLIDE.min : autoT(m, t), age: 0, dx: d.x, dz: d.z, sfx: 0,
     rev: m.spec.legs.type === 'tread' && d.x * Math.sin(m.legYaw) + d.z * Math.cos(m.legYaw) < 0 };   // rev：履帶倒車推進
@@ -246,6 +261,12 @@ function glideStep(v, dx, dz, g, top, dt) {
 }
 // 電腦往 (ux, uz) 推 t 秒，再滑到走路極速，總共多遠（上面的算法直接跑一遍；AI 檢查前面夠不夠空用）
 export function glideLen(m, ux, uz, t = null) {
+  if (m.legacy) {
+    const k = oldBoostK(m), along = Math.max(0, m.vx * ux + m.vz * uz);
+    const v0 = along + OLD_BOOST.dv * k + OLD_BOOST.push * k * OLD_BOOST.time, vmax = m.spec.vmax;
+    const decel = (m.spec.legs.type === 'hover' ? 7 : 26) * legK(m);
+    return v0 * OLD_BOOST.time + Math.max(0, v0 * v0 - vmax * vmax) / (2 * decel);
+  }
   const g = m.spec.glide, top = glideSpeed(m), L = m.spec.legs, va = m.vx * ux + m.vz * uz, v = { x: va + Math.max(0, Math.min(GLIDE.kick, top - va)), z: 0 }, dt = 1 / 30;
   const slide = Math.min(g.slide, (m.surf?.mu ?? 1) * (L.slide ?? 1) * (L.grip ?? 1) * GRIP);
   const drag = Math.exp(-(AIR_DRAG + (L.noMud ? 0 : m.surf?.drag ?? 0)) * dt);
@@ -351,7 +372,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     const v = Math.hypot(m.vx, m.vz), hover = L.type === 'hover';
     // 起步快、剎車慢一點（有慣性，會滑一小段）；超速（噴射完、被撞飛）直接用整個抓地力剎住，懸浮例外
     const brake = v > 0.3 && dl > 1e-4 ? Math.max(0, -(dvx * m.vx + dvz * m.vz) / (dl * v)) : 0;
-    const accB = S.acc * lk, brakeAcc = Math.min(gripMax, S.brake * lk);
+    const accB = S.acc * lk, brakeAcc = Math.min(gripMax, S.old ? accB * S.old.brakeK : S.brake * lk);
     let stuckK = 1;
     // 撞進東西裡：剛撞到時幾乎動不了，慢慢拔出來
     if (m.stuckT > 0) { m.stuckT -= dt; stuckK = 0.12 + 0.88 * (1 - m.stuckT / m.stuckMax) ** 2; }
@@ -364,7 +385,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
       m.vx += dvx * k; m.vz += dvz * k;
     } else if (!hover && v > vmax * 1.05 || tl < 0.1) {
       // 超速（噴射完、被撞飛）：整個抓地力剎住（懸浮例外）；沒有方向指令：照原本的剎車
-      let acc = accB + (S.brake * lk - accB) * brake;
+      let acc = S.old ? accB * (1 + S.old.brakeAdd * brake) : accB + (S.brake * lk - accB) * brake;
       if (!hover && v > vmax * 1.05) acc = Math.max(acc, gripMax * lk);
       const cap = Math.min(acc, gripMax) * stuckK * dt, k = dl > cap ? cap / dl : 1;
       m.vx += dvx * k; m.vz += dvz * k;
@@ -381,7 +402,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
       let a;
       if (va < 0 || need < 0) a = brakeAcc;
       else {
-        const h = Math.min(1, Math.max(0, (S.loadK - 0.5) / 0.7)), r0 = START.start - START.heavy * h, x = Math.min(1, va / (vmax * (START.full + START.fullHeavy * h)));
+        const h = Math.min(1, Math.max(0, (S.loadK - 0.5) / 0.7)), Q = S.start ?? START, r0 = Q.start - Q.heavy * h, x = Math.min(1, va / (vmax * (Q.full + Q.fullHeavy * h)));
         a = Math.min(gripMax, accB * (r0 + (1 - r0) * x * x * (3 - 2 * x)));
       }
       const dv = Math.max(-a * stuckK * dt, Math.min(a * stuckK * dt, need));
