@@ -2,6 +2,7 @@
 // 只有畫面：讀機體的邏輯狀態（速度、步伐相位、武器冷卻、耐久…），只改模型群組的位置 / 旋轉，不寫回任何邏輯欄位。
 //   動畫自己的狀態存在 m.model.anim（模型重建就重來）；要隨機的地方用機體 id 的雜湊和 G.now，不呼叫 Math.random()
 //   （無頭模擬器 tools/sim 用固定種子的 Math.random 重播戰鬥；它不呼叫 poseMech，所以這個檔案在模擬裡不會跑）
+//   會自己瞄準的手臂（armaim.js）：前臂打直，整隻手臂再繞肩膀轉到瞄準的角度（跟槍口、判定同一個轉法）
 // 入口：animMech(m, dt)，mech.js 的 poseMech 每幀呼叫；只處理有關節的機體（model.js 的 rig：王牌機），其他回傳 false 照舊
 //
 // 分層（由下往上疊）：
@@ -34,6 +35,7 @@
 //      打樁拳：蓄力時拳頭收到身後、上半身往後扭、對側的腳在前；出拳瞬間扭腰整隻手臂打直，定住，再慢慢收回。
 //      騎槍：點火時槍收在腋下、蹲低往後坐；衝刺時槍往前挺直、肩膀送出去；衝完定住一下再收。
 import * as THREE from 'three';
+import { armState } from './armaim.js';
 import { G } from './core.js';
 
 const TAU = Math.PI * 2;
@@ -51,6 +53,7 @@ const S0 = () => ({ x: 0, v: 0 });
 const RAD = Math.PI / 180, SLOTS = ['armL', 'armR'];
 // 向量計算用的暫存（Vector3 / Matrix4 / Quaternion 的建構不吃亂數；Group / Mesh 才會）
 const _h = new THREE.Vector3(), _e = new THREE.Vector3(), _pl = new THREE.Vector3(), _u = new THREE.Vector3(), _f = new THREE.Vector3(), _n = new THREE.Vector3();
+const _qa = new THREE.Quaternion(), _ea = new THREE.Euler(0, 0, 0, 'YXZ');
 const _x = new THREE.Vector3(), _t = new THREE.Vector3(), _b = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), Z1 = new THREE.Vector3(0, 0, 1);
 
 // 手臂的幾何（手臂群組的座標）：S 肩關節（上臂頂端往下一點；手臂群組的原點在前臂的高度，要繞肩膀轉得自己算位移）
@@ -154,7 +157,7 @@ function init(m) {
     // 近戰：tw 上半身扭腰（畫面上的，已平滑）、mF 往前壓、mS 蹲低、mk 剛出過招（腳還踏著，不算騰空）、mAct 出招中
     tw: 0, mF: 0, mS: 0, mk: 0, mAct: false,
     arms: Object.fromEntries(SLOTS.map(s => [s, {
-      aim: 1, hold: 0, pcd: 0, kick: S0(),
+      aim: 1, hold: 0, pcd: 0, kick: S0(), ry: 0, turned: false,
       // geo 手臂的幾何（沒有關節的 = null）；mph 近戰的階段（0 = 沒事）、mt 這個階段過了幾秒、mp 揮劍的進度、th 整隻手臂往後收（正）/ 往前挺（負）
       geo: R.arms[s] ? armGeo(R.arms[s], m.model.weapons?.[s]?.blade) : null, mph: 0, mt: 0, mp: 0, th: 0, pose: SK0.slice(), from: SK0.slice(),
     }])),
@@ -492,10 +495,10 @@ export function animMech(m, dt, air = false) {
     }
     // 揮劍（舊的姿勢）：那隻手臂由外往內掃過去
     const sw = m.swing?.slot === slot ? m.swing : null;
-    if (sw) { const t = 1 - sw.t / sw.dur; p.g.rotation.y = side * (1.1 - t * 2.4); }
-    else p.g.rotation.y *= Math.exp(-12 * adt);
+    if (sw) { const t = 1 - sw.t / sw.dur; a.ry = side * (1.1 - t * 2.4); }
+    else a.ry *= Math.exp(-12 * adt);
     // 開火：冷卻跳起來的那一幀 = 剛射出去 → 前臂馬上打直、後座力推一下
-    const cd = gun?.cd ?? 0, fired = !!def && adt > 0 && cd > a.pcd + 1e-4 && def.kind !== 'shield';   // 冷卻會扣到負的：武器壞掉（沒有 def）那一刻不能當成剛開火
+    const cd = gun?.cd ?? 0, aa = armState(m, slot), fired = !!def && adt > 0 && cd > a.pcd + 1e-4 && def.kind !== 'shield';   // 冷卻會扣到負的：武器壞掉（沒有 def）那一刻不能當成剛開火
     a.pcd = cd;
     if (fired) {
       a.aim = 1; a.hold = 0.9;
@@ -505,7 +508,7 @@ export function animMech(m, dt, air = false) {
     }
     if (adt > 0) {
       a.hold -= adt;
-      const busy = cd > 0 || a.hold > 0 || def?.kind === 'shield' || def?.kind === 'saber' || a.mph > 0 || m.punch?.slot === slot || m.charge?.slot === slot;
+      const busy = aa?.track || cd > 0 || a.hold > 0 || def?.kind === 'shield' || def?.kind === 'saber' || a.mph > 0 || m.punch?.slot === slot || m.charge?.slot === slot;
       a.aim += ((busy ? 1 : 0) - a.aim) * (1 - Math.exp(-(busy ? 30 : 3.5) * adt));
       spring(a.kick, 0, 24, 0.55, adt);
     }
@@ -519,10 +522,21 @@ export function animMech(m, dt, air = false) {
     // 打樁拳 / 騎槍：th = 整隻手臂繞肩膀往後收（正）或往前挺（負），前臂反過來轉同樣的角度 → 武器一直朝正前
     const th = a.th;
     p.g.rotation.x = 0.5 * e + relax * (0.06 + swing + 0.1 * dm) + a.kick.x - hunch * 0.085 * a.aim * (1 - e) - 0.2 * fl + 0.25 * A.jet * loose + th;
+    p.g.rotation.y = a.ry;
     p.g.rotation.z = side * (0.12 * e + 0.04 * relax + 0.4 * fl + 0.28 * A.air * loose + 0.14 * Math.max(0, th));
     Ar.elbow.rotation.x = 0.5 * e + relax * (0.3 + 0.25 * dm + Math.max(0, -swing) * 0.8) + e * swing * 0.5 + shake + 0.5 * fl + 0.35 * A.air * loose - th;
     // 這兩種武器的手臂改成繞肩膀轉（原本是繞手臂群組的原點 = 前臂的高度，拳頭伸不出去）
     if (g && (def?.kind === 'pile' || def?.kind === 'lance')) p.g.position.copy(g.S).applyEuler(p.g.rotation).negate().add(g.S).add(g.base);
+    // 自己瞄準：上面擺好的姿勢，再整個繞肩膀轉到瞄準的角度
+    else if (g && (aa || a.turned)) {
+      p.g.position.copy(g.base);
+      a.turned = !!aa;
+      if (aa) {
+        _qa.setFromEuler(_ea.set(-aa.pitch, aa.yaw, 0, 'YXZ'));
+        p.g.quaternion.premultiply(_qa);
+        p.g.position.add(g.S).sub(_t.copy(g.S).applyQuaternion(_qa));
+      }
+    }
   }
   return true;
 }

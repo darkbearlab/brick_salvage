@@ -16,7 +16,7 @@
 //     device: { x, z } | null 主動裝置用在哪（按一下）
 //     locks                   鎖定中的目標（伺服器算，客戶端不用給） }
 import { canBoost, canToggle, driveMech, mechs, toggleReady, tryBoost } from './mech.js';
-import { updateGuns } from './weapons.js';
+import { updateArms, updateGuns } from './weapons.js';
 import { deviceReady, updateDeviceCd, useDevice } from './devices.js';
 import { computeLocks, makeLockState } from './sensors.js';
 import { sfx } from './audio.js';
@@ -39,6 +39,7 @@ export function applyFrame(m, f, dt) {
   if (f.boost) tryBoost(m, f.boost.x, f.boost.z);
   const aimYaw = f.aimYaw ?? (f.aim ? Math.atan2(f.aim.x - m.x, f.aim.z - m.z) : m.torsoYaw);
   driveMech(m, dt, f.mx ?? 0, f.mz ?? 0, aimYaw);
+  updateArms(m, dt, f.aim);
   if (f.device && m.device) useDevice(m, f.device);
   updateDeviceCd(m, dt);
   updateGuns(m, f.fire ?? { L: false, R: false }, dt, f.locks ?? [], f.aim);

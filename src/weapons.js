@@ -19,9 +19,10 @@
 // 敵人的子彈和光束比較慢，看得到、閃得掉
 import * as THREE from 'three';
 import { G, GFX, HEADLESS, UNIT_BOX, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
+import { ARM_AIM, armFacing, armState, stepArm } from './armaim.js';
 import { isBlock, rayBlock, tileAt, tileC, tileR, wallFace } from './arena.js';
 import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './buildings.js';
-import { facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
+import { activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
 import { RAMP, burnAt, casing, explosion, flame, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { aimHeight, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
@@ -114,9 +115,9 @@ const CASE_GAP = 0.04;   // 同一把槍最快每 0.04 秒彈一顆殼（機槍�
 //   → 左右收到上半身正前方那條線、上下對到目標的高度；在目標的距離（槍口到目標至少算 1.5 格，貼身時不會歪太多）剛好對上
 // 目標：正前方最近、看得到的敵機（準星壓在上面的）；沒有就看前方左右一點、角度最近的（打提前量）；都沒有 = 準星的距離（玩家）或 12 格
 // 回傳 { dx, dz, sl, o, rem }：水平方向、每格上升多少（瞄正中間；散布見 slopeTo）、目標、槍口到目標還有多遠
-// 自動鎖定（autolock.js，m.autoAim）：目標就是鎖住的那台，照這把武器（d）的彈速補提前量；上半身要大致對準才修正
-//   （差 AUTO_FULL 以內整個補上，到 AUTO_MAX 慢慢變成不補 → 上半身還沒轉到時子彈不會自己轉彎）
-const CONV_MIN = 1.5, AUTO_FULL = 0.2, AUTO_MAX = 0.5;
+// 會自己瞄準的手臂（armaim.js；給了 slot 才看）：就是手臂現在指的方向，完全不收攏；提前量在轉手臂的時候就算進去了（updateArms）
+//   其他的（左手、背部、電腦）不管自動鎖定：收到上半身正前方那條線，跟自己瞄準的時候一樣
+const CONV_MIN = 1.5;
 // 飛到 dist 格外要幾秒（瞬間打到的 = 0）
 export function flightTime(d, dist) {
   if (!d) return 0;
@@ -141,15 +142,10 @@ function leadPoint(a, m, d) {
   for (let i = 0; i < 2; i++) P = leadBy(a, m, flightTime(d, Math.hypot(P.x - m.x, P.z - m.z)));   // 飛到提前後的位置要多久 → 再算一次
   return P;
 }
-export function aimLine(m, mz, aim = null, prof = undefined, d = null) {
-  const f = facing(m), au = m.autoAim;
-  if (!BAL.geoHit && !au) return { dx: f.x, dz: f.z, sl: 0, o: null, rem: 1 };
-  let o = null, best = Infinity, D = 0, near = false, side = 0;
-  if (au) {
-    const P = leadPoint(au, m, d), ox = P.x - m.x, oz = P.z - m.z, t = ox * f.x + oz * f.z, lat = ox * f.z - oz * f.x, off = Math.abs(Math.atan2(lat, t));
-    if (off < AUTO_MAX) { o = au.o; D = t; side = lat * Math.min(1, (AUTO_MAX - off) / (AUTO_MAX - AUTO_FULL)); }
-  }
-  if (!o) for (const e of mechs) {
+// 正前方那條線上的目標和距離（上面說的挑法）
+function frontTarget(m, f, aim) {
+  let o = null, best = Infinity, D = 0, near = false;
+  for (const e of mechs) {
     if (e === m || !e.alive || e.drop || e.team === m.team || e.team === 'none') continue;
     const ox = e.x - m.x, oz = e.z - m.z, t = ox * f.x + oz * f.z, lat = Math.abs(ox * f.z - oz * f.x);
     if (t < 0.5 || t > 45) continue;
@@ -161,29 +157,55 @@ export function aimLine(m, mz, aim = null, prof = undefined, d = null) {
     near = hit; best = sc; o = e; D = t;
   }
   if (!o) D = m.isPlayer && aim ? Math.max(3, Math.hypot(aim.x - m.x, aim.z - m.z)) : 12;
+  return { o, D };
+}
+// 每幀（上半身轉完、開火之前）：會自己瞄準的手臂往目標轉（armaim.js）。m.armTrack = 這台有開（main.js updateAim）；aim = 玩家指的點
+//   在追：鎖住的目標（照這把武器的彈速補提前量、照它的部位特性瞄高低）
+//   沒鎖到 / 按住 C：跟著軀幹指正前方那條線（跟自己瞄準一樣收攏）
+//   近戰、盾牌、空手、武器或手臂壞了、沒子彈、這一邊正在用背部武器：轉回正前方
+const ARM_KINDS = new Set(['bullet', 'beam', 'pulse', 'flame', 'stream', 'napalm']);
+export function updateArms(m, dt, aim = null) {
+  if (!m.armTrack) { m.armAim = null; return; }
+  for (const slot of ARM_AIM.slots) {
+    const g = m.guns?.[slot], d = g?.def, level = !BAL.geoHit || d?.kind === 'napalm';
+    let P = null;
+    if (g && ARM_KINDS.has(d.kind) && activeSlot(m, slot[3]) === slot && !slotBroken(m, slot) && g.ammo > 0) {
+      const au = m.autoAim;
+      if (au) { const q = leadPoint(au, m, d); P = { x: q.x, z: q.z, y: aimHeight(au.o, d.hit), o: au.o, track: true, level }; }
+      else { const f = facing(m), { o, D } = frontTarget(m, f, aim); P = { x: m.x + f.x * D, z: m.z + f.z * D, y: o ? aimHeight(o, d.hit) : 1.35, o, track: false, level }; }
+    }
+    stepArm(m, slot, P, dt, m.pulses?.[slot]?.t >= 0 ? d.turnK ?? 1 : 1);   // 脈衝照射中轉得慢（跟軀幹一樣）
+  }
+}
+export function aimLine(m, mz, aim = null, prof = undefined, slot = null) {
+  const arm = slot ? armState(m, slot) : null, f = facing(m);
+  if (arm) { const w = armFacing(m, slot); return { dx: w.x, dz: w.z, sl: BAL.geoHit ? Math.tan(arm.pitch) : 0, o: arm.o, rem: arm.rem, arm: true }; }
+  if (!BAL.geoHit) return { dx: f.x, dz: f.z, sl: 0, o: null, rem: 1 };
+  const { o, D } = frontTarget(m, f, aim);
   const gx = mz.x - m.x, gz = mz.z - m.z, lat = gx * f.z - gz * f.x, rem = Math.max(CONV_MIN, D - (gx * f.x + gz * f.z));
-  // 槍口偏在 (f.z, −f.x) 那一側 lat 格 → 往回收到正前方那條線（自動鎖定 = 收到偏 side 格的目標）
-  const a = Math.atan2(f.x, f.z) - Math.atan2(lat - side, rem);
-  return { dx: Math.sin(a), dz: Math.cos(a), sl: BAL.geoHit ? ((o ? aimHeight(o, prof) : 1.35) - mz.y) / rem : 0, o, rem };
+  // 槍口偏在 (f.z, −f.x) 那一側 lat 格 → 往回收到正前方那條線
+  const a = Math.atan2(f.x, f.z) - Math.atan2(lat, rem);
+  return { dx: Math.sin(a), dz: Math.cos(a), sl: ((o ? aimHeight(o, prof) : 1.35) - mz.y) / rem, o, rem };
 }
 // 這一發的上下角度：抽一個落點高度，從槍口直直飛過去
-const slopeTo = (L, mz, prof) => !BAL.geoHit ? 0 : L.o ? (aimHeight(L.o, prof, gauss()) - mz.y) / L.rem : L.sl + gauss() * 0.31 * (prof?.s ?? 1) / L.rem;
+//   會自己瞄準的手臂：以手臂的角度為中心，散布的大小一樣（照這把武器的部位特性）
+const slopeTo = (L, mz, prof) => !BAL.geoHit ? 0 : L.arm && L.o ? L.sl + (aimHeight(L.o, prof, gauss()) - aimHeight(L.o, prof)) / L.rem : L.o ? (aimHeight(L.o, prof, gauss()) - mz.y) / L.rem : L.sl + gauss() * 0.31 * (prof?.s ?? 1) / L.rem;
 const geo = o => BAL.geoHit && hasBoxes(o);
 const partOf = (o, dx, dz, prof) => geo(o) ? samplePart(o, dx, dz, prof) : null;   // 沒有彈道的攻擊打中哪裡
 
 function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
   const enemy = !m.isPlayer;
-  const mz = muzzleOf(m, slot), f = facing(m), base = Math.atan2(f.x, f.z);
+  const mz = muzzleOf(m, slot), f = armFacing(m, slot), base = Math.atan2(f.x, f.z);   // f = 這把武器指的方向（會自己瞄準的手臂 = 手臂的方向，其他 = 上半身正前方）
   const spreadK = m.spec.spreadMul * (m.parts.head.broken ? 2.5 : 1) * chipSpreadK(m) * burnSpreadK(m, slot);   // 那個掛點燒起來散布變大
   if (d.kind === 'saber') { startSwing(m, slot, d); return; }
   if (d.kind === 'pulse') { startPulse(m, slot, d); return; }
   if (d.kind === 'pile') { startPunch(m, slot, d); return; }
   if (d.kind === 'lance') { m.charge = BAL.lanceMode === 'thrust' ? { slot, d, phase: 'thrust', t: BAL.thrustT } : { slot, d, phase: 'ignite', t: BAL.lanceIgnite ?? d.ignite }; sfx.stow(); return; }   // 衝刺本身在 mech.js
   if (d.kind === 'flame') { flameCone(m, d, mz, base, spreadK); return; }
-  if (d.kind === 'stream') { sprayFuel(m, d, mz, base, spreadK); return; }
-  if (d.kind === 'napalm') { lobNapalm(m, d, mz, aim, f); return; }
+  if (d.kind === 'stream') { sprayFuel(m, d, mz, base, spreadK, slot); return; }
+  if (d.kind === 'napalm') { lobNapalm(m, d, mz, aim, f, slot); return; }
   if (d.kind === 'bullet' || d.kind === 'beam') {
-    const n = d.pellets ?? 1, L = aimLine(m, mz, aim, d.hit, d), la = Math.atan2(L.dx, L.dz);
+    const n = d.pellets ?? 1, L = aimLine(m, mz, aim, d.hit, slot), la = Math.atan2(L.dx, L.dz);
     const spMul = enemy ? (d === WEAPONS.sniper ? SHOT_TUNE.sniper : SHOT_TUNE.enemy) : 1;
     for (let i = 0; i < n; i++) {
       const a = la + (Math.random() - 0.5) * 2 * d.spread * spreadK;
@@ -221,8 +243,7 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
         const tp = target ?? (aim ? { x: aim.x, z: aim.z } : { x: m.x + ff.x * 8, z: m.z + ff.z * 8 });
         spawnMissile(m, d, p.x + R(-0.15, 0.15), p.y, p.z + R(-0.15, 0.15), { vx: R(-1, 1) + ff.x * 3, vy: R(14, 16), vz: R(-1, 1) + ff.z * 3 }, target, { x: tp.x, z: tp.z });
       } else {
-        const L = d.kind === 'rocket' && m.autoAim ? aimLine(m, p, null, d.hit, d) : { dx: ff.x, dz: ff.z };   // 火箭不追蹤：自動鎖定時照自己的速度補提前量
-        const a = Math.atan2(L.dx, L.dz) + (d.kind === 'rocket' ? R(-1, 1) * d.spread : side);
+        const a = Math.atan2(ff.x, ff.z) + (d.kind === 'rocket' ? R(-1, 1) * d.spread : side);
         spawnMissile(m, d, p.x, p.y, p.z, { vx: Math.sin(a) * d.speed, vy: 0, vz: Math.cos(a) * d.speed }, target, null);
       }
       muzzleFx(p.x, p.y, p.z, ff.x, ff.z, d.kind === 'rocket' ? 'rocket' : d.kind === 'vmissile' ? 'vlaunch' : 'missile', enemy ? 0xff7040 : 0xffc070, i === 0);   // 發射：前面小閃光 + 後面尾焰、煙（只有第一發打燈）
@@ -301,10 +322,10 @@ function flameCone(m, d, mz, base, spreadK) {
 //   上半身轉 → 新的往新方向、舊的照舊飛 → 整條火舌甩出弧線；射手的速度帶一部分進去（邊跑邊噴會拖出去）
 const FUEL_G = 14;
 const FUEL_RAMP = rampOf(0xff8a2a);
-function sprayFuel(m, d, mz, base, spreadK) {
+function sprayFuel(m, d, mz, base, spreadK, slot) {
   // 照模型：左右往目標收攏；射程內有目標 → 拋物線落在它的腳上（沒燒到的就落在腳邊變成油灘）
-  const L = aimLine(m, mz, null, d.hit, d), low = L.o && BAL.geoHit && hasBoxes(L.o) && !L.o.fly && L.rem < d.range * 0.95;
-  const a = (BAL.geoHit || m.autoAim ? Math.atan2(L.dx, L.dz) : base) + R(-1, 1) * 0.04 * spreadK, T = d.range / d.speed * R(0.92, 1.05), y0 = Math.max(0.3, mz.y - 0.05);
+  const L = aimLine(m, mz, null, d.hit, slot), low = L.o && BAL.geoHit && hasBoxes(L.o) && !L.o.fly && L.rem < d.range * 0.95;
+  const a = (BAL.geoHit ? Math.atan2(L.dx, L.dz) : base) + R(-1, 1) * 0.04 * spreadK, T = d.range / d.speed * R(0.92, 1.05), y0 = Math.max(0.3, mz.y - 0.05);
   const vx = Math.sin(a) * d.speed + (m.vx ?? 0) * 0.4, vz = Math.cos(a) * d.speed + (m.vz ?? 0) * 0.4;
   const g = HEADLESS ? VOID : new THREE.Mesh(UNIT_BOX, glowMat(m.isPlayer ? 0xffa040 : 0xff6a28));
   g.position.set(mz.x, mz.y, mz.z); scene.add(g);
@@ -386,12 +407,10 @@ function addPuddle(x, z, D, team) {
 export const NAPALM_T = 0.75, LOB_G = 22;
 const ZONE_GEO = HEADLESS ? null : new THREE.CircleGeometry(1, 28);
 export const fireZones = [];
-function lobNapalm(m, d, mz, aim, f) {
-  // 自動鎖定：落在目標（補提前量）身上；上半身還沒轉到（差 0.6 弧度以上）就往正前方丟一樣遠
-  if (m.autoAim) {
-    const P = leadPoint(m.autoAim, m, d), l = Math.hypot(P.x - m.x, P.z - m.z);
-    aim = Math.abs(angleDiff(m.torsoYaw, Math.atan2(P.x - m.x, P.z - m.z))) < 0.6 ? P : { x: m.x + f.x * l, z: m.z + f.z * l };
-  }
+function lobNapalm(m, d, mz, aim, f, slot) {
+  // 會自己瞄準的手臂在追目標：往手臂指的方向丟，跟目標（補提前量）一樣遠；沒在追的、其他掛點 = 丟到瞄準點
+  const A = armState(m, slot);
+  if (A?.track) aim = { x: mz.x + f.x * A.rem, z: mz.z + f.z * A.rem };
   let tx = aim?.x ?? m.x + f.x * 9, tz = aim?.z ?? m.z + f.z * 9;
   const dx = tx - m.x, dz = tz - m.z, dl = Math.hypot(dx, dz);
   if (dl > d.range) { tx = m.x + dx / dl * d.range; tz = m.z + dz / dl * d.range; }
@@ -561,7 +580,7 @@ function updatePulses(m, dt) {
     P.t += dt;
     if (!m.alive || slotBroken(m, slot) || P.t >= d.dur) { P.done = true; P.L.g.visible = false; delete m.pulses[slot]; continue; }
     any = P.t >= 0;
-    const mz = muzzleOf(m, slot), A = aimLine(m, mz, null, d.hit, d), f = { x: A.dx, z: A.dz }, reach = toGround(mz.y, A.sl, d.range);
+    const mz = muzzleOf(m, slot), A = aimLine(m, mz, null, d.hit, slot), f = { x: A.dx, z: A.dz }, reach = toGround(mz.y, A.sl, d.range);
     const wall = rayBlock(mz.x, mz.z, f.x, f.z, reach), hit = rayMech(m, mz.x, mz.z, f.x, f.z, wall, mz.y, A.sl);
     const len = hit.o ? hit.t : wall, ex = mz.x + f.x * len, ez = mz.z + f.z * len, ey = mz.y + A.sl * len;
     if (P.t < 0) { setLaser(P.L, mz.x, mz.z, f.x, f.z, len, mz.y, 0.2 + Math.random() * 0.35, 0.02, A.sl); continue; }   // 充能

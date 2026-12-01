@@ -29,7 +29,13 @@ node --import ./tools/sim/register.mjs tools/sim/hitrange.mjs --headless --w sni
 ```
 node --import ./tools/sim/register.mjs tools/sim/leadrange.mjs --headless --dist 6,15,25
 ```
-玩家的自動鎖定（`src/autolock.js`）打橫向移動、隨機換方向的靶，比較預判 0 / 30 / 60 / 100% 的命中率；預設用遠征的新數值，`--old` = 舊數值
+玩家的右手（`src/armaim.js`，軀幹不動）追鎖定的目標，打橫向移動、隨機換方向的靶，比較預判 0 / 30 / 60 / 100% 的命中率；`--arm light / std / heavy` 換手臂、`--side 度數` 把靶放到軀幹右邊（負 = 左邊）；預設用遠征的新數值，`--old` = 舊數值
+
+## 手臂瞄準
+```
+node --import ./tools/sim/register.mjs tools/sim/armtest.mjs [--headless]
+```
+測 `src/armaim.js`（玩家右手自己追目標）：瞄準線、活動範圍、轉速、子彈方向、判定、貼牆。不加 `--headless` 會連動畫一起測。測試的角度是照現在的範圍（右 75°、左 30°）和放棄角度寫的，改了 `ARM_AIM` 的範圍可能要一起改
 
 ## 王牌機擊毀的鉤子
 ```

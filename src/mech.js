@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { hasBoxes, samplePart } from './hitbox.js';
 import { G, HEADLESS, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
-import { collideBlocks, surfaceAt } from './arena.js';
+import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
+import { armPivot, armState, armTurn } from './armaim.js';
 import { animMech } from './anim.js';
 import { RAMP, burnAt, burst, chipDebris, explosion, fire, flame, hitSparks, smoke, sparks, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
@@ -120,7 +121,13 @@ export const slotBroken = (m, slot) => !m.parts[slot] || m.parts[slot].broken ||
 // 背部武器架上肩膀時往上、往前移的量（方塊單位 1/16）
 const READY_OFF = [0, 3 / 16, 7 / 16];
 export function muzzleOf(m, slot) {
-  const b = m.model.muzzles[slot] ?? [0, 0.5, 0.8];
+  const b = m.model.muzzles[slot] ?? [0, 0.5, 0.8], a = armState(m, slot);
+  if (a) {   // 會自己瞄準的手臂（armaim.js）：槍口跟著手臂轉
+    const p = toWorld(m, armTurn(a, armPivot(m, slot), b)), dx = p.x - m.x, dz = p.z - m.z, l = Math.hypot(dx, dz);
+    const w = l > 0.01 ? rayBlock(m.x, m.z, dx / l, dz / l, l + 0.1) - 0.1 : l;   // rayBlock 每 0.1 格看一次：多看一步、再退一步
+    if (w < l - 1e-6) { const q = Math.max(0, w) / l; p.x = m.x + dx * q; p.z = m.z + dz * q; }   // 貼著牆、手往旁邊伸：槍口不能穿過牆（不然打得到牆後面）
+    return p;
+  }
   const k = slot.startsWith('back') ? m.readyK?.[slot[4]] ?? 0 : 0;
   return toWorld(m, k ? [b[0], b[1] + READY_OFF[1] * k, b[2] + READY_OFF[2] * k] : b);
 }

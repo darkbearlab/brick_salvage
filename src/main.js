@@ -24,6 +24,7 @@ import { lifeK, onAceDestroyed, setHalfBase, setPart, slotBroken, HALF, halfRule
 import { ARENA_LAYOUT, buildLayerBuildings, resetBuildings, setBuildingLayer, setLayout, updateBuildings } from './buildings.js';
 import { SLOW_K, clearHusks, clearWrecks, killCam, setHuskLayer, updateWrecks } from './wreck.js';
 import { autoCfg, autoTarget, clearAuto, updateAuto } from './autolock.js';
+import { armState } from './armaim.js';
 import { aimLine, clearShots, makeGuns, updateGuns, updateShots } from './weapons.js';
 import { dropIn, updateDrop, AI, DIFFS, clearEnemies, enemies, keepEnemies, parkEnemy, removeEnemy, spawnEnemy, stepMech, unparkEnemy, updateEnemy } from './ai.js';
 import { applyFrame, pushFrame, setCtrl } from './control.js';
@@ -1347,7 +1348,7 @@ const HELP = `<div class="help">
 手把：左搖桿移動、右搖桿瞄準、LB / RB 左右開火、RT 衝刺、X / Y 切換左右的手臂 / 背部武器、A 互動 / 確認、B 取消、LT 或按下右搖桿 主動裝置、Back 整備、Start 暫停（設定裡可以換成任天堂配置：A 在右、B 在下）<br>
 <b>移動</b>有慣性：放開方向鍵會滑一段。冰面很滑、泥地很慢。衝刺吃能量，不受摩擦限制<br>
 <b>屬性</b>動能剋鏡面、化學剋複合、能量剋陶瓷；反過來會被擋下（藍白色火花）<br>
-<b>自動鎖定</b>（試玩，設定裡可以關）上半身自動轉向敵人，所有武器都打它：滑鼠轉向鎖最靠近畫面中間的、固定鏡頭鎖最靠近游標的（手把看右搖桿方向）。按住 C（手把：按下左搖桿）暫時解除，自己瞄<br>
+<b>自動鎖定</b>（試玩，設定裡可以關）右手自己追鎖住的敵人，軀幹、鎖定區、左手和背部武器照你的視角：滑鼠轉向鎖最靠近畫面中間的、固定鏡頭鎖最靠近游標的（手把看右搖桿方向）。右手往右轉得多、往左轉得少，標記變橘色 = 轉不到，要自己轉過去。近戰武器和盾牌不會自己追。按住 C（手把：按下左搖桿）暫時解除，自己瞄<br>
 <b>部位</b>打中模型的哪裡就是哪裡，想打不同部位就換武器：狙擊、光束打正對的部位，霰彈灑很開，垂直飛彈打頭和背部，火焰、燒夷彈打腳。軀幹正面最硬、背面是弱點<br>
 <b>鎖定</b>敵機永遠看得到。地上淡淡的扇形是頭的鎖定範圍，架起飛彈後扇形裡（或準星附近）的敵機會慢慢鎖上；頭被打掉還能鎖，只是範圍變小</div>`;
 
@@ -1440,7 +1441,8 @@ $('gClose').addEventListener('click', () => { sfx.click(); leaveGarage(); });
 // ---------- 瞄準 ----------
 const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmpV = new THREE.Vector3();
 const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.4);
-// look = 玩家自己指的（滑鼠 / 搖桿：鏡頭看它）；aim = 機體真正瞄的（上半身轉向它）。沒有自動鎖定時兩個一樣
+// look = 玩家自己指的（滑鼠 / 搖桿）：鏡頭、上半身、鎖定區都照它；aim = 送進操作幀的同一個方向和點
+// 自動鎖定只給手臂用（armaim.js），不動上半身
 let aimYaw = Math.PI, aimPoint = { x: 0, z: 0 }, lookYaw = Math.PI, lookPoint = { x: 0, z: 0 };
 // 自動鎖定開著（線上模式不用）：滑鼠轉向的鏡頭直接跟著滑鼠，不跟上半身（不然會黏在鎖住的敵人身上，換不了目標）
 const autoOn = () => autoCfg.on && MODE.name !== 'online';
@@ -1455,8 +1457,8 @@ function autoScore(e) {
 function updateAim(raw, dt) {
   updateLook(raw);
   aimYaw = lookYaw; aimPoint = lookPoint;
-  const T = autoOn() && player.alive && !input.freeAim ? updateAuto(player, enemies, autoScore, dt, { L: input.fireL, R: input.fireR }) : clearAuto(player);
-  if (T) { aimYaw = T.yaw; aimPoint = { x: T.x, z: T.z }; }
+  player.armTrack = autoOn();
+  if (player.armTrack && player.alive && !input.freeAim) updateAuto(player, enemies, autoScore, dt); else clearAuto(player);
   if (turning()) {
     // 準星（游標旁的彈藥）畫在瞄準點上
     tmpV.set(aimPoint.x, 1.4, aimPoint.z).project(camera);
@@ -1538,7 +1540,7 @@ let gunsKey = '';
 const retKey = {}, retCd = {};
 const RET_BASE = 'scale(1.18, 0.78)', RET_FLASH = [{ transform: 'scale(1.5, 1)', filter: 'brightness(2.2)' }, { transform: RET_BASE, filter: 'brightness(1)' }];
 // 越肩的游標：滑鼠鎖住看不到系統游標 → 自己畫一個，放在你指的位置（lookPoint）
-//   跟彈藥數字分開：自動鎖定時彈藥數字跟著鎖住的敵人，游標還是留在你指的地方；超出畫面就停在邊緣
+//   超出畫面就停在邊緣
 function updateAimCursor(show) {
   const el = $('aimCursor');
   el.classList.toggle('hidden', !show);
@@ -1786,8 +1788,8 @@ function step(t) {
     const slot = activeSlot(player, side), g = player.guns?.[slot];
     if (playing && !watching && player.alive && !garage.open && !warping && !hopping && g && !slotBroken(player, slot) && g.def.kind !== 'saber' && g.def.kind !== 'shield') {
       // 子彈、光束照模型判定時會往目標收攏（weapons.js aimLine）：瞄準線跟著一樣斜（散布不畫）
-      const mz = muzzleOf(player, slot), kind = g.def.kind, f = facing(player);
-      const L = kind === 'bullet' || kind === 'beam' || kind === 'pulse' ? aimLine(player, mz, kind === 'pulse' ? null : aimPoint, g.def.hit, g.def) : { dx: f.x, dz: f.z, sl: 0 };
+      const mz = muzzleOf(player, slot), kind = g.def.kind, f = facing(player);   // 會自己瞄準的手臂：就是手臂的方向
+      const L = armState(player, slot) || kind === 'bullet' || kind === 'beam' || kind === 'pulse' ? aimLine(player, mz, kind === 'pulse' ? null : aimPoint, g.def.hit, slot) : { dx: f.x, dz: f.z, sl: 0 };
       const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22;
       setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, rayBlock(mz.x, mz.z, L.dx, L.dz, len), mz.y, 0.3, 0.03, L.sl);
     } else guides[side].g.visible = false;

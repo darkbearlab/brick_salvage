@@ -1,10 +1,12 @@
 // ---------- 命中判定照模型（BAL.geoHit，2026-12-01）----------
 // 每台機體的判定 = 零件外型的方塊（shapes.js / parts.js 的資料，跟畫出來的模型同一份；無頭模式也有）
 //   上半身（軀幹、頭、手臂、手上的武器、背部）跟著 torsoYaw、腳跟著 legYaw；架起來的背部武器會往上往前移；走路 / 揮手的動作不算
+//   會自己瞄準的手臂（armaim.js）和手上的武器跟著瞄準的方向轉
 //   部位被打掉 → 那些方塊就沒有了（子彈穿過去）；腳打壞了還拖著 → 照樣擋子彈，傷害算在軀幹（mech.js hitMech）
 // 蟲子、蟲群、旋停機的模型是另外做的 → hasBoxes = false，照舊用圓和機率表
 // 沒有彈道的攻擊（火焰、光束劍、飛彈…）：samplePart 從攻擊的方向隨機打一條射線進去，碰到哪裡算哪裡
 //   高度照武器的 hit（parts.js HIT_PROF）：at = low 腳 / mid 軀幹 / high 頭，s = 上下散布倍率，w = 左右散布（格）
+import { armPivot, armState, armUnturn } from './armaim.js';
 import { getShape, pointOf, shapeKeys, shellBox, slotLayout, V } from './model.js';
 import { CORES } from './parts.js';
 
@@ -53,10 +55,19 @@ function build(m) {
     R2 = Math.max(R2, x * x + z * z);
   }
   out.R = Math.sqrt(R2) + READY[2] + PAD * 2;
+  // 手臂轉到哪都包得住的半徑（粗篩用，只有會自己瞄準的機體用）
+  out.RA = out.R;
+  for (const slot of ['armL', 'armR']) {
+    if (!m.parts[slot]) continue;
+    const [px, py, pz] = armPivot(m, slot), c = [px, py + hip, pz];
+    let r = 0;
+    for (const q of out.torso) if (q.p === slot || q.p === 'wpn' + slot[3]) r = Math.max(r, Math.hypot(...c.map((v, i) => Math.max(Math.abs(q.a[i] - v), Math.abs(q.b[i] - v)))));
+    out.RA = Math.max(out.RA, Math.hypot(px, pz) + r + PAD * 2);
+  }
   return out;
 }
 export const boxesOf = m => m.hitB ??= build(m);
-export const hitR = m => boxesOf(m).R * (m.k ?? 1);
+export const hitR = m => (m.armAim ? boxesOf(m).RA : boxesOf(m).R) * (m.k ?? 1);
 
 // 射線 (x, y, z) + t · (dx, dy, dz)，t0 ≤ t ≤ t1：最先碰到哪個部位 → { t, part }；沒碰到 → null
 export function rayParts(m, x, y, z, dx, dy, dz, t0, t1, pad = PAD) {
@@ -65,10 +76,22 @@ export function rayParts(m, x, y, z, dx, dy, dz, t0, t1, pad = PAD) {
   for (const key of ['torso', 'legs']) {
     const yaw = key === 'legs' ? m.legYaw : m.torsoYaw, s = Math.sin(yaw), c = Math.cos(yaw), X = x - m.x, Z = z - m.z;
     // 換成機體本地座標（除以體型；t 不變）
-    const ox = (X * c - Z * s) / k, oy = (y - (m.flyH ?? 0)) / k, oz = (X * s + Z * c) / k;
-    const ux = (dx * c - dz * s) / k, uy = dy / k, uz = (dx * s + dz * c) / k;
+    const ox0 = (X * c - Z * s) / k, oy0 = (y - (m.flyH ?? 0)) / k, oz0 = (X * s + Z * c) / k;
+    const ux0 = (dx * c - dz * s) / k, uy0 = dy / k, uz0 = (dx * s + dz * c) / k;
+    let ox = ox0, oy = oy0, oz = oz0, ux = ux0, uy = uy0, uz = uz0, cur = null;   // cur：射線現在換到哪隻手臂的座標（null = 上半身）
     for (const q of B[key]) {
       const P = m.parts[q.p];
+      if (m.armAim) {
+        const slot = q.p.startsWith('wpn') ? 'arm' + q.p[3] : q.p, a = armState(m, slot), to = a ? slot : null;
+        if (to !== cur) {
+          cur = to;
+          if (!a) { ox = ox0; oy = oy0; oz = oz0; ux = ux0; uy = uy0; uz = uz0; } else {
+            const pv = armPivot(m, slot), py = pv[1] + m.model.hipY, o = armUnturn(a, ox0 - pv[0], oy0 - py, oz0 - pv[2]);
+            ox = o[0] + pv[0]; oy = o[1] + py; oz = o[2] + pv[2];
+            [ux, uy, uz] = armUnturn(a, ux0, uy0, uz0);
+          }
+        }
+      }
       if (!P || P.broken && q.p !== 'legs' || q.p.startsWith('wpn') && m.parts['arm' + q.p[3]]?.broken) continue;   // 手臂沒了，手上的武器也不在那裡了
       let sy = 0, sz = 0;
       if (q.p === 'backL' || q.p === 'backR') { const r = m.readyK?.[q.p[4]] ?? 0; sy = READY[1] * r; sz = READY[2] * r; }
