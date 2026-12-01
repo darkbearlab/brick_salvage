@@ -43,7 +43,7 @@ node tools/sim/report.mjs <輸出資料夾> [場次]
 | `zones[]` | 附近的火海 / 酸池：`x, z, r, t 剩幾秒, status, mine` |
 
 機體（`me` / `foe`）：
-- `x, z, vx, vz, r`（碰撞半徑）, `yaw`（上半身）, `legYaw`, `alive`, `energy`（0–100，推進一次約 21（起動 8 + 每秒 32）、光束 / 騎槍另外吃）
+- `x, z, vx, vz, r`（碰撞半徑）, `yaw`（上半身）, `legYaw`, `alive`, `energy`（儲備的百分比 0–100；標準發電機 + 標準噴射器推進一次約 21，其他配裝不同；光束 / 騎槍另外吃，`weapons[].energy` 也是同一個比例）
 - `staggered, staggerT`（失衡中：不能動、不能開火）, `boosting, boostCd`, `charge`（騎槍：`ignite` / `dash` / null）, `swinging, punching, beaming`
 - `legs`（biped / reverse / tread / hover）, `vmax`, `turn`, `canBoost`, `staggerAt`（單發多少威力會失衡）
 - `hp[part] = { hp, max, broken, armor }`（部位：head, torso, armL, armR, backL, backR, legs；軀幹歸零 = 擊毀）, `hpFrac`

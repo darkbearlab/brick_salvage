@@ -12,7 +12,7 @@ const { ARENA_LAYOUT, resetBuildings, setLayout, updateBuildings } = await impor
 const { hitMech, collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
 const { clearShots, makeGuns, updateShots } = await import('../../src/weapons.js');
 const { AI, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
-const { CQ_ACES, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
+const { BOOSTERS, CQ_ACES, GENERATORS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
@@ -33,7 +33,7 @@ loadMap(MAP); setLayout(MAP.buildings);
 const C = { accent: 0x2255ff, glow: 0x88aaff };
 
 // ---------- 規則測試 ----------
-function rulesTest() {
+async function rulesTest() {
   let fail = 0;
   const check = (name, ok, extra = '') => { if (!ok) fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? `　${extra}` : ''}`); };
   const near = (a, b, e = 0.01) => Math.abs(a - b) < e;
@@ -44,7 +44,7 @@ function rulesTest() {
     const R = T.newRun(), m = build(R);
     const bad = T.PART_SLOTS.filter(s => R.slots[s] && !near(T.itemMax(R.slots[s]), m.parts[s].max, 0.51)).map(s => `${s} ${T.itemMax(R.slots[s])}/${m.parts[s].max}`);
     check('零件的耐久上限跟真的機體一樣', !bad.length, bad.join('、'));
-    check('一開始全部是原裝', T.originalsLeft(R) === R.originals && R.originals === 8, `${R.originals} 個`);
+    check('一開始全部是原裝', T.originalsLeft(R) === R.originals && R.originals === 10, `${R.originals} 個`);
     R.slots.armL.k = 0.4; R.slots.wpnL.a = 0.25; R.slots.backL.k = 0; R.slots.backL.a = 0; R.slots.head.armor = 'mirror'; R.slots.legs.skin = { accent: 1, glow: 2 };
     const n = build(R);
     check('狀態帶進機體：耐久、彈藥、裝甲、壞掉的部位', near(n.parts.armL.hp / n.parts.armL.max, 0.4) && near(n.guns.armL.ammo / n.guns.armL.max, 0.25) && n.parts.head.armor === 'mirror' && n.parts.backL.broken);
@@ -64,7 +64,7 @@ function rulesTest() {
     const R = T.newRun(), e = ace('堡壘佔點機');   // 左手盾、右手機砲、護盾發生器、晶片 1 反應裝甲
     damagePart(e, 'armR', 1e5); damagePart(e, 'head', 1e5); damagePart(e, 'legs', e.parts.legs.max * 0.5);
     const I = info(e), g = T.harvest(R, [I], 3), has = (k, id) => R.pool.some(it => it.kind === k && it.id === id);
-    const lost = ['torso', 'head', 'armR'].reduce((a, s) => a + e.parts[s].max * RULES.junk, 0);
+    const lost = ['torso', 'head', 'armR'].reduce((a, s) => a + e.parts[s].max * RULES.junk, 0) + 2 * RULES.powerHp * RULES.junk;   // 軀幹打爆：發電機、噴射器也壞了
     check('收穫：手臂掉了，武器還拿得到；受損的照剩下的耐久', has('wpn', 'autocannon') && has('wpn', 'shield') && !R.pool.some(it => it.kind === 'torso') && near(R.pool.find(it => it.kind === 'legs').k, 0.5));
     check('　頭沒了 → 拿不到晶片；軀幹沒了 → 拿不到裝置', !R.pool.some(T.isGear));
     check('　壞掉的部位和雜魚馬上變廢料', near(R.scrap, lost + 3 * RULES.grunt, 1.5) && near(g.junk, lost, 1.5), `${R.scrap.toFixed(1)}`);
@@ -137,6 +137,64 @@ function rulesTest() {
     for (R.stage = 1; R.stage <= RULES.stages; R.stage++) { const c = T.choices(R), names = c.flatMap(x => x.aces.map(p => p.name)); if (c.length !== 2 || new Set(names).size !== names.length || c.some(x => !x.aces.length || !DIFFS[x.diff])) ok = false; T.choose(R, c[0]); }
     check('每場兩組不同的對手', ok, R.used.join('、'));
   }
+  { // 發電機、噴射器
+    const R = T.newRun(), e = ace('騎槍突破機'), all = () => JSON.stringify(T.POWER_SLOTS.map(s => R.slots[s]));
+    const I0 = { ...info(e) };   // 軀幹打爆
+    T.harvest(R, [I0], 0);
+    check('敵方軀幹打爆：拿不到發電機、噴射器', !R.pool.some(T.isPower));
+    T.closePool(R);
+    const f = ace('騎槍突破機'); f.halfBase = Object.values(f.parts).reduce((a, p) => a + p.hp, 0);
+    damagePart(f, 'torso', f.parts.torso.max * 0.99);
+    for (const k of ['legs', 'armL', 'armR', 'head', 'backL']) if (f.alive) damagePart(f, k, 1e9);
+    T.harvest(R, [f.destroyed], 0);
+    const got = k => R.pool.find(it => it.kind === k);
+    check('軀幹還在（只剩 1%）：一定拿得到，而且是全新的', f.destroyed?.cause === 'half' && got('gen')?.id === 'large' && got('jet')?.id === 'race' && got('gen').k === 1 && got('jet').k === 1);
+    check('　不能放庫存、不能拆下來空著', !T.stockable(got('gen')) && !T.toStock(R, got('jet')) && !T.unequip(R, 'gen'));
+    const b0 = build(R); T.equip(R, 'gen', got('gen')); T.equip(R, 'jet', got('jet'));
+    const m = build(R);
+    check('　裝上就有效：儲備、回復、重量、滑行、耗能', b0.energy === 100 && b0.spec.total === 26 && m.energy === 140 && m.spec.energyRegen === 22 && m.spec.total === 28 && m.spec.drain === 56 && m.spec.glide.speed > b0.spec.glide.speed * 1.2, `總重 ${b0.spec.total} → ${m.spec.total}`);
+    check('　換下來的回到收穫區，不再是原裝', R.pool.filter(T.isPower).length === 2 && T.originalsLeft(R) === 8);
+    const before = all(); damagePart(m, 'legs', 20); damagePart(m, 'torso', 50); T.readBack(R, m);
+    check('　打完不會受損、不是受擊部位', all() === before && !m.parts.gen && !m.parts.jet);
+    T.closePool(R);
+    // 壞掉（目前的規則不會發生，先準備好）
+    R.slots.gen.k = 0; R.slots.jet.k = 0; R.scrap = 59; R.slots.wpnL = T.makeItem('wpn', 'beam'); R.slots.wpnR = T.makeItem('wpn', 'mg', { k: 0 }); R.slots.backL = null;
+    const x = build(R);
+    check('壞掉：沒有能量、不能推進、能量武器不算能用', x.energy === 0 && x.spec.energyRegen === 0 && x.spec.boost === 0 && !T.usable(R, 'wpnL') && !T.canLaunch(R));
+    const cost = 60 + 0;
+    check('　修復要 60、廢料不夠不能修', T.repairQuote(R, 'gen').cost === cost && !T.repair(R, 'gen') && R.slots.gen.k === 0);
+    R.scrap = 30; check('　沒錢修、沒有別的武器：可以領備用武器（不會卡關）', T.needBackup(R).includes('gun') && (T.giveBackup(R), T.canLaunch(R)));
+    R.scrap = 130; check('　付錢就直接修到滿、恢復正常', T.repair(R, 'gen') && T.repair(R, 'jet') && near(R.scrap, 10) && R.slots.gen.k === 1 && build(R).energy === 140 && build(R).spec.boost === 1 && T.usable(R, 'wpnL'));
+    check('每台王牌的發電機、噴射器都存在，最小儲備高過騎槍一次的耗能', CQ_ACES.every(p => GENERATORS[p.gen] && BOOSTERS[p.jet]) && Math.min(...Object.values(GENERATORS).map(g => g.cap)) > WEAPONS.lance.energy);
+    const J = Object.values(BOOSTERS).sort((a, b) => a.thrust - b.thrust);
+    check('噴射器：推力越大，每點能量滑得越短', J.every((j, i) => !i || j.drain > J[i - 1].drain && j.thrust / j.drain < J[i - 1].thrust / J[i - 1].drain));
+    const over = CQ_ACES.filter(p => computeSpec(p).loadK > 1 && computeSpec({ ...p, gen: null }).loadK <= 1).map(p => p.name);
+    check('沒有王牌因為換了發電機才超重', !over.length, over.join('、'));
+  }
+  { // 紀錄
+    const R = T.newRun(); R.view = 'turn';
+    const first = JSON.stringify(R.first), c1 = T.choices(R)[1];
+    T.choose(R, c1);
+    const e = ace('前線修理機'); e.halfBase = 1; T.harvest(R, [info(e)], 2);
+    T.equip(R, 'head', R.pool.find(it => it.kind === 'head')); T.closePool(R);
+    R.stage = 2; const c2 = T.choices(R)[0]; T.choose(R, c2);   // 第 2 場輸了：沒有 harvest
+    const r = JSON.parse(JSON.stringify(T.recordOf(R)));
+    check('紀錄只有視角、過了幾關、路線、最初和最後的構成', Object.keys(r).sort().join() === 'cleared,first,last,route,v,view' && r.view === 'turn');
+    check('　過了 1 關；路線包含最後輸掉的那一場', r.cleared === 1 && r.route.length === 2 && r.route[0].aces.join() === c1.aces.map(p => p.name).join() && r.route[1].stage === 2 && r.route[1].aces.join() === c2.aces.map(p => p.name).join());
+    check('　最初的構成不會被後來的換裝改到；最後的記得來源', JSON.stringify(r.first) === first && r.first.gen.id === 'std' && r.first.head.from === null && r.last.head.from?.name === '前線修理機' && r.last.head.from.stage === 1 && r.last.head.id === 'dome');
+    // 存檔：壞資料略過、最多 50 筆、最新的在前面、存不進去不會出錯
+    const { loadRecords, saveRecord } = await import('../../src/threcords.js');
+    const box = {}, old = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: k => box[k] ?? null, setItem: (k, v) => { box[k] = v; } } });
+    for (let i = 0; i < 55; i++) saveRecord({ ...r, cleared: i });
+    const L = loadRecords(), key = Object.keys(box)[0];
+    check('存檔：最新的在前面、最多 50 筆', L.length === 50 && L[0].cleared === 54 && key.startsWith('bricksalvage.'));
+    box[key] = JSON.stringify([null, 5, { v: 1 }, r, { ...r, route: null }]); const some = loadRecords().length;
+    box[key] = '{壞掉'; const none = loadRecords().length;
+    globalThis.localStorage = { getItem: () => null, setItem: () => { throw new Error('滿了'); } };
+    check('　壞掉的資料略過、存不進去不會出錯', some === 1 && none === 0 && saveRecord(r) === false);
+    globalThis.localStorage = old;
+  }
   { // 過關的那一刻鎖定耐久：之後的傷害、修理、開火都不影響結算
     const R = T.newRun(); R.slots.wpnL = T.makeItem('wpn', 'shield');
     const m = build(R), st = () => JSON.stringify(T.PART_SLOTS.map(s => R.slots[s] && [R.slots[s].k, R.slots[s].a]));
@@ -161,7 +219,7 @@ function rulesTest() {
   console.log(fail ? `\n${fail} 項失敗` : '\n全部通過');
   return fail;
 }
-if (args.test) process.exit(rulesTest() ? 1 : 0);
+if (args.test) process.exit(await rulesTest() ? 1 : 0);
 
 // ---------- 打一場 ----------
 let killed = [];

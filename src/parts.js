@@ -43,11 +43,11 @@ export const HEADS = {
 };
 // 軀幹：halfW = 半寬、top = 頂部高度（放頭）；手臂接在 ±(halfW + 3)，背部掛點在 ±(halfW - 2)
 export const CORES = {
-  std: { name: '標準軀幹', hp: 240, backLoad: 14, turn: 5.0, weight: 7, halfW: 6, top: 12,
+  std: { name: '標準軀幹', hp: 240, backLoad: 14, turn: 5.0, weight: 4, halfW: 6, top: 12,
     model: [[-5, 1, -4, 10, 5, 8, 'f'], [-6, 6, -5, 12, 6, 10, 'a'], [-4, 7, 5, 8, 4, 1, 'a'], [-2, 9, 6, 4, 1, 1, 'g'], [-5, 5, -7, 4, 6, 2, 'f'], [1, 5, -7, 4, 6, 2, 'f'], [-6, 11, -2, 12, 1, 4, 't']] },
-  light: { name: '輕量軀幹', hp: 190, backLoad: 9, turn: 6.5, weight: 5, halfW: 5, top: 11,
+  light: { name: '輕量軀幹', hp: 190, backLoad: 9, turn: 6.5, weight: 2, halfW: 5, top: 11,
     model: [[-4, 1, -3, 8, 5, 7, 'f'], [-5, 6, -4, 10, 5, 8, 'a'], [-2, 8, 4, 4, 1, 1, 'g'], [-3, 5, -6, 6, 5, 2, 'f'], [-5, 10, -1, 10, 1, 3, 't']] },
-  heavy: { name: '重裝軀幹', hp: 320, backLoad: 20, turn: 3.6, weight: 10, halfW: 8, top: 13,
+  heavy: { name: '重裝軀幹', hp: 320, backLoad: 20, turn: 3.6, weight: 7, halfW: 8, top: 13,
     model: [[-7, 1, -5, 14, 5, 10, 'f'], [-8, 6, -6, 16, 7, 12, 'a'], [-6, 7, 6, 12, 5, 1, 'a'], [-3, 10, 7, 6, 1, 1, 'g'], [-7, 5, -8, 5, 7, 2, 'f'], [2, 5, -8, 5, 7, 2, 'f'], [-8, 12, -3, 16, 1, 5, 't']] },
 };
 // 手臂（2026-12-01 從軀幹拆出來，左右手各自選）：hp 耐久（×HP_MUL = 97 / 123 / 164）、load 這隻手撐得住多重的武器（兩手加起來算）、weight
@@ -60,11 +60,31 @@ export const ARMS = {
   light: { name: '輕量手臂', hp: 72.2, load: 4, weight: 1, aim: { turn: 6.5, out: 85, in: 40, up: 40, down: 40 } },
   heavy: { name: '重裝手臂', hp: 121.6, load: 6.5, weight: 2.5, aim: { turn: 3, out: 65, in: 20, up: 30, down: 30 } },
 };
+// ---------- 發電機、噴射器（2026-12-01）----------
+// 看不到外型、不是受擊部位，戰鬥中不會受損。配裝的 gen / jet；沒寫 = 標準款（重量從軀幹移過來：軀幹各減 3 = 標準發電機，總重跟以前一樣）
+//   發電機：weight 重量、regen 每秒回復、cap 儲備（最小的也要高過騎槍一次 35 和推進起動的最低需求）
+//   噴射器：thrust 推力倍率（× 腳的滑行極速和推力；轉向、放開後的減速還是看腳）、drain 滑行每秒耗能。沒有重量 → 推力越大、每點能量滑得越短
+//   壞掉（cond.gen / cond.jet = 0）：發電機 = 完全沒有能量、噴射器 = 不能推進；修好才能用。目前的規則不會讓它們壞掉（以後可能會）
+export const GENERATORS = {
+  std: { name: '標準發電機', weight: 3, regen: 28, cap: 100 },
+  light: { name: '輕量發電機', weight: 1.5, regen: 24, cap: 80 },
+  rapid: { name: '高回復發電機', weight: 4, regen: 40, cap: 75 },
+  large: { name: '大容量發電機', weight: 5, regen: 22, cap: 140 },
+  heavy: { name: '重型發電機', weight: 7, regen: 36, cap: 130 },
+};
+export const BOOSTERS = {
+  std: { name: '標準噴射器', thrust: 1, drain: 32 },
+  eco: { name: '省能噴射器', thrust: 0.85, drain: 25 },
+  high: { name: '高推力噴射器', thrust: 1.15, drain: 42 },
+  race: { name: '競速噴射器', thrust: 1.3, drain: 56 },
+};
+export const genOf = lo => GENERATORS[lo.gen] ? lo.gen : 'std';
+export const jetOf = lo => BOOSTERS[lo.jet] ? lo.jet : 'std';
 // ---------- 每個部位自己的狀態（2026-12-01）----------
 // 配裝可以照部位記（部位 = head / torso / legs / armL / armR / wpnL / wpnR（手上的武器）/ backL / backR）；沒寫的照舊：
 //   armor[部位]：這個部位的裝甲；沒寫 → 用那一組的（手臂和手上的武器 = arms、背部 = torso）
 //   skin[部位] = { accent, glow }：這個部位的顏色（撿來的零件保留原本那台的顏色）；沒寫 → 整台的顏色
-//   cond[部位]：耐久剩幾成（0～1，0 = 壞掉）；沒寫 → 全滿（軀幹至少留 1 點）
+//   cond[部位]：耐久剩幾成（0～1，0 = 壞掉）；沒寫 → 全滿（軀幹至少留 1 點）。cond.gen / cond.jet 只看是不是 0
 //   ammo[掛點]：彈藥剩幾成（0～1；掛點 = armL / armR / backL / backR）；沒寫 → 全滿
 export const ARMOR_GROUP = { head: 'head', torso: 'torso', legs: 'legs', armL: 'arms', armR: 'arms', wpnL: 'arms', wpnR: 'arms', backL: 'torso', backR: 'torso' };
 export const armorOf = (lo, slot) => lo.armor[slot] ?? lo.armor[ARMOR_GROUP[slot]];
@@ -458,49 +478,49 @@ export const NEW_ACES = [
 // pw：強度權重（被擊破時對面拿到的階段進度；自己的重組時間 ×(0.6 + 0.4 × pw)）：修理機 0.7、1 階約 1、2 階 1.1～1.8（酸蝕最強）、3 階 2～2.4
 const A4 = (t, h = t, a = t, l = t) => ({ head: h, torso: t, arms: a, legs: l });
 export const CQ_ACES = [
-  { name: '堡壘佔點機', tier: 1, pw: 1.0, prior: -0.08, role: 'hold', want: 9, faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: 'shield', armR: 'autocannon', backL: 'ammorack', backR: 'rocket',
+  { name: '堡壘佔點機', tier: 1, pw: 1.0, prior: -0.08, role: 'hold', want: 9, faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', gen: 'heavy', jet: 'eco', armL: 'shield', armR: 'autocannon', backL: 'ammorack', backR: 'rocket',
     device: 'shieldGen', chips: ['reactive'], armor: A4('composite', 'composite', 'ceramic', 'ceramic'),
     note: '履帶不會失衡、盾擋正面，站在巢穴圈裡讀條；彈藥架讓火箭撐得久；被集火開護盾' },
-  { name: '護盾修理機', tier: 1, pw: 0.8, prior: -0.2, role: 'hold', want: 8, faction: 'base', head: 'std', core: 'heavy', legs: 'tread', armL: 'shield', armR: 'plasma', backL: 'repairdrone', backR: 'rocket',
+  { name: '護盾修理機', tier: 1, pw: 0.8, prior: -0.2, role: 'hold', want: 8, faction: 'base', head: 'std', core: 'heavy', legs: 'tread', gen: 'heavy', jet: 'eco', armL: 'shield', armR: 'plasma', backL: 'repairdrone', backR: 'rocket',
     device: 'mine', armor: A4('mirror', 'composite', 'ceramic', 'composite'),
     note: '守點的第二台：履帶、盾 + 電漿連射 + 火箭，修理無人機替旁邊的隊友修；圈裡埋地雷' },
-  { name: '快速奪點機', tier: 1, pw: 0.9, role: 'capture', want: 7, faction: 'base', head: 'std', core: 'light', legs: 'strider', armL: 'mg', armR: 'shotgun', backL: 'missile', backR: null,
+  { name: '快速奪點機', tier: 1, pw: 0.9, role: 'capture', want: 7, faction: 'base', head: 'std', core: 'light', legs: 'strider', gen: 'light', jet: 'high', armL: 'mg', armR: 'shotgun', backL: 'missile', backR: null,
     device: 'smoke', armor: A4('composite'),
     note: '高速雙足，先搶遠處、空著的巢穴；讀條時被看到就丟煙霧' },
-  { name: '爆破工兵', tier: 2, pw: 1.3, role: 'breach', want: 8, faction: 'base', head: 'std', core: 'std', legs: 'biped', armL: 'pile', armR: 'autocannon', backL: 'demo', backR: 'rocket',
+  { name: '爆破工兵', tier: 2, pw: 1.3, role: 'breach', want: 8, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'std', jet: 'high', armL: 'pile', armR: 'autocannon', backL: 'demo', backR: 'rocket',
     device: 'grenade', armor: A4('ceramic', 'composite', 'composite', 'composite'),
     note: '路線繞太遠就用爆破炸藥 / 火箭 / 打樁直接炸出一條捷徑；攻城也有用' },
-  { name: '騎槍突破機', tier: 2, pw: 1.1, prior: -0.15, role: 'breach', want: 7, faction: 'base', head: 'dome', core: 'std', legs: 'reverse', armL: 'lance', armR: 'beam', backL: 'power', backR: null,
+  { name: '騎槍突破機', tier: 2, pw: 1.1, prior: -0.15, role: 'breach', want: 7, faction: 'base', head: 'dome', core: 'std', legs: 'reverse', gen: 'large', jet: 'race', armL: 'lance', armR: 'beam', backL: 'power', backR: null,
     device: 'emp', armor: A4('ceramic', 'ceramic', 'ceramic', 'composite'),
     note: '據點戰撞牆不扣血 → 騎槍衝刺就是破牆鑽；光束步槍不吃彈藥' },
-  { name: '飛彈指揮機', tier: 3, pw: 2.4, prior: 0.05, role: 'clear', want: 14, faction: 'base', head: 'radar', core: 'std', legs: 'biped', armL: 'mg', armR: 'autocannon', backL: 'vmissile', backR: 'vmissile',
+  { name: '飛彈指揮機', tier: 3, pw: 2.4, prior: 0.05, role: 'clear', want: 14, faction: 'base', head: 'radar', core: 'std', legs: 'biped', gen: 'light', jet: 'std', armL: 'mg', armR: 'autocannon', backL: 'vmissile', backR: 'vmissile',
     device: 'grenade', armor: A4('composite', 'composite', 'ceramic', 'composite'),
     note: '長距鎖定頭隔著牆鎖，雙垂直飛彈越過岩塊先手打巢穴守衛' },
-  { name: '拋射清巢機', tier: 3, pw: 2.0, role: 'clear', want: 13, faction: 'base', head: 'std', core: 'std', legs: 'biped', armL: 'glauncher', armR: 'mg', backL: 'mortar', backR: 'rocket',
+  { name: '拋射清巢機', tier: 3, pw: 2.0, role: 'clear', want: 13, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'std', jet: 'eco', armL: 'glauncher', armR: 'mg', backL: 'mortar', backR: 'rocket',
     device: 'grenade', armor: A4('mirror', 'composite', 'composite', 'composite'),
     note: '榴彈發射器 + 重迫擊砲：越過前排打擠在巢穴旁的蟲' },
-  { name: '懸浮遊獵機', tier: 2, pw: 1.3, prior: -0.05, role: 'hunt', want: 10, faction: 'base', head: 'hunter', core: 'light', legs: 'hover', armL: 'beam', armR: 'mg', backL: 'power', backR: null,
+  { name: '懸浮遊獵機', tier: 2, pw: 1.3, prior: -0.05, role: 'hunt', want: 10, faction: 'base', head: 'hunter', core: 'light', legs: 'hover', gen: 'rapid', jet: 'race', armL: 'beam', armR: 'mg', backL: 'power', backR: null,
     device: 'smoke', armor: A4('mirror'),
     note: '最快的一台：跑營地迴圈、側路；光束不吃彈藥' },
-  { name: '高速打野機', tier: 1, pw: 1.0, role: 'hunt', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'strider', armL: 'glauncher', armR: 'mg', backL: 'rocket', backR: 'ammorack',
+  { name: '高速打野機', tier: 1, pw: 1.0, role: 'hunt', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'strider', gen: 'light', jet: 'high', armL: 'glauncher', armR: 'mg', backL: 'rocket', backR: 'ammorack',
     device: 'grenade', armor: A4('composite', 'composite', 'ceramic', 'composite'),
     note: '高速雙足、榴彈清營地的蟲，火箭留給落單的主力' },
-  { name: '電漿決鬥機', tier: 2, pw: 1.4, prior: -0.08, role: 'duel', want: 10, faction: 'base', head: 'std', core: 'std', legs: 'biped', armL: 'plasma', armR: 'beam', backL: 'power', backR: 'missile',
+  { name: '電漿決鬥機', tier: 2, pw: 1.4, prior: -0.08, role: 'duel', want: 10, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'rapid', jet: 'std', armL: 'plasma', armR: 'beam', backL: 'power', backR: 'missile',
     device: 'overload', armor: A4('composite'),
     note: '剋陶瓷：電漿連射 + 光束步槍都不吃彈藥，供能模組撐住能量' },
-  { name: '穿甲狙擊機', tier: 2, pw: 1.4, role: 'duel', want: 15, faction: 'base', head: 'hunter', core: 'std', legs: 'biped', armL: 'sniper', armR: 'autocannon', backL: 'ammorack', backR: 'cannon',
+  { name: '穿甲狙擊機', tier: 2, pw: 1.4, role: 'duel', want: 15, faction: 'base', head: 'hunter', core: 'std', legs: 'biped', gen: 'light', jet: 'eco', armL: 'sniper', armR: 'autocannon', backL: 'ammorack', backR: 'cannon',
     device: 'decoy', chips: ['steady'], armor: A4('ceramic', 'ceramic', 'ceramic', 'composite'),
     note: '剋鏡面：狙擊 + 機砲 + 加農砲，彈藥架撐久；被貼近放誘餌' },
-  { name: '酸蝕突擊機', tier: 2, pw: 1.8, prior: -0.05, role: 'duel', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'biped', armL: 'acidcannon', armR: 'acidcannon', backL: 'missile', backR: 'ammorack',
+  { name: '酸蝕突擊機', tier: 2, pw: 1.8, prior: -0.05, role: 'duel', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'std', jet: 'high', armL: 'acidcannon', armR: 'acidcannon', backL: 'missile', backR: 'ammorack',
     device: 'grenade', armor: A4('ceramic'),
     note: '剋複合：雙酸液機砲（會腐蝕）+ 直射飛彈' },
-  { name: '劍光刺客', tier: 2, pw: 1.1, prior: -0.3, role: 'duel', want: 4, faction: 'base', head: 'std', core: 'heavy', legs: 'hover', armL: 'saber', armR: 'plasma', backL: 'power', backR: null,
+  { name: '劍光刺客', tier: 2, pw: 1.1, prior: -0.3, role: 'duel', want: 4, faction: 'base', head: 'std', core: 'heavy', legs: 'hover', gen: 'rapid', jet: 'race', armL: 'saber', armR: 'plasma', backL: 'power', backR: null,
     device: 'emp', chips: ['doubleBoost'], armor: A4('mirror', 'mirror', 'ceramic', 'ceramic'),
     note: '懸浮、重裝軀幹貼身：電磁脈衝打斷、光束劍收尾；電漿連射補中距離' },
-  { name: '前線修理機', tier: 1, pw: 0.7, role: 'support', want: 12, faction: 'base', head: 'dome', core: 'std', legs: 'biped', armL: 'mg', armR: 'acidcannon', backL: 'repairdrone', backR: 'vmissile',
+  { name: '前線修理機', tier: 1, pw: 0.7, role: 'support', want: 12, faction: 'base', head: 'dome', core: 'std', legs: 'biped', gen: 'large', jet: 'eco', armL: 'mg', armR: 'acidcannon', backL: 'repairdrone', backR: 'vmissile',
     device: 'smoke', armor: A4('composite', 'composite', 'mirror', 'composite'),
     note: '跟著隊友走，修理無人機替 9 格內的隊友修耐久、補彈藥；不用每次跑回大本營' },
-  { name: '重裝攻城砲', tier: 3, pw: 2.2, role: 'siege', want: 16, faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: 'mg', armR: 'autocannon', backL: 'cannon', backR: 'mortar',
+  { name: '重裝攻城砲', tier: 3, pw: 2.2, role: 'siege', want: 16, faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', gen: 'heavy', jet: 'std', armL: 'mg', armR: 'autocannon', backL: 'cannon', backR: 'mortar',
     device: 'mine', chips: ['steady'], armor: A4('composite', 'composite', 'composite', 'ceramic'),
     note: '打大本營要塞：加農砲 + 重迫擊砲（看不到也打），機槍 + 機砲顧身邊' },
 ];
@@ -603,9 +623,10 @@ export function randomLoadout() {
 // 超重不禁止，只是變慢：總重超過腳的負重 → 極速、加速下降；手臂超重 → 上半身轉速、命中下降；背部超重 → 能量回復變慢
 export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重量進機動（只帶 1～2 把武器，負重比和總重都很小，會全部吃到上限而變快）
   const head = HEADS[lo.head], core = CORES[lo.core], legs = LEGS[lo.legs], limbL = ARMS[limbOf(lo, 'L')], limbR = ARMS[limbOf(lo, 'R')];
+  const gen = GENERATORS[genOf(lo)], jet = BOOSTERS[jetOf(lo)], genOk = !(lo.cond?.gen <= 0), jetOk = !(lo.cond?.jet <= 0);
   const w = id => id ? WEAPONS[id].weight : 0;
   const armW = w(lo.armL) + w(lo.armR), backW = w(lo.backL) + w(lo.backR);
-  const total = head.weight + core.weight + limbL.weight + limbR.weight + armW + backW + techWeight(lo), armLoad = limbL.load + limbR.load;
+  const total = head.weight + core.weight + gen.weight + limbL.weight + limbR.weight + armW + backW + techWeight(lo), armLoad = limbL.load + limbR.load;
   const loadK = total / legs.maxLoad;
   const moveK = loadK > 1 ? Math.max(0.5, 1 - (loadK - 1) * 1.6) : 1;
   const armOver = armW > armLoad, backOver = backW > core.backLoad;
@@ -614,11 +635,12 @@ export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重�
   const cl = (v, a, b) => Math.max(a, Math.min(b, v)), MM = BAL.massMove && !noMass;
   const vk = MM ? cl(1 + 0.45 * (0.75 - loadK), 0.85, 1.08) : 1, ik = MM ? cl(Math.sqrt(30 / total), 0.78, 1.25) : 1, tk = MM ? cl(Math.sqrt(24 / (armW + backW + 6)), 0.8, 1.15) : 1;
   return {
-    head, core, legs, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
+    head, core, legs, gen, jet, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
     vmax: legs.vmax * moveK * vk, acc: legs.acc * moveK * ik, brake: legs.brake * moveK * ik, legTurn: legs.legTurn * (loadK > 1 ? 0.8 : 1) * ik,
     turn: core.turn * (armOver ? 0.7 : 1) * [lo.armL, lo.armR].reduce((k, id) => k * (id ? WEAPONS[id].turnMul ?? 1 : 1), 1) * tk, spreadMul: armOver ? 1.6 : 1,
-    regen: backOver ? 0.6 : 1, boost: 1,   // boost：0 = 不能推進（菁英可以蓋掉）
-    glide: { speed: legs.glide.speed * Math.sqrt(ik) * (loadK > 1 ? 0.85 : 1), acc: legs.glide.acc * ik * moveK, turn: legs.glide.turn * ik, slide: legs.glide.slide * ik },
+    energyMax: genOk ? gen.cap : 0, energyRegen: genOk ? gen.regen : 0, drain: jet.drain,
+    regen: backOver ? 0.6 : 1, boost: jetOk ? 1 : 0,   // boost：0 = 不能推進（菁英可以蓋掉）
+    glide: { speed: legs.glide.speed * jet.thrust * Math.sqrt(ik) * (loadK > 1 ? 0.85 : 1), acc: legs.glide.acc * jet.thrust * ik * moveK, turn: legs.glide.turn * ik, slide: legs.glide.slide * ik },
     // 整體耐久 ×HP_MUL（節奏放慢、多打幾輪）；背部武器的掛架也有自己的耐久
     hp: { head: head.hp * HP_MUL, torso: core.hp * HP_MUL, armL: Math.round(limbL.hp * HP_MUL), armR: Math.round(limbR.hp * HP_MUL), wpnL: lo.armL ? wpnHp(lo.armL) : 0, wpnR: lo.armR ? wpnHp(lo.armR) : 0, backL: backHp(lo.backL), backR: backHp(lo.backR), legs: legs.hp * HP_MUL },
   };
@@ -633,6 +655,7 @@ export function loadLoadout() {
       for (const s of SLOTS) if (lo[s] && (!WEAPONS[lo[s]] || WEAPONS[lo[s]].low)) lo[s] = null;
       lo.chips = [0, 1].map(i => CHIPS[lo.chips?.[i]] ? lo.chips[i] : null);
       if (!DEVICES[lo.device]) lo.device = null;
+      lo.gen = genOf(lo); lo.jet = jetOf(lo);
       for (const s of ['L', 'R']) lo['limb' + s] = limbOf(lo, s);   // 舊的存檔沒有手臂：補上跟軀幹同級的，之後換軀幹不會跟著變
       return lo;
     }

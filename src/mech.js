@@ -26,15 +26,15 @@ import { CL, att, log, srcOf } from './combatlog.js';
 export const PART_NAMES = { head: '頭部', torso: '軀幹', armL: '左臂', armR: '右臂', backL: '左背', backR: '右背', legs: '腳部' };
 
 export const GRIP = 30, AIR_DRAG = 0.1;
-// 推進 = 按住滑行（2026-12-01；速度、推力、轉向、放開後的減速在每種腳自己的 glide，parts.js LEGS）。玩家和電腦同一套物理：
+// 推進 = 按住滑行（2026-12-01；速度、推力、轉向、放開後的減速在每種腳自己的 glide，再乘噴射器的推力；每秒耗能看噴射器；儲備和回復看發電機；都在 parts.js）。玩家和電腦同一套物理：
 //   玩家：按住一直推、可以轉彎；放開、沒能量、撞牆、失衡就停，要重新按（不會一頓一頓）
 //   電腦、大腦、線上：按一下 = 鎖定方向推 auto 秒（AI 可以指定更久）
 //   推進結束後 m.sliding：超過走路極速的部分用 glide.slide 慢慢降下來；往反方向推會剎得比較快
-// start 起動耗能、drain 每秒耗能、need 至少要有這麼多能量才起動、kick 起動瞬間的加速（不會超過滑行極速）、
+// start 起動耗能、need 至少要有這麼多能量才起動、kick 起動瞬間的加速（不會超過滑行極速）、
 // min 最短推幾秒（輕點一下）、auto 電腦按一下推幾秒、cd 停了之後多久才能再推、cool 每用 1 點能量甩掉幾層火
-export const GLIDE = { start: 8, drain: 32, need: 14, kick: 4, min: 0.12, auto: 0.4, cd: 0.2, cool: 0.05 };
+export const GLIDE = { start: 8, need: 14, kick: 4, min: 0.12, auto: 0.4, cd: 0.2, cool: 0.05 };
 const BOOST_PUSH = 18;   // 衝鋒機、衝鋒蟲的直線衝刺（ai.js 直接設 boostT）
-export const ENERGY_REGEN = 28, ENERGY_DELAY = 0.6;
+export const ENERGY_DELAY = 0.6;
 export const CRASH_SPEED = 6;
 // 厚重感：剎車比起步快（腳踩住地）、超速時用整個抓地力剎住；撞到東西不反彈，卡住一下要慢慢拔出來
 const STICK_SPEED = 2.5;
@@ -85,7 +85,7 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   const m = {
     team, colors, loadout, spec, model: M, parts, x, z, vx: 0, vz: 0, r: (loadout.legs === 'tread' ? 0.95 : 0.85) * k, k, grunt: !!grunt,
     legYaw: yaw, torsoYaw: yaw, walk: 0, lean: { x: 0, z: 0 }, lastV: { x: 0, z: 0 }, bob: 0,
-    energy: 100, energyT: 0, boostT: 0, boostCd: 0, boostDir: { x: 0, z: 0 }, glide: null, sliding: false, boostHold: false, boostReq: false, stuckT: 0, stuckMax: 0, stuckN: { x: 0, z: 0 },
+    energy: spec.energyMax, energyT: 0, boostT: 0, boostCd: 0, boostDir: { x: 0, z: 0 }, glide: null, sliding: false, boostHold: false, boostReq: false, stuckT: 0, stuckMax: 0, stuckN: { x: 0, z: 0 },
     alive: true, ace: ace && !grunt, elite: !!E, surf: null, guns: null, onDeath: null, swing: null,
     // 背部武器準備：ready = 那一邊現在用背部武器、deployT = 展開 / 收回中還剩幾秒（不能開火）、readyK = 動畫 0..1
     ready: { L: false, R: false }, deployT: { L: 0, R: 0 }, readyK: { L: 0, R: 0 },
@@ -250,7 +250,7 @@ export function glideLen(m, ux, uz, t = null) {
   const slide = Math.min(g.slide, (m.surf?.mu ?? 1) * (L.slide ?? 1) * (L.grip ?? 1) * GRIP);
   const drag = Math.exp(-(AIR_DRAG + (L.noMud ? 0 : m.surf?.drag ?? 0)) * dt);
   let d = 0;
-  for (let T = Math.min(autoT(m, t), m.energy / (GLIDE.drain * energyK(m))); T > 0; T -= dt) { glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
+  for (let T = Math.min(autoT(m, t), m.energy / (m.spec.drain * energyK(m))); T > 0; T -= dt) { glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
   for (const end = m.spec.vmax * 1.05; v.x > end; ) { v.x = (v.x - slide * dt) * drag; d += v.x * dt; }   // 滑到 m.sliding 結束的速度
   return d;
 }
@@ -268,7 +268,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   const vmax = S.vmax * lk * (L.noMud ? 1 : (s.speed ?? 1)) * burnLegK(m);   // 腳燒起來會變慢（status.js）
   m.boostCd -= dt;
   m.energyT -= dt;
-  if (m.energyT <= 0) m.energy = Math.min(100, m.energy + ENERGY_REGEN * S.regen * (hasChip(m, 'doubleBoost') ? 0.75 : 1) * (hasModule(m, 'power') ? WEAPONS.power.regenK : 1) * dt);   // 供能模組：回復 ×1.3
+  if (m.energyT <= 0) m.energy = Math.min(S.energyMax, m.energy + S.energyRegen * S.regen * (hasChip(m, 'doubleBoost') ? 0.75 : 1) * (hasModule(m, 'power') ? WEAPONS.power.regenK : 1) * dt);   // 供能模組：回復 ×1.3
   // 失衡：腳不出力、轉不太動
   if (m.staggerT > 0) { if ((m.staggerT -= dt) <= 0) m.staggerImm = STAGGER_IMM; mx = 0; mz = 0; m.charge = null; }
   else if (m.staggerImm > 0) m.staggerImm -= dt;
@@ -294,7 +294,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
 
   // 推進中：耗能；放開 / 時間到 / 沒能量就停
   if (m.glide) {
-    const q = m.glide, use = Math.min(m.energy, GLIDE.drain * energyK(m) * dt);
+    const q = m.glide, use = Math.min(m.energy, S.drain * energyK(m) * dt);
     q.age += dt; m.energy -= use; m.energyT = ENERGY_DELAY;
     reduceStatus(m, 'burn', use * GLIDE.cool);
     if (m.isPlayer && (q.sfx -= dt) <= 0) { q.sfx = 0.16; sfx.glide(); }

@@ -392,7 +392,7 @@ export function updateEnemy(e, dt, player) {
   if (A.dodgeDir) { bx = A.dodgeDir.x; bz = A.dodgeDir.z; boost = true; long = false; A.dodgeDir = null; }   // 反近戰：往側面閃開突進
   if (boost && !DF.dodge && !(A.reposition > 3.9)) boost = false;
   if (e.fixed || Hd) boost = false;
-  if (boost && e.energy > 55) {
+  if (boost && e.energy > 0.55 * e.spec.energyMax) {   // 看比例：小容量發電機的機體也會推進
     // 噴出去的方向要夠空，不然換反方向 / 斜的，都不行就不噴（推進撞牆是以前的頭號死因）
     const d = Math.hypot(bx, bz) || 1, ux = bx / d, uz = bz / d;
     // 想走的方向先試久的、再試短的；換方向的只推短的

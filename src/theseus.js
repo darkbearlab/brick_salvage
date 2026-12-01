@@ -3,11 +3,13 @@
 //   收穫：敵方王牌沒壞的部位都可以拿（mech.js onAceDestroyed）；晶片 1 要頭還在、晶片 2 和主動裝置要軀幹還在
 //   廢料：壞掉的部位（junk）、沒拿的零件（keep）、雜魚；修理、補彈藥、升級庫存用同一種，可以留到下一場
 //   自己壞掉的部位：可以修，但貴（revive 倍）而且一次要修到 reviveTo；軀幹壞掉這輪就結束了，不會碰到
+//   發電機、噴射器：戰鬥中不會受損、不算總耐久；敵方王牌的軀幹還在就一定拿得到（全新的），軀幹打爆了就壞掉
+//     壞掉的完全不能用，付一筆修復費（revive）直接修到滿（目前的規則不會讓自己的壞掉，以後可能會）
 //   庫存：只放武器、晶片、主動裝置（還沒壞的）；格數有限，放著不會自己修好
 //   零件沒有老化；每個零件記得自己的耐久、彈藥、裝甲、顏色、是誰身上拆來的（from；原裝的 = null）
 //   過半擊毀固定開，照出擊時的總耐久算（mech.js halfBase）
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
-import { ARMS, CORES, CQ_ACES, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, gunSlot, limbOf, wpnHp } from './parts.js';
+import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
 
 export const RULES = {
@@ -20,17 +22,21 @@ export const RULES = {
   ammoFull: 40,     // 任何武器補滿彈藥（從 0 到滿）的廢料；拆掉還有彈藥的武器也照這個 × keep
   gear: 10,         // 拆掉一個晶片 / 主動裝置
   grunt: 8,         // 每台雜魚
+  powerHp: 60,      // 發電機、噴射器的耐久（只用來算拆掉和修復的價格）
   cap: 2, capCost: [60, 100],   // 庫存格數、每多一格的價格（最多 2 + 2 格）
   backupK: 0.35,    // 備用零件的耐久（真的沒有腳 / 沒有武器可用又付不起時才給）
 };
 export const PART_SLOTS = ['head', 'torso', 'armL', 'armR', 'legs', 'wpnL', 'wpnR', 'backL', 'backR'];
 export const GEAR_SLOTS = ['chip0', 'chip1', 'device'];
-export const ALL_SLOTS = [...PART_SLOTS, ...GEAR_SLOTS];
-export const SLOT_LABEL = { head: '頭部', torso: '軀幹', armL: '左手臂', armR: '右手臂', legs: '腳部', wpnL: '左手武器', wpnR: '右手武器', backL: '左背', backR: '右背', chip0: '晶片（頭部）', chip1: '晶片（軀幹）', device: '主動裝置' };
-export const kindOf = slot => slot.startsWith('chip') ? 'chip' : slot === 'device' || slot === 'head' || slot === 'torso' || slot === 'legs' ? slot : slot.slice(0, -1);
-const KINDS = { head: HEADS, torso: CORES, legs: LEGS, arm: ARMS, wpn: WEAPONS, back: WEAPONS, chip: CHIPS, device: DEVICES };
-export const KIND_LABEL = { head: '頭部', torso: '軀幹', legs: '腳部', arm: '手臂', wpn: '手持武器', back: '背部武器', chip: '晶片', device: '主動裝置' };
+export const POWER_SLOTS = ['gen', 'jet'];
+export const BUILD_SLOTS = [...PART_SLOTS, ...POWER_SLOTS];   // 有「壞掉」這回事的：受擊部位 + 發電機、噴射器
+export const ALL_SLOTS = [...BUILD_SLOTS, ...GEAR_SLOTS];
+export const SLOT_LABEL = { head: '頭部', torso: '軀幹', armL: '左手臂', armR: '右手臂', legs: '腳部', wpnL: '左手武器', wpnR: '右手武器', backL: '左背', backR: '右背', gen: '發電機', jet: '噴射器', chip0: '晶片（頭部）', chip1: '晶片（軀幹）', device: '主動裝置' };
+export const kindOf = slot => slot.startsWith('chip') ? 'chip' : slot === 'device' || slot === 'head' || slot === 'torso' || slot === 'legs' || POWER_SLOTS.includes(slot) ? slot : slot.slice(0, -1);
+const KINDS = { head: HEADS, torso: CORES, legs: LEGS, arm: ARMS, wpn: WEAPONS, back: WEAPONS, gen: GENERATORS, jet: BOOSTERS, chip: CHIPS, device: DEVICES };
+export const KIND_LABEL = { head: '頭部', torso: '軀幹', legs: '腳部', arm: '手臂', wpn: '手持武器', back: '背部武器', gen: '發電機', jet: '噴射器', chip: '晶片', device: '主動裝置' };
 export const isGear = it => it.kind === 'chip' || it.kind === 'device';
+export const isPower = it => it.kind === 'gen' || it.kind === 'jet';
 export const isWeapon = it => it.kind === 'wpn' || it.kind === 'back';
 export const stockable = it => (isGear(it) || isWeapon(it)) && it.k > 0;
 
@@ -45,6 +51,7 @@ export function makeItem(kind, id, o = {}) {
 // 耐久上限（跟 parts.js computeSpec 一樣；晶片、裝置沒有耐久）
 export function itemMax(it) {
   if (isGear(it)) return 0;
+  if (isPower(it)) return RULES.powerHp;
   return it.kind === 'arm' ? Math.round(ARMS[it.id].hp * HP_MUL) : it.kind === 'wpn' ? wpnHp(it.id) : it.kind === 'back' ? backHp(it.id) : defOf(it).hp * HP_MUL;
 }
 // 拆掉換多少廢料
@@ -57,23 +64,34 @@ export function scrapOf(it) {
 // ---------- 一輪 ----------
 const START = { head: 'std', core: 'std', limbL: 'std', limbR: 'std', legs: 'biped', armL: 'mg', armR: 'autocannon', backL: 'missile', backR: null, chips: [null, null], device: null,
   armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' } };
-const idIn = (lo, slot) => slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : lo[gunSlot(slot)] ?? null;
+const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(lo) : slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : lo[gunSlot(slot)] ?? null;
 export function newRun(lo = START) {
-  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0 };
+  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }
-  R.originals = PART_SLOTS.filter(s => R.slots[s]).length;
+  R.originals = BUILD_SLOTS.filter(s => R.slots[s]).length;
+  R.first = buildOf(R);
   return R;
 }
 // 還裝在身上的原裝零件有幾個
-export const originalsLeft = R => PART_SLOTS.filter(s => R.slots[s] && !R.slots[s].from).length;
+export const originalsLeft = R => BUILD_SLOTS.filter(s => R.slots[s] && !R.slots[s].from).length;
 
-// 一輪的視角（R.view）：'fixed' 固定俯視 / 'turn' 越肩，開始時選、整輪鎖定（camview.js lockView）；以後有計分時用它分組
+// 一輪的視角（R.view）：'fixed' 固定俯視 / 'turn' 越肩，開始時選、整輪鎖定（camview.js lockView）
+// ---------- 一輪的紀錄（存起來的只有這些，沒有分數；存檔在 threcords.js）----------
+// 現在的構成：{ 部位: { id, from: { name, stage } | null（原裝）} }，空的部位沒有
+export function buildOf(R) {
+  const out = {};
+  for (const s of ALL_SLOTS) { const it = R.slots[s]; if (it) out[s] = { id: it.id, from: it.from ? { name: it.from.name, stage: it.from.stage } : null }; }
+  return out;
+}
+// view 視角、cleared 過了幾關、route 每一場選的對手（最後一場可能沒打贏）、first / last 最初和最後的構成
+export const recordOf = R => ({ v: 1, view: R.view, cleared: R.cleared, route: R.route.map(r => ({ ...r })), first: R.first, last: buildOf(R) });
+export const partName = (slot, id) => KINDS[kindOf(slot)]?.[id]?.name ?? id;
 
 // 這台現在的配裝（parts.js 的 armor / skin / cond / ammo 都照部位記）
 export function loadoutOf(R) {
   const S = R.slots, id = s => S[s]?.id ?? null;
   const lo = { name: '拼裝機', head: id('head'), core: id('torso'), limbL: id('armL'), limbR: id('armR'), legs: id('legs'), armL: id('wpnL'), armR: id('wpnR'), backL: id('backL'), backR: id('backR'),
-    chips: [id('chip0'), id('chip1')], device: id('device'), armor: { head: S.head.armor, torso: S.torso.armor, arms: S.armL.armor, legs: S.legs.armor }, skin: {}, cond: {}, ammo: {} };
+    gen: id('gen'), jet: id('jet'), chips: [id('chip0'), id('chip1')], device: id('device'), armor: { head: S.head.armor, torso: S.torso.armor, arms: S.armL.armor, legs: S.legs.armor }, skin: {}, cond: {}, ammo: {} };
   for (const s of PART_SLOTS) {
     const it = S[s];
     if (!it) continue;
@@ -82,6 +100,7 @@ export function loadoutOf(R) {
     if (it.k < 1) lo.cond[s] = it.k;
     if (it.a != null) lo.ammo[gunSlot(s)] = it.a;
   }
+  for (const s of POWER_SLOTS) if (S[s]?.k <= 0) lo.cond[s] = 0;
   return lo;
 }
 const shieldOf = (m, slot) => m.shield && !m.shield.front && m.shield.slot === gunSlot(slot) && slot !== gunSlot(slot) ? m.shield : null;
@@ -104,11 +123,15 @@ export function lockWin(R, m) { readBack(R, m); m.hpLock = true; }
 // infos = 這場擊毀的王牌（onAceDestroyed 的 info）、grunts = 擊毀幾台雜魚；可以拿的放進 R.pool，壞掉的和雜魚直接變廢料
 export function harvest(R, infos, grunts = 0) {
   const got = { junk: 0, grunts: grunts * RULES.grunt, items: 0 };
-  R.pool = []; R.open = true;
+  R.pool = []; R.open = true; R.cleared = Math.max(R.cleared, R.stage);
   for (const I of infos) {
     const lo = I.mech.loadout, from = { name: I.name, stage: R.stage }, alive = new Set(I.parts.map(p => p.slot));
     for (const p of I.parts) if (p.id && PART_SLOTS.includes(p.slot)) R.pool.push(makeItem(kindOf(p.slot), p.id, { k: Math.min(1, p.k), a: p.ammoMax ? p.ammo / p.ammoMax : null, armor: p.armor, skin: p.skin, from }));
     for (const s of I.lost) { const id = idIn(lo, s); if (id && PART_SLOTS.includes(s)) got.junk += scrapOf(makeItem(kindOf(s), id, { k: 0 })); }
+    for (const s of POWER_SLOTS) {
+      const id = idIn(lo, s);
+      if (alive.has('torso')) R.pool.push(makeItem(s, id, { from })); else got.junk += scrapOf(makeItem(s, id, { k: 0 }));
+    }
     if (alive.has('head') && CHIPS[lo.chips?.[0]]) R.pool.push(makeItem('chip', lo.chips[0], { from }));
     if (alive.has('torso')) {
       if (CHIPS[lo.chips?.[1]]) R.pool.push(makeItem('chip', lo.chips[1], { from }));
@@ -170,7 +193,7 @@ export function repairQuote(R, slot) {
   const it = R.slots[slot];
   if (!it || isGear(it) || it.k >= 1) return null;
   const max = itemMax(it);
-  if (it.k <= 0) { const cost = max * RULES.reviveTo * RULES.revive; return { cost, full: cost, to: RULES.reviveTo, revive: true, ok: R.scrap >= cost }; }
+  if (it.k <= 0) { const cost = reviveCost(it); return { cost, full: cost, to: isPower(it) ? 1 : RULES.reviveTo, revive: true, ok: R.scrap >= cost }; }
   const full = max * (1 - it.k), cost = Math.min(full, R.scrap);
   return { cost, full, to: Math.min(1, it.k + cost / max), revive: false, ok: cost > 0.5 || full <= 0.5 };
 }
@@ -210,13 +233,13 @@ export function autoFix(R) {
   if (R.slots.legs.k <= 0) repair(R, 'legs');
   for (let n = 0; n < 400 && R.scrap > 0.5; n++) {
     let best = null;
-    for (const s of PART_SLOTS) {
+    for (const s of BUILD_SLOTS) {
       const it = R.slots[s];
       if (!it || it.k <= 0) continue;
       if (it.k < 1 && (!best || it.k < best.v)) best = { v: it.k, s, hp: true };
       if (it.a != null && it.a < 1 && (!best || it.a < best.v)) best = { v: it.a, s, hp: false };
     }
-    if (!best) { const b = PART_SLOTS.filter(s => R.slots[s]?.k <= 0 && repairQuote(R, s)?.ok).sort((x, y) => repairQuote(R, x).cost - repairQuote(R, y).cost)[0]; if (!b) break; repair(R, b); continue; }
+    if (!best) { const b = BUILD_SLOTS.filter(s => R.slots[s]?.k <= 0 && repairQuote(R, s)?.ok).sort((x, y) => repairQuote(R, x).cost - repairQuote(R, y).cost)[0]; if (!b) break; repair(R, b); continue; }
     if (!(best.hp ? repair(R, best.s, itemMax(R.slots[best.s]) * 0.1) : refill(R, best.s, RULES.ammoFull * 0.1))) break;
   }
 }
@@ -224,19 +247,21 @@ export function autoFix(R) {
 // ---------- 出擊前：要能走、要有一把能用的武器 ----------
 const isGun = it => it && isWeapon(it) && !['shield', 'module'].includes(WEAPONS[it.id].kind);
 const armOk = (R, slot) => !slot.startsWith('wpn') || R.slots['arm' + slot[3]]?.k > 0;
-export const usable = (R, slot) => { const it = R.slots[slot]; return !!isGun(it) && it.k > 0 && (it.a == null || it.a > 0) && armOk(R, slot); };
+const noPower = (R, it) => WEAPONS[it.id].energy > 0 && !(R.slots.gen?.k > 0);   // 能量武器要有發電機
+export const usable = (R, slot) => { const it = R.slots[slot]; return !!isGun(it) && it.k > 0 && (it.a == null || it.a > 0) && armOk(R, slot) && !noPower(R, it); };
 const GUN_SLOTS = ['wpnL', 'wpnR', 'backL', 'backR'];
 export const armed = R => GUN_SLOTS.some(s => usable(R, s));
 const reviveCost = it => itemMax(it) * RULES.reviveTo * RULES.revive;
 // 讓哪一把能用最便宜、要多少廢料（庫存裡有能用的 = 0）
 function cheapestGun(R) {
-  if (R.stock.some(it => isGun(it) && (it.a == null || it.a > 0) && (it.kind === 'back' || ['L', 'R'].some(s => R.slots['arm' + s].k > 0)))) return 0;
+  if (R.stock.some(it => isGun(it) && !noPower(R, it) && (it.a == null || it.a > 0) && (it.kind === 'back' || ['L', 'R'].some(s => R.slots['arm' + s].k > 0)))) return 0;
   let best = Infinity;
   for (const s of GUN_SLOTS) {
     const it = R.slots[s];
     if (!isGun(it)) continue;
     let c = it.k <= 0 ? reviveCost(it) : 0;
     if (!armOk(R, s)) c += reviveCost(R.slots['arm' + s[3]]);
+    if (noPower(R, it)) c += reviveCost(R.slots.gen);
     if (it.a != null && (it.a <= 0 || it.k <= 0)) c += RULES.ammoFull * 0.1;
     best = Math.min(best, c);
   }
@@ -286,4 +311,7 @@ export function choices(R, rand = Math.random) {
   }
   return out;
 }
-export function choose(R, c) { for (const P of c.aces) R.used.push(P.name); }
+export function choose(R, c) {
+  for (const P of c.aces) R.used.push(P.name);
+  R.route.push({ stage: R.stage, aces: c.aces.map(P => P.name), diff: c.diff, grunts: c.grunts.length });
+}

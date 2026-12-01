@@ -40,7 +40,8 @@ import { clearPickups, pickups, restorePickups, spawnPickup, stashPickups, updat
 import { drawSensors, sensors, setSensorsVisible, updateSensors } from './sensors.js';
 import { closeGarage, garage, openGarage } from './garage.js';
 import * as TR from './theseus.js';
-import { benchOpen, closeBench, openBench, summaryHtml } from './theseusui.js';
+import { benchOpen, closeBench, openBench, recordsHtml, summaryHtml } from './theseusui.js';
+import { loadRecords, saveRecord } from './threcords.js';
 import { forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
@@ -174,7 +175,9 @@ function startTheseus() {
   const go = v => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false }; TH.R.view = v; thBench('pick'); };
   const pick = ['fixed', 'turn'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
   showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p>', [
-    ...pick, { label: '回主選單', run: () => { hidePanel(); showMenu(); } },
+    ...pick,
+    { label: '過去紀錄', run: () => showPanel('拼裝連戰・過去紀錄', recordsHtml(loadRecords()), [{ label: '返回', primary: true, run: startTheseus }]) },
+    { label: '回主選單', run: () => { hidePanel(); showMenu(); } },
   ]);
 }
 // 兩場之間和戰鬥共用：換到這個模式的場地、數值和這一輪的視角
@@ -220,6 +223,7 @@ function thEnd() {
   if (win && !done) { thBench('loot', got); return; }
   if (done) TR.closePool(R);
   G.paused = true; sfx.click();
+  saveRecord(TR.recordOf(R));
   showPanel(done ? '拼裝連戰・完成' : `拼裝連戰・止步第 ${R.stage} 場`, summaryHtml(R), [
     { label: '再來一輪', primary: true, run: startTheseus },
     { label: '回主選單', run: showMenu },
@@ -1216,7 +1220,7 @@ function restoreBoss(B) {
     setPart(player, k, o[1] ? 0 : o[0] / q.max);
   }
   for (const s in player.guns) if (P.ammo[s] != null) player.guns[s].ammo = P.ammo[s];
-  player.energy = P.energy;
+  player.energy = Math.min(P.energy, player.spec.energyMax);
   if (player.device && P.charges != null) player.device.charges = P.charges;
   EX.portalKnown = true;
   setPortal(EX.portal, 'ready');
@@ -1602,8 +1606,9 @@ function updateHud() {
   const D = p.device && DEVICES[p.device.id];
   const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i>${D.name}<em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)} 秒` : '就緒'}</em></div>` : '';
   if (rows + devRow !== gunsKey) { gunsKey = rows + devRow; $('guns').innerHTML = rows + devRow; }
-  $('energy').style.width = p.energy + '%';
-  $('energy').parentElement.classList.toggle('low', p.energy < 30);
+  const eK = p.spec.energyMax > 0 ? p.energy / p.spec.energyMax : 0;
+  $('energy').style.width = `${100 * eK}%`;
+  $('energy').parentElement.classList.toggle('low', eK < 0.3);
   $('surf').textContent = p.surf?.name ?? '';
   $('speed').textContent = Math.hypot(p.vx, p.vz).toFixed(1);
   const H = sensors.head;

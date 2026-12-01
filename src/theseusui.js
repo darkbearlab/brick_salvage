@@ -13,7 +13,7 @@ export const benchOpen = () => U.open;
 export function openBench(R, phase, o = {}) {
   U.open = true; U.R = R; U.phase = phase; U.got = o.got ?? null; U.options = o.options ?? []; U.cb = o;
   if (phase === 'loot') U.slot = T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it) && upgrade(s, it))) ?? 'wpnL';
-  else if (phase === 'prep') U.slot = T.PART_SLOTS.filter(s => R.slots[s]).sort((a, b) => R.slots[a].k - R.slots[b].k)[0];
+  else if (phase === 'prep') U.slot = T.BUILD_SLOTS.filter(s => R.slots[s]).sort((a, b) => R.slots[a].k - R.slots[b].k)[0];
   $('bench').classList.remove('hidden');
   render();
 }
@@ -23,11 +23,16 @@ const pc = v => `${Math.round(100 * v)}%`, n0 = v => Math.round(v);
 const hex = c => '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6);
 const upgrade = (slot, it) => { const c = U.R.slots[slot]; return !c || (T.isGear(it) ? false : it.k * T.itemMax(it) > c.k * T.itemMax(c) + 1); };
 const origin = it => it.from ? (it.from.name === '備用零件' ? '備用零件' : `來自第 ${it.from.stage} 場的${it.from.name}`) : '原裝';
-const hpBar = it => T.isGear(it) ? '' : `<i class="hp${it.k <= 0 ? ' dead' : it.k < 0.35 ? ' low' : ''}"><u style="width:${pc(it.k)}"></u></i>`;
+const hpBar = it => T.isGear(it) || T.isPower(it) ? '' : `<i class="hp${it.k <= 0 ? ' dead' : it.k < 0.35 ? ' low' : ''}"><u style="width:${pc(it.k)}"></u></i>`;
 // 一個零件的說明
 function lines(it) {
   const D = T.defOf(it), out = [];
   if (T.isGear(it)) return `${D.desc}<br>重 ${D.weight}`;
+  if (T.isPower(it)) {
+    out.push(it.kind === 'gen' ? `儲備 ${D.cap}・每秒回復 ${D.regen}・重 ${D.weight}` : `推力 ×${D.thrust}・滑行每秒耗能 ${D.drain}`);
+    out.push(it.k <= 0 ? '<b class="bad">已損毀，修好才能用</b>' : '戰鬥中不會受損');
+    return out.join('<br>');
+  }
   out.push(it.k <= 0 ? '<b class="bad">已損毀</b>' : `耐久 ${n0(it.k * T.itemMax(it))} / ${n0(T.itemMax(it))}`);
   if (it.a != null) out.push(`彈藥 ${pc(it.a)}`);
   out.push(`<span class="tag" style="--c:${ARMORS[it.armor].css}">${ARMORS[it.armor].name}</span>`);
@@ -48,6 +53,10 @@ const btn = (act, arg, label, ok = true, cls = '') => `<button data-act="${act}"
 function compare(slot, it) {
   const c = U.R.slots[slot];
   if (!c || T.isGear(it)) return c ? '' : '<span class="up">目前是空的</span>';
+  if (T.isPower(it)) {
+    const A = T.defOf(it), B = T.defOf(c), L = it.kind === 'gen' ? [['儲備', 'cap', 1], ['回復', 'regen', 1], ['重量', 'weight', -1]] : [['推力', 'thrust', 1], ['耗能', 'drain', -1]];
+    return L.map(([n, k, good]) => [n, +(A[k] - B[k]).toFixed(2), good]).filter(q => q[1]).map(([n, v, good]) => `<span class="${v * good > 0 ? 'up' : 'down'}">${n} ${v > 0 ? '+' : '−'}${Math.abs(v)}</span>`).join(' ');
+  }
   const d = n0(it.k * T.itemMax(it) - c.k * T.itemMax(c));
   return d ? `<span class="${d > 0 ? 'up' : 'down'}">耐久 ${d > 0 ? '+' : '−'}${Math.abs(d)}</span>` : '';
 }
@@ -92,7 +101,7 @@ function infoHtml() {
   h += `<div class="stat"><span>總耐久</span><b>${n0(sum[0])} / ${n0(sum[1])}</b><i><u style="width:${pc(sum[0] / sum[1])}"></u></i></div><div class="line dim">出擊後被打掉一半（剩 ${n0(sum[0] / 2)}）或軀幹被打爆就會擊毀</div>`;
   h += bar('總重量 / 腳部負重', S.total, S.legs.maxLoad, S.loadK > 1) + bar('手臂負重', S.armW, S.armLoad, S.armOver) + bar('背部負重', S.backW, S.core.backLoad, S.backOver);
   if (S.loadK > 1 || S.armOver || S.backOver) h += `<div class="note warn">${[S.loadK > 1 && '超重：移動變慢', S.armOver && '手臂超重：轉得慢、子彈較散', S.backOver && '背部超重：能量回復變慢'].filter(Boolean).join('<br>')}</div>`;
-  h += `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　上半身轉速 <b>${S.turn.toFixed(1)}</b></div>`;
+  h += `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　上半身轉速 <b>${S.turn.toFixed(1)}</b></div><div class="line">能量 <b>${S.energyMax}</b>・每秒回復 <b>${S.energyRegen}</b></div><div class="line">${S.boost ? `滑行 <b>${S.glide.speed.toFixed(1)}</b>・每秒耗能 <b>${S.drain}</b>` : '<b class="warn">噴射器壞了：不能推進</b>'}</div>`;
   if (R.view) h += `<div class="line">視角 <b>${VIEW_NAMES[R.view]}</b>（這一輪鎖定）</div>`;
   h += `<div class="line">原裝零件 <b>${left}</b> / ${R.originals}</div>${left ? '' : '<div class="ship">最後一個原裝零件也換掉了。這台機體，還是原來那台嗎？</div>'}`;
   h += `<h4>庫存 ${R.stock.length} / ${R.cap}</h4>${R.stock.map(x => `<div class="bstock"><span>${name(x)}${T.isGear(x) ? '' : ` ${pc(x.k)}`}${x.a != null ? `・彈 ${pc(x.a)}` : ''}</span>${btn('junk', x.uid, `拆 +${n0(T.scrapOf(x))}`)}</div>`).join('') || '<div class="line dim">只放武器、晶片和主動裝置；放著不會自己修好</div>'}`;
@@ -100,10 +109,11 @@ function infoHtml() {
   h += '<div class="bgo">';
   if (U.phase === 'loot') h += btn('close', '', '拆掉沒拿的 → 整備', true, 'primary');
   if (U.phase === 'prep') {
-    h += btn('auto', '', '自動整備', T.PART_SLOTS.some(s => T.repairQuote(R, s)?.ok || T.refillQuote(R, s)?.ok));
+    h += btn('auto', '', '自動整備', T.BUILD_SLOTS.some(s => T.repairQuote(R, s)?.ok || T.refillQuote(R, s)?.ok));
     if (need.length) h += btn('backup', '', `領備用零件（${need.map(n => n === 'legs' ? '腳' : '武器').join('、')}）`, true, 'primary');
     h += btn('next', '', '選下一場對手', T.canLaunch(R), need.length ? '' : 'primary');
     if (!T.canLaunch(R)) h += '<div class="note warn">至少要有一把能用的武器才能出擊</div>';
+    else if (R.slots.gen.k <= 0 || R.slots.jet.k <= 0) h += `<div class="note warn">${[R.slots.gen.k <= 0 && '發電機壞了：沒有能量，不能推進、不能用能量武器', R.slots.jet.k <= 0 && '噴射器壞了：不能推進'].filter(Boolean).join('<br>')}</div>`;
     else if (R.slots.legs.k <= 0) h += '<div class="note warn">腳壞了：可以出擊，但會走得很慢</div>';
   }
   if (U.phase === 'pick' && R.stage > 1) h += btn('back', '', '返回整備');
@@ -128,7 +138,7 @@ const ACT = {
   refill: a => T.refill(U.R, a),
   auto: () => { T.autoFix(U.R); return true; },
   backup: () => { T.giveBackup(U.R); return true; },
-  close: () => { T.closePool(U.R); U.phase = 'prep'; U.slot = T.PART_SLOTS.filter(s => U.R.slots[s]).sort((a, b) => U.R.slots[a].k - U.R.slots[b].k)[0]; return 'view'; },
+  close: () => { T.closePool(U.R); U.phase = 'prep'; U.slot = T.BUILD_SLOTS.filter(s => U.R.slots[s]).sort((a, b) => U.R.slots[a].k - U.R.slots[b].k)[0]; return 'view'; },
   next: () => { U.cb.onNext?.(); return null; },
   back: () => { U.cb.onBack?.(); return null; },
   go: a => { U.cb.onGo?.(U.options[+a]); return null; },
@@ -145,7 +155,17 @@ $('bench').addEventListener('click', e => {
 
 // 一輪結束的整理：每個零件從哪裡來
 export function summaryHtml(R) {
-  const rows = T.PART_SLOTS.filter(s => R.slots[s]).map(s => { const it = R.slots[s]; return `<tr><td>${T.SLOT_LABEL[s]}</td><td>${name(it)}</td><td>${origin(it)}</td></tr>`; }).join('');
   const left = T.originalsLeft(R);
-  return `${R.view ? `<p>視角 <b>${VIEW_NAMES[R.view]}</b></p>` : ''}<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}<table class="btable">${rows}</table>`;
+  return `<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}${recordHtml(T.recordOf(R))}`;
 }
+// 一筆紀錄（結果畫面和過去紀錄共用）：視角、過了幾關、每一場選的對手、每個部位最初 → 最後。內容可能來自存檔，文字一律跳脫
+const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const DIFF_NAMES = { easy: '新手', normal: '普通', hard: '強敵' };
+export const recordTitle = r => `過了 ${esc(r.cleared)} / ${T.RULES.stages} 關・${VIEW_NAMES[r.view] ?? '視角不明'}`;
+export function recordHtml(r, title = true) {
+  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.aces.map(esc).join(' ＋ ')}（${DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
+  const part = (s, p) => p ? esc(T.partName(s, p.id)) : '—';
+  const rows = T.ALL_SLOTS.filter(s => r.first[s] || r.last[s]).map(s => `<tr><td>${T.SLOT_LABEL[s]}</td><td>${part(s, r.first[s])}</td><td>${part(s, r.last[s])}</td><td>${r.last[s] ? esc(origin(r.last[s])) : ''}</td></tr>`).join('');
+  return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;
+}
+export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打完五場或被擊毀時會存一筆。</p>';

@@ -251,6 +251,10 @@ html, body {
 .bsteps u { text-decoration: none; opacity: .5; } .bsteps u.on { opacity: 1; color: #7ff0ff; font-weight: 800; }
 .ship { color: #ffd060; font-weight: 700; line-height: 1.6; }
 .btable { border-collapse: collapse; width: 100%; font-size: 13px; } .btable td { padding: 4px 8px; border-top: 1px solid rgba(255,255,255,.1); text-align: left; }
+.btable th { padding: 4px 8px; text-align: left; opacity: .65; font-weight: 400; }
+.broute { margin: 6px 0; padding-left: 20px; font-size: 13px; line-height: 1.7; text-align: left; list-style: none; } .broute .down { color: #ff8a70; }
+.brec { border-top: 1px solid rgba(255,255,255,.12); padding: 6px 0; text-align: left; } .brec summary { cursor: pointer; }
+#pBody { max-height: 62vh; overflow-y: auto; }
 .btable em { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 @media (max-width: 900px) { #bench .gpanel { width: 100%; padding: 12px; background: rgba(8,10,14,.9); } #bench .gbody { grid-template-columns: 130px 1fr 170px; gap: 8px; } }
 

@@ -27,7 +27,9 @@ export function brainFoe(e, fallback) {
 }
 
 // 一台機體看得到的樣子（自己的會多一點細節）
+// 能量一律換成「儲備的百分比」（大腦寫的門檻是照儲備 100 想的；武器耗能也用同一個比例換）
 function view(m, self) {
+  const eK = m.spec.energyMax > 0 ? 100 / m.spec.energyMax : 0;
   const weapons = {};
   for (const s of SLOTS) {
     const g = m.guns?.[s];
@@ -35,7 +37,7 @@ function view(m, self) {
     const d = g.def;
     weapons[s] = {
       id: d.id, kind: d.kind, type: d.type, mount: d.mount, dmg: d.dmg, pellets: d.pellets ?? 1, salvo: d.salvo ?? 1, interval: d.interval,
-      ammo: g.ammo === Infinity ? Infinity : g.ammo, max: g.max, energy: d.energy ?? 0, range: aiTools.reachOf(d), speed: d.speed ?? null,
+      ammo: g.ammo === Infinity ? Infinity : g.ammo, max: g.max, energy: (d.energy ?? 0) * (eK || 1), range: aiTools.reachOf(d), speed: d.speed ?? null,
       broken: slotBroken(m, s), active: activeSlot(m, s.slice(-1)) === s, live: slotLive(m, s) && !slotBroken(m, s), cd: self ? r2(Math.max(0, g.cd)) : undefined,
       needLock: !!d.needLock, splash: d.splash ?? 0,
     };
@@ -45,7 +47,7 @@ function view(m, self) {
   const tot = Object.values(m.parts).reduce((a, p) => a + p.hp / p.max, 0) / Object.keys(m.parts).length;
   return {
     id: m.id, x: m.x, z: m.z, vx: m.vx, vz: m.vz, r: m.r, yaw: m.torsoYaw, legYaw: m.legYaw, alive: m.alive,
-    energy: m.energy, staggered: m.staggerT > 0, staggerT: m.staggerT, boosting: m.boostT > 0 || !!m.glide, boostCd: Math.max(0, m.boostCd),
+    energy: m.energy * eK, staggered: m.staggerT > 0, staggerT: m.staggerT, boosting: m.boostT > 0 || !!m.glide, boostCd: Math.max(0, m.boostCd),
     charge: m.charge?.phase ?? null, swinging: !!m.swing, punching: !!m.punch, beaming: !!(m.pulses && Object.keys(m.pulses).length),
     legs: m.spec.legs.type, vmax: m.spec.vmax, turn: m.spec.turn, canBoost: !!m.spec.boost && !m.grunt, staggerAt: m.spec.legs.stagger,
     hp, hpFrac: r2(tot), weapons, ready: { ...m.ready }, deploying: { L: m.deployT.L > 0, R: m.deployT.R > 0 },
