@@ -5,7 +5,7 @@ import { clearPressed, input, padUi, updateInput } from './input.js';
 import { arenaMap, fadeBlocks, isSolid, occluders, layerCount, layerGrid, layerGroup, layerU, loadLayers, loadMap, mapId, randomOpenSpot, spreadPack, rayBlock, setLayer, tileC, tileR } from './arena.js';
 import { THEMES, rng } from './mapgen.js';
 import { TERRAINS, genStage, terrainOf } from './stagegen.js';
-import { bigArena, conquestArena, theseusArena } from './blockgen.js';
+import { bigArena, conquestArena, theseusMap } from './blockgen.js';
 import { clearConquest, conquestDeath, cqState, drawOverview, overviewStats, conquestHud, tierBars, focusMech, cqPickInfo, cqSpawnAt, cqJoin, updateOrderMark, ROLE_NAME, startConquestMirror, cqMirrorUpdate, postUpdate as cqPost, preUpdate as cqPre, setFocus, startConquest, teamList, updateConquest } from './conquest.js';
 import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
@@ -13,7 +13,7 @@ import { HEAVY, applyHeavy, clearHeavy, packUnits } from './heavy.js';
 import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
-import { hideMinimap, initMinimap, setMinimapLayer, updateMinimap } from './minimap.js';
+import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
 import { renderFrame } from './post.js';
 import { setHaze, updateHaze } from './haze.js';
 import { closeSettings, openSettings, settingsOpen } from './settings.js';
@@ -42,6 +42,7 @@ import { closeGarage, garage, openGarage } from './garage.js';
 import * as TR from './theseus.js';
 import { benchOpen, closeBench, openBench, recordsHtml, summaryHtml } from './theseusui.js';
 import { loadRecords, saveRecord } from './threcords.js';
+import { groupSpots, resupply, startWaves, stepWaves, waveDiff } from './thwaves.js';
 import { forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
@@ -121,7 +122,7 @@ function resetWorld(map = null) {
   setPropLayer(0);
   applyLight(false, want.terrain);
   scene.background.setHex(want.layers ? 0x000000 : 0x0b0d12);   // 遠征：地圖外面跟沒去過的地方一樣全黑
-  hideMinimap();
+  hideMinimap(); $('thWave').classList.add('hidden');
   fogOff();
   for (const b of blips) b.visible = false;
   clearShots();
@@ -162,12 +163,13 @@ function startDuel(preset, diffKey) {
 }
 // ---------- 拼裝連戰（試玩，2026-12-01）：規則 theseus.js、畫面 theseusui.js ----------
 // 兩場之間：garage.open = true → 世界停住、機體搬進展示間（跟整備一樣），右邊是收穫 / 整備 / 選對手的面板
-// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js theseusArena，112×84）；撞牆、撞隊友不扣血（撞敵人照舊）；
+// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js TH_MAPS，112×84；有建築、岩石和坑洞）；
+// 小兵戰：玩家在正中央，敵人分波從不同方向空降（thwaves.js）；王牌戰：兩邊對打。敵人會從四面來 → 這個模式開小地圖；
+//撞牆、撞隊友不扣血（撞敵人照舊）；
 // 視角在一輪開始時選、整輪鎖定（TH.R.view）；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
 const TH_COLORS = [{ accent: 0xe07a2a, glow: 0xff5040 }, { accent: 0xb02840, glow: 0xff6080 }, { accent: 0x7a48c8, glow: 0xc090ff }, { accent: 0x4a9a3a, glow: 0xa0ff70 }, { accent: 0xd0a828, glow: 0xffe060 }, { accent: 0xc84898, glow: 0xff90d8 }];
 let TH = null;   // { R 這一輪, infos 這場擊毀的王牌, grunts 擊毀幾台雜魚, sweep 打完了、下一幀清掉飛行中的東西 }
 onAceDestroyed(i => { if (TH && MODE.name === 'theseus' && i.team === 'enemy') TH.infos.push(i); });
-const TH_MAP = theseusArena();
 // 先選視角（重新開始、再來一輪也要選）：選好才開始這一輪
 function startTheseus() {
   showMenu();
@@ -181,8 +183,9 @@ function startTheseus() {
   ]);
 }
 // 兩場之間和戰鬥共用：換到這個模式的場地、數值和這一輪的視角
-function thWorld() {
-  resetWorld(TH_MAP); applyHeavy();
+function thWorld(map = TH.map ?? 'ace') {
+  TH.map = map;   // 兩場之間留在上一場的地圖
+  resetWorld(theseusMap(map)); applyHeavy();
   MODE.name = 'theseus';
   G.noCrashDmg = true;
   lockView(TH.R.view);
@@ -204,10 +207,11 @@ function thBench(phase, got = null) {
 function thFight(c) {
   const R = TH.R;
   TR.choose(R, c);
-  thWorld();   // resetWorld 會關掉面板
-  Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false });
-  AI.sandbox = false; AI.passive = false; AI.diff = DIFFS[c.diff];
-  spawnPlayer(SIDE_A.x, SIDE_A.z, Math.PI / 2, TR.loadoutOf(R));
+  thWorld(c.map);   // resetWorld 會關掉面板
+  const waves = c.kind === 'waves';
+  Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves ? startWaves(c.waves) : null });
+  AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
+  spawnPlayer(waves ? 0 : SIDE_A.x, 0, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
   setHalfBase(player); dropIn(player);
   c.aces.forEach((P, i) => {
     const e = spawnEnemy(player, P, { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { colors: TH_COLORS[(R.kills + i) % TH_COLORS.length] });
@@ -215,12 +219,39 @@ function thFight(c) {
   });
   c.grunts.forEach((k, i) => spawnEnemy(player, gruntOf(k), { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { grunt: true }));
   showHud();
-  toast(`第 ${R.stage} 場・${c.aces.map(p => p.name).join(' ＋ ')}`);
+  initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
+  toast(waves ? `第 ${R.stage} 場` : `第 ${R.stage} 場・${c.aces.map(p => p.name).join(' ＋ ')}`);
+}
+// 小兵戰：每幀看要不要進下一波；一批 = 一個小隊，落地就知道玩家在哪（hunt，跟遠征的增援一樣）
+function updateThWaves(dt) {
+  const W = TH?.waves;
+  for (const e of enemies) if (e.alive && !e.drop) resupply(e);
+  if (W && !MODE.result && player.alive && !player.drop) {
+    const n = stepWaves(W, dt, enemies.filter(e => e.alive).length, (g, used) => {
+      const pts = groupSpots(player, g, openAround, used), S = { wave: true, hunt: true, awake: true, members: [], x: pts[0]?.x, z: pts[0]?.z };
+      pts.forEach((p, i) => { const e = spawnEnemy(player, gruntOf(g.units[i]), p, { grunt: true }); e.squad = S; S.members.push(e); });
+      return pts.length;
+    });
+    if (n) toast(`第 ${n} / ${W.waves.length} 波`);
+    thCheckWin();
+  }
+  const show = !!W && !MODE.result;
+  $('thWave').classList.toggle('hidden', !show);
+  if (show) $('thWave').textContent = `第 ${W.i} / ${W.waves.length} 波・敵人 ${enemies.filter(e => e.alive).length}`;
+}
+// 全部波次都投入、場上沒有敵人 = 過關
+function thCheckWin() {
+  if (MODE.result || !player.alive || enemies.some(o => o.alive) || TH.waves && !TH.waves.done) return;
+  MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true;   // sweep：清掉還在飛的、地上的火（贏了才被炸死很冤）
+  TR.lockWin(TH.R, player);
 }
 function thEnd() {
   const R = TH.R, win = MODE.result === 'win', done = win && R.stage >= TR.RULES.stages;
   const got = win ? TR.harvest(R, TH.infos, TH.grunts) : null;
-  if (win && !done) { thBench('loot', got); return; }
+  if (win && !done) {
+    if (TH.infos.length) thBench('loot', got); else { TR.closePool(R); thBench('prep', got); }   // 小兵戰沒有零件可以拿：直接整備
+    return;
+  }
   if (done) TR.closePool(R);
   G.paused = true; sfx.click();
   saveRecord(TR.recordOf(R));
@@ -1284,7 +1315,7 @@ AI.onEnemyDeath = (e) => {
   if (MODE.name === 'duel' && !enemies.some(e => e.alive) && !MODE.result) { MODE.endT = 3.4; MODE.result = 'win'; }
   if (MODE.name === 'theseus' && TH) {
     if (e.grunt) TH.grunts++;
-    if (!enemies.some(o => o.alive) && !MODE.result && player.alive) { MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true; TR.lockWin(TH.R, player); }   // 打完了：清掉還在飛的、地上的火（贏了才被炸死很冤）
+    thCheckWin();
   }
 };
 function showHud() {
@@ -1753,6 +1784,7 @@ function step(t) {
     else if (player.alive) applyFrame(player, localFrame(), dt);   // 本地玩家的控制器：鍵盤 / 手把 → 操作幀 → 執行器（control.js）
     else if (MODE.name === 'sandbox' && (respawnT -= dt) <= 0) { spawnPlayer(); toast('重新出擊'); }
     if (MODE.name === 'endless') updateEndless(dt);
+    if (MODE.name === 'theseus') updateThWaves(dt);
     if (MODE.name === 'explore') updateExplore(dt);
     if (!watching && player.alive) updateFlow(dt, player.x, player.z);
     // 王牌 vs 雜魚包：王牌每幀打最近的那台（跟無頭模擬一樣；新戰術的王牌會自己再挑，ai.js aceTarget）
@@ -1950,6 +1982,7 @@ function step(t) {
   updateAimCursor(shoulder && player.alive && !G.paused && !panelOpen() && !settingsOpen());
   updateReticle(playing && !watching && player.alive && !garage.open && !G.paused && !panelOpen() && input.source === 'mouse' && MODE.name !== 'menu');
   if (MODE.name === 'endless') updateEndlessHud();
+  if (MODE.name === 'theseus' && playing && !garage.open && TH) updateMinimap(raw, player, enemies, []);
   if (MODE.name === 'explore' && EX) { updateFog(raw, player.x, player.z); fogVisibility(dt); updateExploreHud(); updateMinimap(raw, player, enemies, EX.squads.filter(S => S.layer === EX.layer), EX); }
   // 據點戰・參戰：上方的分數 / 階段 / 巢穴、兩隊名單（觀戰那一套）+ 給玩家的指令
   if ((MODE.name === 'conquest' || MODE.name === 'online') && cqState()) {

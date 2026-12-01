@@ -82,6 +82,7 @@ html, body {
 #enTime { font-size: 28px; font-weight: 900; letter-spacing: 2px; color: #fff; }
 #enInfo { font-size: 12px; color: #c8d0dc; margin-top: 2px; }
 #minimap { position: absolute; right: 12px; top: 12px; border: 2px solid rgba(160,180,210,.4); border-radius: 50%; background: #07080b; opacity: .92; image-rendering: pixelated; }
+#thWave { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 5px 14px; border-radius: 8px; background: rgba(8,10,16,.6); font-size: 14px; } #thWave.hidden { display: none; }
 #minimap.hidden { display: none; }
 #boss { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); width: min(70vw, 420px); text-align: center; text-shadow: 0 1px 3px #000; }
 #boss b { color: #ff7060; font-size: 14px; }

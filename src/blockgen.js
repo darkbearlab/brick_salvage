@@ -101,33 +101,64 @@ export function bigArena(seed = BIG_ARENA_SEED) {
   return { id: 'bigarena' + seed, W, H, grid, buildings, side };
 }
 
-// ---------- 拼裝連戰的場地（2026-12-01）：112 × 84，點對稱 ----------
-// 機動性變高（按住滑行每秒約 13 格）→ 長寬各放大到對戰場地（64 × 48）的 1.75 倍，建築散開：每棟之間至少 gap 格、離外牆 edge 格，滑得過去
-//   兩邊出發點（x = ±side, z = 0）周圍清空；正中央一棟長條建築擋住直線火力；固定種子 → 每次同一張（主題地圖還沒做）
-export const TH_ARENA = { W: 112, H: 84, side: 36, gap: 5, edge: 4, fill: 0.065, seed: 11, clearW: 9, clearH: 13 };
-const TH_SIZES = [[3, 3], [2, 4], [4, 2], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [2, 2], [6, 2], [2, 6]];
+// ---------- 拼裝連戰的場地（2026-12-01，12-02 加岩石、坑洞和多張地形）：112 × 84，點對稱 ----------
+// 機動性變高（按住滑行每秒約 13 格）→ 長寬各放大到對戰場地（64 × 48）的 1.75 倍，障礙散開：
+//   每個障礙之間至少 gap 格、離外牆 edge 格 → 滑得過去，而且一定走得通（不會圍出死路）
+// 三種障礙：建築（擋移動、視線、子彈，打得壞）、岩石 '#'（一樣擋，打不壞）、坑洞 'v'（只擋移動，子彈和視線過得去；飛的過得去、衝鋒機會摔下去）
+//   fill / pits / rocks = 各佔地圖的幾成（放不下就少一點）；first = 先放哪一種（先放的比較放得滿）
+// 王牌戰（center 沒開）：兩邊出發點（x = ±side, z = 0）清空，正中央一棟長條建築擋住直線火力；小兵戰（center）：玩家在正中央，周圍清空
+// 固定種子 → 每次同一張（有主題的地圖還沒做）
+export const TH_ARENA = { W: 112, H: 84, side: 36, gap: 5, edge: 4, fill: 0.065, pits: 0.025, rocks: 0, first: 'b', seed: 11, clearW: 9, clearH: 13 };
+const TH_WAVE = { ...TH_ARENA, center: 9 };
+export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形' };
+export const TH_MAPS = {
+  ace: { ...TH_ARENA, terrain: 'ace' },
+  cover1: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
+  cover2: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 22 },
+  chasm1: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
+  chasm2: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 32 },
+  mixed1: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
+  mixed2: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 42 },
+};
+const TH_SIZES = {
+  b: [[3, 3], [2, 4], [4, 2], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [2, 2], [6, 2], [2, 6]],
+  v: [[4, 4], [6, 4], [4, 6], [8, 5], [5, 8], [3, 12], [12, 3], [10, 4], [4, 10]],
+  r: [[2, 2], [3, 2], [2, 3], [3, 3], [4, 3]],
+};
 export function theseusArena(T = TH_ARENA) {
   const { W, H, gap } = T, R = rng(T.seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : '.'));
   const flip = ([c, r, w, h, f, s]) => [W - c - w, H - r - h, w, h, f, (s + 1) % 3];
   const near = (a, b, g) => a[0] < b[0] + b[2] + g && b[0] < a[0] + a[2] + g && a[1] < b[1] + b[3] + g && b[1] < a[1] + a[3] + g;
-  const mid = [W / 2 - 1, H / 2 - 4, 2, 8, 3, 1], buildings = [mid];
-  const start = [W / 2 - T.side - T.clearW, H / 2 - T.clearH, T.clearW * 2, T.clearH * 2], keep = [start, flip([...start, 0, 0])];   // 出發點的空地
-  let area = mid[2] * mid[3];
-  for (let i = 0; i < 4000 && area < W * H * T.fill; i++) {
-    const [w, h] = TH_SIZES[ri(0, TH_SIZES.length - 1)];
-    const b = [ri(T.edge + 1, W - T.edge - 1 - w), ri(T.edge + 1, H - T.edge - 1 - h), w, h, ri(1, 3), ri(0, 2)], m = flip(b);
-    if (near(b, m, gap) || buildings.some(o => near(o, b, gap)) || keep.some(k => near(k, b, 0))) continue;
-    buildings.push(b, m); area += 2 * w * h;
+  const put = { b: [], v: [], r: [] }, all = [];
+  const start = [W / 2 - T.side - T.clearW, H / 2 - T.clearH, T.clearW * 2, T.clearH * 2];   // 出發點的空地
+  const keep = T.center ? [[W / 2 - T.center, H / 2 - T.center, T.center * 2, T.center * 2]] : [start, flip([...start, 0, 0])];
+  if (!T.center) { const mid = [W / 2 - 1, H / 2 - 4, 2, 8, 3, 1]; put.b.push(mid); all.push(mid); }
+  const want = { b: T.fill, v: T.pits, r: T.rocks };
+  for (const k of [T.first, ...['b', 'v', 'r'].filter(q => q !== T.first)]) {
+    let area = put[k].reduce((a, o) => a + o[2] * o[3], 0);
+    for (let i = 0; i < 4000 && area < W * H * want[k]; i++) {
+      const [w, h] = TH_SIZES[k][ri(0, TH_SIZES[k].length - 1)];
+      const b = [ri(T.edge + 1, W - T.edge - 1 - w), ri(T.edge + 1, H - T.edge - 1 - h), w, h, ri(1, 3), ri(0, 2)], m = flip(b);
+      if (near(b, m, gap) || all.some(o => near(o, b, gap)) || keep.some(q => near(q, b, 0))) continue;
+      put[k].push(b, m); all.push(b, m); area += 2 * w * h;
+    }
   }
-  // 兩片泥地（建築底下不鋪）
-  const inB = (c, r) => buildings.some(([x, y, w, h]) => c >= x && c < x + w && r >= y && r < y + h);
+  for (const [c0, r0, w, h] of put.r) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) grid[r][c] = '#';
+  for (const [c0, r0, w, h] of put.v) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
+    const corner = w > 3 && h > 3 && (c === c0 || c === c0 + w - 1) && (r === r0 || r === r0 + h - 1);   // 大一點的坑切掉四個角
+    if (!corner) grid[r][c] = 'v';
+  }
+  // 兩片泥地（障礙底下不鋪）
+  const inB = (c, r) => grid[r][c] !== '.' || put.b.some(([x, y, w, h]) => c >= x && c < x + w && r >= y && r < y + h);
   for (const [c0, r0, w, h] of [[30, 56, 10, 6], [33, 62, 6, 3]]) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
     if (!inB(c, r)) grid[r][c] = 'm';
     if (!inB(W - 1 - c, H - 1 - r)) grid[H - 1 - r][W - 1 - c] = 'm';
   }
-  return { id: 'theseus' + T.seed, W, H, grid, buildings, side: T.side };
+  return { id: `theseus-${T.terrain ?? 'ace'}${T.seed}`, W, H, grid, buildings: put.b, pits: put.v, rocks: put.r, side: T.side };
 }
+const thCache = {};
+export const theseusMap = id => thCache[id] ??= theseusArena(TH_MAPS[id]);
 
 // ---------- 據點戰的大地圖（2026-11-27 第四版）：152 × 112，點對稱，大本營在左上 / 右下 ----------
 // 整張圖 = 一張「通道網」：只有通道（路 7 格寬、叢林小徑 5 格寬）、巢穴空地、營地、大本營走得到，其他全部填滿

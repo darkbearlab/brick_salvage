@@ -2,7 +2,9 @@
 // 一個面板三步：loot 收穫（換裝、放庫存，沒拿的會拆掉）→ prep 整備（修理、補彈藥、庫存）→ pick 選下一場的對手
 //   左：身上的部位；中：這個部位可以做什麼；右：整台的數值、庫存、廢料、下一步
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
-import { ARMORS, DMG_TYPES, WEAPONS, computeSpec } from './parts.js';
+import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
+import { TH_MAPS, TH_TERRAINS } from './blockgen.js';
+import { FORCES, FORMS, waveUnits } from './thwaves.js';
 import { sfx } from './audio.js';
 import { VIEW_NAMES } from './camview.js';
 import * as T from './theseus.js';
@@ -68,9 +70,19 @@ function slotsHtml() {
     return `<button data-act="slot" data-arg="${s}" class="${s === U.slot ? 'on' : ''}"><span>${T.SLOT_LABEL[s]}${n && U.phase !== 'pick' ? `<s>${n}</s>` : ''}</span><small>${it ? `${name(it)}${it.a != null ? `・彈藥 ${pc(it.a)}` : ''}` : '（空）'}</small>${it ? hpBar(it) : ''}</button>`;
   }).join('');
 }
+// 小兵戰的一組：部隊、地形、幾波、會出現的兵種和陣型（各波的方向不會先講）
+const powerText = p => `${Math.round(100 * (Number(p) || 0))}%`;   // 0% = 新手、100% = 普通
+const terrainName = map => TH_TERRAINS[TH_MAPS[map]?.terrain] ?? '';
+const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有' };
+function wavesCard(c, i) {
+  const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
+  return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.waves.length} 波共 ${waveUnits(c.waves)} 台</span></div>
+    <small>${F.desc}<br>${TERRAIN_DESC[TH_MAPS[c.map].terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}<br><q>沒有王牌，只拿得到廢料</q></small>
+    <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
+}
 function middleHtml() {
   const R = U.R, s = U.slot, it = R.slots[s];
-  if (U.phase === 'pick') return U.options.map((c, i) => `<div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
+  if (U.phase === 'pick') return U.options.map((c, i) => c.kind === 'waves' ? wavesCard(c, i) : `<p class="bnote">${i ? '' : '王牌戰：打贏可以拿零件'}</p><div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
     c.aces.map(p => `<small>${['armL', 'armR', 'backL', 'backR'].filter(k => p[k]).map(k => `<span class="tag" style="--c:${DMG_TYPES[WEAPONS[p[k]].type].css}">${WEAPONS[p[k]].name}</span>`).join(' ')}<br>裝甲　頭 ${ARMORS[p.armor.head].name}・軀幹 ${ARMORS[p.armor.torso].name}・手臂 ${ARMORS[p.armor.arms].name}・腳 ${ARMORS[p.armor.legs].name}<br><q>${p.note ?? ''}</q></small>`).join('')
   }<div class="bb">${btn('go', i, '空投', T.canLaunch(R), 'primary')}</div></div>`).join('');
   let h = it ? card(it, [
@@ -161,11 +173,11 @@ export function summaryHtml(R) {
 // 一筆紀錄（結果畫面和過去紀錄共用）：視角、過了幾關、每一場選的對手、每個部位最初 → 最後。內容可能來自存檔，文字一律跳脫
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DIFF_NAMES = { easy: '新手', normal: '普通', hard: '強敵' };
-export const recordTitle = r => `過了 ${esc(r.cleared)} / ${T.RULES.stages} 關・${VIEW_NAMES[r.view] ?? '視角不明'}`;
+export const recordTitle = r => `過了 ${esc(r.cleared)} / ${esc(r.stages ?? 5)} 關・${VIEW_NAMES[r.view] ?? '視角不明'}`;
 export function recordHtml(r, title = true) {
-  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.aces.map(esc).join(' ＋ ')}（${DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
+  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.kind === 'waves' ? `${esc(FORCES[q.force]?.name ?? '小兵')}・${esc(terrainName(q.map))}・${esc(q.waves)} 波` : q.aces.map(esc).join(' ＋ ')}（${q.kind === 'waves' ? `強度 ${powerText(q.power)}` : DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
   const part = (s, p) => p ? esc(T.partName(s, p.id)) : '—';
   const rows = T.ALL_SLOTS.filter(s => r.first[s] || r.last[s]).map(s => `<tr><td>${T.SLOT_LABEL[s]}</td><td>${part(s, r.first[s])}</td><td>${part(s, r.last[s])}</td><td>${r.last[s] ? esc(origin(r.last[s])) : ''}</td></tr>`).join('');
   return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;
 }
-export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打完五場或被擊毀時會存一筆。</p>';
+export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打完整輪或被擊毀時會存一筆。</p>';

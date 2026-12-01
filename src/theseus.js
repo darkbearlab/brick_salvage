@@ -1,4 +1,5 @@
 // ---------- 拼裝連戰（忒修斯之船，2026-12-01 試玩版）：規則，沒有畫面 ----------
+// 一輪 9 場：大部分是純小兵戰（分好幾波從不同方向進場，thwaves.js），每 3 場有一場王牌戰（像頭目，拿得到零件）；小兵只給廢料
 // 流程：選對手 → 空投 → 打 → 收穫（換裝 / 放庫存）→ 剩下的拆成廢料 → 修理、補彈藥、升級庫存 → 下一場；一輪 RULES.stages 場
 //   收穫：敵方王牌沒壞的部位都可以拿（mech.js onAceDestroyed）；晶片 1 要頭還在、晶片 2 和主動裝置要軀幹還在
 //   廢料：壞掉的部位（junk）、沒拿的零件（keep）、雜魚；修理、補彈藥、升級庫存用同一種，可以留到下一場
@@ -11,9 +12,11 @@
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
 import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
+import { TH_MAPS } from './blockgen.js';
+import { FORCES, makeWaves, waveUnits } from './thwaves.js';
 
 export const RULES = {
-  stages: 5,
+  stages: 9,
   // 沒壞的零件拆掉：耐久 × 這個比例 = 廢料（1 廢料 = 修 1 點耐久）→ 換零件一定比拆了修划算，所以不用老化
   //   自動打整輪（tools/sim/theseus.mjs）：35% / 20% 整備後幾乎全滿（受傷沒差）、10% 太少；15% 每場後面慢慢累積到 88% 左右
   keep: 0.15,
@@ -21,7 +24,7 @@ export const RULES = {
   revive: 2, reviveTo: 0.5,   // 修自己壞掉的部位：價格 ×2、一次要修到一半（之後照一般價格）
   ammoFull: 40,     // 任何武器補滿彈藥（從 0 到滿）的廢料；拆掉還有彈藥的武器也照這個 × keep
   gear: 10,         // 拆掉一個晶片 / 主動裝置
-  grunt: 8,         // 每台雜魚
+  grunt: 14,        // 每台雜魚（2026-12-02 從 8 提高：小兵戰變多，8 的話修理跟不上）
   powerHp: 60,      // 發電機、噴射器的耐久（只用來算拆掉和修復的價格）
   cap: 2, capCost: [60, 100],   // 庫存格數、每多一格的價格（最多 2 + 2 格）
   backupK: 0.35,    // 備用零件的耐久（真的沒有腳 / 沒有武器可用又付不起時才給）
@@ -83,8 +86,8 @@ export function buildOf(R) {
   for (const s of ALL_SLOTS) { const it = R.slots[s]; if (it) out[s] = { id: it.id, from: it.from ? { name: it.from.name, stage: it.from.stage } : null }; }
   return out;
 }
-// view 視角、cleared 過了幾關、route 每一場選的對手（最後一場可能沒打贏）、first / last 最初和最後的構成
-export const recordOf = R => ({ v: 1, view: R.view, cleared: R.cleared, route: R.route.map(r => ({ ...r })), first: R.first, last: buildOf(R) });
+// stages 一輪總共幾關、view 視角、cleared 過了幾關、route 每一場選的路線（最後一場可能沒打贏）、first / last 最初和最後的構成
+export const recordOf = R => ({ v: 1, stages: RULES.stages, view: R.view, cleared: R.cleared, route: R.route.map(r => ({ ...r })), first: R.first, last: buildOf(R) });
 export const partName = (slot, id) => KINDS[kindOf(slot)]?.[id]?.name ?? id;
 
 // 這台現在的配裝（parts.js 的 armor / skin / cond / ammo 都照部位記）
@@ -288,18 +291,31 @@ export function giveBackup(R) {
 export const canLaunch = R => !R.open && armed(R);
 
 // ---------- 對手：每場兩組選一組 ----------
-// tiers = 從哪幾階的王牌挑（parts.js CQ_ACES 的 tier）、aces = 幾台、diff = 難度、grunts = 幾台雜魚
+// kind 'waves' 小兵戰：tier 小隊的階級、power 強度（0 新手 ~ 1 普通，thwaves.js waveDiff）、waves 幾波、size 每波台數 [最少, 最多]（thwaves.js makeWaves）；兩組的部隊類型和地形都不一樣
+// kind 'ace' 王牌戰：tiers 從哪幾階的王牌挑（parts.js CQ_ACES 的 tier）、aces 幾台、grunts 幾台雜魚
+//   diff 王牌戰的難度（ai.js DIFFS）
 export const STAGES = [
-  { tiers: [1], aces: 1, diff: 'easy', grunts: 2 },
-  { tiers: [1, 2], aces: 1, diff: 'easy', grunts: 3 },
-  { tiers: [1, 2], aces: 1, diff: 'normal', grunts: 2 },
-  { tiers: [2, 3], aces: 1, diff: 'normal', grunts: 2 },
-  { tiers: [1, 2], aces: 2, diff: 'normal', grunts: 1 },
+  { kind: 'waves', tier: 1, power: 0, waves: 3, size: [2, 3] },
+  { kind: 'waves', tier: 1, power: 0.05, waves: 4, size: [2, 3] },
+  { kind: 'ace', tiers: [1], aces: 1, diff: 'easy', grunts: 2 },
+  { kind: 'waves', tier: 2, power: 0.1, waves: 4, size: [2, 3] },
+  { kind: 'waves', tier: 2, power: 0.12, waves: 4, size: [2, 3] },
+  { kind: 'ace', tiers: [1, 2], aces: 1, diff: 'normal', grunts: 2 },
+  { kind: 'waves', tier: 2, power: 0.15, waves: 5, size: [2, 3] },
+  { kind: 'waves', tier: 3, power: 0.2, waves: 5, size: [2, 3] },
+  { kind: 'ace', tiers: [1, 2], aces: 2, diff: 'normal', grunts: 1 },
 ];
 const GRUNT_POOL = ['scout', 'trooper', 'brawler', 'marksman'];
+const shuffle = (L, rand) => { const a = L.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// 每一組 { kind, map（blockgen.js TH_MAPS）, diff, aces, grunts（王牌戰的雜魚）, force / waves（小兵戰）}
 export function choices(R, rand = Math.random) {
   const S = STAGES[Math.min(R.stage, STAGES.length) - 1], out = [], seen = new Set(R.used);
   const draw = list => list[Math.floor(rand() * list.length)];
+  if (S.kind === 'waves') {
+    const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== last), rand);
+    const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain);
+    return [a, b].map((map, i) => ({ kind: 'waves', map, power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand) }));
+  }
   for (let n = 0; n < 2; n++) {
     const aces = [];
     for (let i = 0; i < S.aces; i++) {
@@ -307,11 +323,14 @@ export function choices(R, rand = Math.random) {
       const P = draw(fresh.length ? fresh : all);
       seen.add(P.name); aces.push(P);
     }
-    out.push({ aces, diff: S.diff, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)) });
+    out.push({ kind: 'ace', map: 'ace', diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)) });
   }
   return out;
 }
 export function choose(R, c) {
   for (const P of c.aces) R.used.push(P.name);
-  R.route.push({ stage: R.stage, aces: c.aces.map(P => P.name), diff: c.diff, grunts: c.grunts.length });
+  const r = { stage: R.stage, kind: c.kind, map: c.map, aces: c.aces.map(P => P.name), grunts: c.grunts.length };
+  if (c.kind === 'waves') Object.assign(r, { power: c.power, force: c.force, waves: c.waves.length, grunts: waveUnits(c.waves) });
+  else r.diff = c.diff;
+  R.route.push(r);
 }
