@@ -35,7 +35,13 @@ node --import ./tools/sim/register.mjs tools/sim/leadrange.mjs --headless --dist
 ```
 node --import ./tools/sim/register.mjs tools/sim/armtest.mjs [--headless]
 ```
-測 `src/armaim.js`（玩家右手自己追目標）：瞄準線、活動範圍、轉速、子彈方向、判定、貼牆。不加 `--headless` 會連動畫一起測。測試的角度是照現在的範圍（右 75°、左 30°）和放棄角度寫的，改了 `ARM_AIM` 的範圍可能要一起改
+測 `src/armaim.js`（玩家右手自己追目標）：瞄準線、活動範圍、轉速、子彈方向、判定、貼牆。不加 `--headless` 會連動畫一起測。每種手臂的轉速和極限照 `parts.js` `ARMS` 的 `aim` 檢查；追目標和放棄的幾個角度是照標準手臂現在的範圍（右 75°、左 30°）寫的，改了可能要一起改
+
+## 移動手感
+```
+node --import ./tools/sim/register.mjs tools/sim/moverange.mjs --headless
+```
+量幾種配裝的起步、急停、反向、轉 90° 和推進，跟 11/06 的兩個早期版本比。改 `LEGS` 的 `acc` / `brake` 或 `mech.js` 的 `START` 時跑一次
 
 ## 王牌機擊毀的鉤子
 ```

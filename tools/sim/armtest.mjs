@@ -6,9 +6,9 @@ const { loadMap, rayBlock } = await import('../../src/arena.js');
 const { resetBuildings, setLayout } = await import('../../src/buildings.js');
 const { activeSlot, damagePart, driveMech, facing, makeMech, mechs, muzzleOf, poseMech, removeMech, toggleReady } = await import('../../src/mech.js');
 const { aimLine, clearShots, makeGuns, shots, updateArms, updateGuns } = await import('../../src/weapons.js');
-const { WEAPONS } = await import('../../src/parts.js');
+const { ARMS, WEAPONS } = await import('../../src/parts.js');
 const { aimHeight, hitR, rayParts } = await import('../../src/hitbox.js');
-const { ARM_AIM, armFacing, armPivot, armTurn } = await import('../../src/armaim.js');
+const { armFacing, armLimits, armPivot, armTurn } = await import('../../src/armaim.js');
 const { autoCfg, clearAuto, updateAuto } = await import('../../src/autolock.js');
 
 const W = 80, H = 80, DT = 1 / 60, DEG = 180 / Math.PI;
@@ -19,6 +19,7 @@ autoCfg.on = true; autoCfg.lead = 0.6;
 let fail = 0;
 const check = (name, ok, extra = '') => { if (!ok) fail++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? `　${extra}` : ''}`); };
 const near = (a, b, e) => Math.abs(a - b) <= e, dg = v => `${(v * DEG).toFixed(1)}°`;
+const LIM = k => armLimits({ loadout: { limbR: k } }, 'armR'), STD = LIM('std');
 const C = { accent: 0, glow: 0 }, BASE = { head: 'radar', core: 'std', legs: 'biped', armL: 'mg', armR: 'mg', backL: null, backR: null, armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' }, chips: [], device: null };
 
 // 射手在原點朝 +z（yaw 0，左邊 = +x）；靶在 deg 度（正 = 右邊）、dist 格外
@@ -60,7 +61,7 @@ function miss(p, e, slot = 'armR') {
   }
 }
 { // 活動範圍
-  for (const [deg, lim] of [[90, ARM_AIM.out], [-50, -ARM_AIM.in]]) {
+  for (const [deg, lim] of [[90, STD.out], [-50, -STD.in]]) {
     const T = setup({}, deg, 12);
     let max = 0;
     const a = step(T, 120, { each: () => { max = Math.max(max, Math.abs(T.p.armAim.armR.yaw)); } });
@@ -75,7 +76,7 @@ function miss(p, e, slot = 'armR') {
   put(T.e, 110, 12); step(T, 60);
   check('　回到 110°：還不追（要再近一點）', T.p.armAim.armR.lost);
   put(T.e, 100, 12); step(T, 120);
-  check('　回到 100°：重新追', !T.p.armAim.armR.lost && near(-T.p.armAim.armR.yaw, ARM_AIM.out, 1e-6));
+  check('　回到 100°：重新追', !T.p.armAim.armR.lost && near(-T.p.armAim.armR.yaw, STD.out, 1e-6));
 }
 { // 轉速照手臂種類；追上之前子彈就往手臂的方向飛
   const ts = {};
@@ -85,13 +86,24 @@ function miss(p, e, slot = 'armR') {
     let last = T.p.armAim.armR.yaw, max = 0, done = 0;
     step(T, 120, { each: i => { const y = T.p.armAim.armR.yaw; max = Math.max(max, Math.abs(y - last) / DT); last = y; if (!done && miss(T.p, T.e).side < 0.1) done = (i + 1) * DT; } });
     ts[limbR] = done;
-    check(`${limbR} 手臂：轉速不超過設定`, max <= ARM_AIM.turn[limbR] + 1e-6 && max > ARM_AIM.turn[limbR] * 0.95, `最快 ${max.toFixed(2)}（設定 ${ARM_AIM.turn[limbR]}）弧度 / 秒，0 → 60° 花 ${done.toFixed(2)} 秒`);
+    check(`${limbR} 手臂：轉速不超過設定`, max <= ARMS[limbR].aim.turn + 1e-6 && max > ARMS[limbR].aim.turn * 0.95, `最快 ${max.toFixed(2)}（設定 ${ARMS[limbR].aim.turn}）弧度 / 秒，0 → 60° 花 ${done.toFixed(2)} 秒`);
   }
   check('輕的比重的快', ts.light < ts.std && ts.std < ts.heavy);
   const T = setup({ limbR: 'heavy' }, 0, 12);
   step(T, 60); put(T.e, 60, 12); clearShots(); T.p.guns.armR.cd = 0; step(T, 3, { fire: { R: true } });
   const s = shots[0], f = armFacing(T.p, 'armR'), want = Math.atan2(T.e.x, T.e.z);
   check('　還沒追上時開火：往手臂現在指的方向飛', !!s && Math.abs(angleDiff(Math.atan2(s.dx, s.dz), want)) > 0.7 && Math.abs(angleDiff(Math.atan2(f.x, f.z), Math.atan2(s.dx, s.dz))) < 0.2, `離靶 ${dg(Math.abs(angleDiff(Math.atan2(s.dx, s.dz), want)))}`);
+}
+{ // 範圍照手臂種類，換手臂就跟著換；左手的資料不影響右手
+  for (const limbR of ['light', 'std', 'heavy']) for (const deg of [95, -50]) {
+    const T = setup({ limbR, limbL: limbR === 'light' ? 'heavy' : 'light' }, deg, 12), a = step(T, 150), want = deg > 0 ? ARMS[limbR].aim.out : -ARMS[limbR].aim.in;
+    check(`${limbR} 手臂：往${deg > 0 ? '右' : '左'}停在自己的極限`, a.over && near(-a.yaw * DEG, want, 1e-4), `${dg(-a.yaw)}（設定 ${want}°）`);
+  }
+  const old = ARMS.std.aim;
+  ARMS.std.aim = { ...old, out: 50, turn: 2 };
+  const T = setup({}, 70, 12), a = step(T, 150);
+  check('改一種手臂的資料：只有那種手臂變', near(-a.yaw * DEG, 50, 1e-4) && armLimits({ loadout: { limbR: 'heavy' } }, 'armR').out * DEG > 60);
+  ARMS.std.aim = old;
 }
 { // 軀幹照玩家的方向轉，手臂反過來補
   const T = setup({}, 0, 12);
@@ -145,7 +157,7 @@ function miss(p, e, slot = 'armR') {
   let worst = 0, bad = 0;
   for (const d of [1, 1.2, 1.5]) for (const yaw of [0, 0.5, 1, Math.PI / 2, 2, 2.5, 3]) {
     p.x = 3 - d; p.z = 30; p.torsoYaw = yaw;
-    for (const y of [-ARM_AIM.out, -0.6, 0, ARM_AIM.in]) {
+    for (const y of [-LIM('light').out, -0.6, 0, LIM('light').in]) {
       p.armAim = { armR: { yaw: y, pitch: 0 } };
       const mz = muzzleOf(p, 'armR'), l = Math.hypot(mz.x - p.x, mz.z - p.z);
       worst = Math.max(worst, mz.x);

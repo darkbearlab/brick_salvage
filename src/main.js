@@ -421,7 +421,7 @@ const MODS = {
   rate: { name: '射控晶片', desc: '射速 +8%', apply: p => { p.rateMul /= 1.08; } },
   dmg: { name: '高爆彈頭', desc: '傷害 +10%', apply: p => { p.dmgMul *= 1.1; } },
   lock: { name: '鎖定演算', desc: '鎖定時間 -12%', apply: p => { p.lockMul *= 0.88; } },
-  speed: { name: '強化致動器', desc: '移動速度 +6%', apply: p => { p.spec.vmax *= 1.06; p.spec.acc *= 1.06; } },
+  speed: { name: '強化致動器', desc: '移動速度 +6%', apply: p => { p.spec.vmax *= 1.06; p.spec.acc *= 1.06; p.spec.brake *= 1.06; } },
   mag: { name: '擴充彈倉', desc: '彈藥上限 +25%', apply: p => { for (const s in p.guns) { const g = p.guns[s]; if (g.max === Infinity) continue; const add = Math.round(g.def.ammo * 0.25); g.max += add; g.ammo += add; } } },
   cap: { name: '高效電容', desc: '能量回復 +15%', apply: p => { p.spec.regen *= 1.15; } },
 };

@@ -52,11 +52,13 @@ export const CORES = {
 };
 // 手臂（2026-12-01 從軀幹拆出來，左右手各自選）：hp 耐久（×HP_MUL = 97 / 123 / 164）、load 這隻手撐得住多重的武器（兩手加起來算）、weight
 //   數字跟拆開前同級的軀幹一樣：耐久 = 軀幹 × 0.38；軀幹原本的手臂負重和一部分重量移過來（同級軀幹 + 兩隻同級手臂 = 拆開前的總重和負重）
+//   aim = 自己瞄準時（armaim.js）：turn 轉速（弧度 / 秒，相對軀幹）、out / in 往外 / 往內最多幾度（右手的外 = 右邊）、up / down 上下最多幾度
+//     每種手臂自己一組，沒有共用的數字：輕的又快又廣、重的又慢又窄
 //   配裝的 limbL / limbR；沒寫（現成的敵人、舊配裝）= 跟軀幹同級（limbOf）。注意配裝的 armL / armR 是「手上的武器」
 export const ARMS = {
-  std: { name: '標準手臂', hp: 91.2, load: 5, weight: 1.5 },
-  light: { name: '輕量手臂', hp: 72.2, load: 4, weight: 1 },
-  heavy: { name: '重裝手臂', hp: 121.6, load: 6.5, weight: 2.5 },
+  std: { name: '標準手臂', hp: 91.2, load: 5, weight: 1.5, aim: { turn: 4.5, out: 75, in: 30, up: 35, down: 35 } },
+  light: { name: '輕量手臂', hp: 72.2, load: 4, weight: 1, aim: { turn: 6.5, out: 85, in: 40, up: 40, down: 40 } },
+  heavy: { name: '重裝手臂', hp: 121.6, load: 6.5, weight: 2.5, aim: { turn: 3, out: 65, in: 20, up: 30, down: 30 } },
 };
 // ---------- 每個部位自己的狀態（2026-12-01）----------
 // 配裝可以照部位記（部位 = head / torso / legs / armL / armR / wpnL / wpnR（手上的武器）/ backL / backR）；沒寫的照舊：
@@ -78,12 +80,14 @@ export const limbOf = (lo, side) => ARMS[lo['limb' + side]] ? lo['limb' + side] 
 // 腳：hipY = 髖部高度（上半身架在這）
 export const LEGS = {
   // stagger：單發傷害到這個值就失衡（履帶不會失衡）
-  biped: { name: '雙足', type: 'biped', stagger: 50, hp: 170, maxLoad: 42, vmax: 6.5, acc: 11, legTurn: 8, boost: 1, hipY: 1.0, weight: 10 },
-  reverse: { name: '逆關節', type: 'reverse', stagger: 30, hp: 140, maxLoad: 34, vmax: 7.4, acc: 13, legTurn: 9, boost: 1.3, hipY: 1.05, weight: 8 },
-  tread: { name: '履帶', type: 'tread', stagger: Infinity, hp: 260, maxLoad: 62, vmax: 5.0, acc: 9, legTurn: 2.4, boost: 0.6, hipY: 0.75, weight: 16, grip: 1.6 },
+  // acc 起步、brake 剎車和轉向時把舊速度剎掉的力（格 / 秒²，都再照重量調；超過地面抓地力的部分沒用）：分開調，越不會剎的越滑
+  //   2026-12-01 使用者要的：有慣性，但加速比以前快很多 → acc 約 ×1.7～1.85，brake 比以前（acc × 2.2，懸浮 × 1.3）小一點、多滑一小段
+  biped: { name: '雙足', type: 'biped', stagger: 50, hp: 170, maxLoad: 42, vmax: 6.5, acc: 20, brake: 18, legTurn: 8, boost: 1, hipY: 1.0, weight: 10 },
+  reverse: { name: '逆關節', type: 'reverse', stagger: 30, hp: 140, maxLoad: 34, vmax: 7.4, acc: 24, brake: 20, legTurn: 9, boost: 1.3, hipY: 1.05, weight: 8 },
+  tread: { name: '履帶', type: 'tread', stagger: Infinity, hp: 260, maxLoad: 62, vmax: 5.0, acc: 15, brake: 17, legTurn: 2.4, boost: 0.6, hipY: 0.75, weight: 16, grip: 1.6 },
   // 高速雙足（2026-11-28，據點戰）：長腿、走得快、負重和耐久低；大地圖跑營地 / 側路用
-  strider: { name: '高速雙足', type: 'biped', stagger: 38, hp: 135, maxLoad: 34, vmax: 7.9, acc: 12, legTurn: 9, boost: 1.15, hipY: 1.15, weight: 9 },
-  hover: { name: '懸浮', type: 'hover', stagger: 25, hp: 130, maxLoad: 36, vmax: 8.2, acc: 7, legTurn: 6, boost: 1.2, hipY: 0.85, weight: 9, slide: 0.35, noMud: true },
+  strider: { name: '高速雙足', type: 'biped', stagger: 38, hp: 135, maxLoad: 34, vmax: 7.9, acc: 22, brake: 18, legTurn: 9, boost: 1.15, hipY: 1.15, weight: 9 },
+  hover: { name: '懸浮', type: 'hover', stagger: 25, hp: 130, maxLoad: 36, vmax: 8.2, acc: 12, brake: 8, legTurn: 6, boost: 1.2, hipY: 0.85, weight: 9, slide: 0.35, noMud: true },
 };
 // 武器
 //   interval 射擊間隔、ammo 總彈藥（沒有彈匣、不用換彈，打完就沒了；飛彈 / 火箭算發數；能量武器沒有彈藥、吃能量）
@@ -610,7 +614,7 @@ export function computeSpec(lo, noMass = false) {   // noMass：雜魚不吃重�
   const vk = MM ? cl(1 + 0.45 * (0.75 - loadK), 0.85, 1.08) : 1, ik = MM ? cl(Math.sqrt(30 / total), 0.78, 1.25) : 1, tk = MM ? cl(Math.sqrt(24 / (armW + backW + 6)), 0.8, 1.15) : 1;
   return {
     head, core, legs, limbL, limbR, armW, armLoad, backW, total, loadK, moveK, armOver, backOver,
-    vmax: legs.vmax * moveK * vk, acc: legs.acc * moveK * ik, legTurn: legs.legTurn * (loadK > 1 ? 0.8 : 1) * ik,
+    vmax: legs.vmax * moveK * vk, acc: legs.acc * moveK * ik, brake: legs.brake * moveK * ik, legTurn: legs.legTurn * (loadK > 1 ? 0.8 : 1) * ik,
     turn: core.turn * (armOver ? 0.7 : 1) * [lo.armL, lo.armR].reduce((k, id) => k * (id ? WEAPONS[id].turnMul ?? 1 : 1), 1) * tk, spreadMul: armOver ? 1.6 : 1,
     regen: backOver ? 0.6 : 1, boost: legs.boost * (loadK > 1 ? 0.8 : 1) * ik,
     // 整體耐久 ×HP_MUL（節奏放慢、多打幾輪）；背部武器的掛架也有自己的耐久

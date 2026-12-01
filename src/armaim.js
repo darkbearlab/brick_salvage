@@ -1,21 +1,17 @@
 // ---------- 手臂瞄準（原型，2026-12-01；只有本地玩家的右手）----------
 // 自動鎖定（autolock.js）開著時：軀幹和鎖定區照玩家的視角，這隻手臂自己追鎖住的目標；子彈照手臂現在指的方向飛，不會自己轉彎
-// 這裡只有數值、幾何和每幀的轉動；追誰、瞄哪一點由 weapons.js updateArms 給。槍口（mech.js muzzleOf）、判定（hitbox.js）、動畫（anim.js）都讀同一份角度
+// 轉速和活動範圍是每種手臂自己的資料（parts.js ARMS 的 aim）；這裡只有共用的規則、幾何和每幀的轉動；追誰、瞄哪一點由 weapons.js updateArms 給。槍口（mech.js muzzleOf）、判定（hitbox.js）、動畫（anim.js）都讀同一份角度
 // 狀態 = m.armAim[掛點]（沒有 = 沒這套，照舊跟著軀幹；電腦的機體都沒有）：
 //   yaw / pitch 相對軀幹的角度（弧度；yaw 正 = 往左、pitch 正 = 往上）、track 正在追目標、over 目標在活動範圍外、lost 超出太多先放棄
 //   o / rem = 目標和槍口到它多遠（散布用）
 import { angleDiff } from './core.js';
 import { getShape, jointsOf, shapeKeys, slotLayout, V } from './model.js';
-import { limbOf } from './parts.js';
+import { ARMS, limbOf } from './parts.js';
 
 const D = Math.PI / 180;
-// ===== 要調手感改這裡 =====
+// 跟手臂種類無關的規則（轉速、範圍在 parts.js ARMS）
 export const ARM_AIM = {
   slots: ['armR'],      // 哪些手臂會自己追
-  turn: { light: 6.5, std: 4.5, heavy: 3 },   // 轉速（弧度 / 秒，相對軀幹；照手臂種類 parts.js ARMS）。對照：軀幹 輕 6.5 / 標準 5 / 重 3.6（還會照武器重量調）
-  out: 75 * D,          // 往外（右手 = 往右）最多轉幾度
-  in: 30 * D,           // 往內（右手 = 往左，會擋到自己）最多轉幾度
-  up: 35 * D, down: 35 * D,
   keep: 40 * D,         // 超出範圍這麼多以內：停在極限等；再多（目標在背後）就放棄、轉回正前方
   back: 10 * D,         // 放棄之後要回來這麼多才重新追（不會在邊界來回擺）
   stagger: 0.2,         // 失衡時轉速剩幾成（跟軀幹一樣）
@@ -23,6 +19,11 @@ export const ARM_AIM = {
 const MIN = 1.5;        // 目標離槍口至少算這麼遠（貼身時不會歪太多，跟 weapons.js CONV_MIN 一樣）
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// 這隻手臂的轉速和範圍（角度換成弧度）
+export function armLimits(m, slot) {
+  const A = ARMS[limbOf(m.loadout, slot[3])].aim;
+  return { turn: A.turn, out: A.out * D, in: A.in * D, up: A.up * D, down: A.down * D };
+}
 export const armState = (m, slot) => m.armAim?.[slot] ?? null;
 // 手臂繞著轉的點（肩關節；上半身座標，公尺，y 從髖部算）。跟 anim.js armGeo 的 S 同一個算法，這裡只用外型資料（無頭模式也有）
 export function armPivot(m, slot) {
@@ -56,7 +57,7 @@ export function armFacing(m, slot) {
 //   槍口不在轉軸上 → 要多轉一點，讓「槍口射出去的線」通過 P，不是讓肩膀到 P 的線通過
 export function stepArm(m, slot, P, dt, turnK = 1) {
   const a = (m.armAim ??= {})[slot] ??= { yaw: 0, pitch: 0, track: false, over: false, lost: false, o: null, rem: 12 };
-  const side = slot.endsWith('L') ? 1 : -1, mu = m.model.muzzles[slot];
+  const side = slot.endsWith('L') ? 1 : -1, lim = armLimits(m, slot), mu = m.model.muzzles[slot];
   let yaw = 0, pitch = 0;
   a.track = a.over = false; a.o = P?.o ?? null;
   if (!P?.track) a.lost = false;
@@ -73,17 +74,17 @@ export function stepArm(m, slot, P, dt, turnK = 1) {
     }
     a.rem = Math.max(MIN, fwd - az) * k;
     if (P.track) {
-      const o = yaw * side, past = Math.max(o - ARM_AIM.out, -ARM_AIM.in - o);   // 超出範圍幾弧度（負 = 還在範圍內）
+      const o = yaw * side, past = Math.max(o - lim.out, -lim.in - o);   // 超出範圍幾弧度（負 = 還在範圍內）
       a.lost = past > (a.lost ? ARM_AIM.keep - ARM_AIM.back : ARM_AIM.keep);
       a.over = past > 0; a.track = !a.lost;
     }
     if (a.lost) { yaw = pitch = 0; a.o = null; }
-    yaw = side * clamp(yaw * side, -ARM_AIM.in, ARM_AIM.out);
-    pitch = clamp(pitch, -ARM_AIM.down, ARM_AIM.up);
+    yaw = side * clamp(yaw * side, -lim.in, lim.out);
+    pitch = clamp(pitch, -lim.down, lim.up);
   }
   // 兩個方向一起轉（走直線），不會先轉完一個再轉另一個
   const dy = yaw - a.yaw, dp = pitch - a.pitch, l = Math.hypot(dy, dp);
-  const max = (ARM_AIM.turn[limbOf(m.loadout, slot[3])] ?? ARM_AIM.turn.std) * (m.staggerT > 0 ? ARM_AIM.stagger : 1) * turnK * dt;
+  const max = lim.turn * (m.staggerT > 0 ? ARM_AIM.stagger : 1) * turnK * dt;
   const q = l > max ? max / l : 1;
   a.yaw += dy * q; a.pitch += dp * q;
   return a;
