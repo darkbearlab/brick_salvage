@@ -71,6 +71,7 @@ node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless --runs 1
 ## 新舊規格對比
 ```
 node --import ./tools/sim/register.mjs tools/sim/specab.mjs --headless --ace pilot --foe old --n 10 --seed 101
+# 滑行耗能的實驗：--cruise 0.5 到極速時少一半、--drainK 0.75 全部 ×0.75（--log 會多記滑行秒數、平均速度、平均能量）
 ```
 規則跟觀戰的「王牌 vs 雜魚包」一樣。`--ace`：`old` 舊規格、`new` 現在的、`pilot` 現在的規格加新駕駛、`accel` / `glide` 只換起步剎車 / 只換推進；`--foe` 是敵人的移動規格；`--lo` 是王牌配裝；其他選項看檔案開頭
 - 改到 `src/legacy.js` 或移動、推進、AI 的程式，要重新確認舊規格有沒有還原：把這個檔案放進 `fca11e3` 的 `tools/sim`，兩邊都跑 `--ace old --foe old --check --n 2`，再加 `--lo 王牌` 跑一次，輸出要完全一樣（60 + 180 場）

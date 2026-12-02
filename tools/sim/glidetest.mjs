@@ -68,16 +68,25 @@ console.log('\n規則');
   const a = mk(), b = mk({ gen: 'large', jet: 'race' });
   check('沒指定 = 標準款，跟以前一樣', a.spec.total === 26 && a.energy === 100 && a.spec.drain === 32 && Math.abs(glideSpeed(a) - 12.96) < 0.1, `總重 ${a.spec.total}、滑行 ${glideSpeed(a).toFixed(2)}`);
   check('轉向和放開後的減速只看腳（和總重），不看噴射器', mk({ jet: 'race' }).spec.glide.turn === a.spec.glide.turn && mk({ jet: 'race' }).spec.glide.slide === a.spec.glide.slide);
-  go(b, 1, { mz: 1, press: true, hold: true }); check('每秒耗能照噴射器、儲備照發電機', Math.abs(140 - b.energy - GLIDE.start - 56) < 1.5, `140 → ${b.energy.toFixed(1)}`);
+  { const cr = GLIDE.cruise; GLIDE.cruise = 0; go(b, 1, { mz: 1, press: true, hold: true }); GLIDE.cruise = cr; } check('每秒耗能照噴射器（不算巡航省能）噴射器、儲備照發電機', Math.abs(140 - b.energy - GLIDE.start - 56) < 1.5, `140 → ${b.energy.toFixed(1)}`);
   go(b, 12); check('　回滿停在自己的儲備', b.energy === 140);
   const c = mk({ cond: { gen: 0 } }), d = mk({ cond: { jet: 0 } });
   go(c, 1, { mz: 1, press: true, hold: true }); go(d, 1, { mz: 1, press: true, hold: true });
   check('發電機或噴射器壞了：不能推進，走路照常', !c.glide && c.energy === 0 && !d.glide && d.energy === 100 && c.vz > 5 && d.vz > 5 && Number.isFinite(c.z));
 }
 { // 按住、放開、能量
+  const cr = GLIDE.cruise; GLIDE.cruise = 0;
   let m = mk(); go(m, 1, { mz: 1, press: true, hold: true });
   const used = 100 - m.energy;
-  check('按住：一直推、一直耗能', !!m.glide && Math.abs(used - GLIDE.start - m.spec.drain) < 1, `1 秒用掉 ${used.toFixed(1)}`);
+  check('按住（不算巡航省能）：一直推、一直耗能', !!m.glide && Math.abs(used - GLIDE.start - m.spec.drain) < 1, `1 秒用掉 ${used.toFixed(1)}`);
+  GLIDE.cruise = cr;
+  { // 巡航省能：到極速之後每秒耗能變少；轉彎把速度吃掉 → 又變回全額
+    const a = mk(); go(a, 0.6, { mz: 1, press: true, hold: true });
+    const e0 = a.energy; go(a, 0.5, { mz: 1, hold: true }); const top = (e0 - a.energy) / 0.5;
+    check('巡航省能：滑到極速後每秒耗能 ×(1 − cruise)', !!a.glide && Math.abs(top - a.spec.drain * (1 - GLIDE.cruise)) < 0.5, `每秒 ${top.toFixed(1)}（全額 ${a.spec.drain}）`);
+    const e1 = a.energy; go(a, 0.25, { mx: 1, hold: true }); const turn = (e1 - a.energy) / 0.25;
+    check('　急轉彎：沿新方向的速度不夠 → 耗能變回接近全額', !!a.glide && turn > top + 0.5 * a.spec.drain * GLIDE.cruise, `每秒 ${turn.toFixed(1)}`);
+  }
   go(m, DT, { mz: 1 });
   check('放開：馬上停止推進、開始滑', !m.glide && m.sliding && sp(m) > m.spec.vmax * 1.5);
   const e0 = m.energy; go(m, 0.5, {}); check('　剛放開能量還沒開始回', m.energy <= e0); go(m, 1, {}); check('　過一下才回', m.energy > e0 + 5);
@@ -86,7 +95,7 @@ console.log('\n規則');
 }
 { // 能量用完：要重新按
   const m = mk(); let starts = 0, was = false;
-  go(m, 8, { mz: 1, press: true, hold: true }, () => { if (m.glide && !was) starts++; was = !!m.glide; });
+  go(m, 12, { mz: 1, press: true, hold: true }, () => { if (m.glide && !was) starts++; was = !!m.glide; });
   check('能量用完還一直按著：只推一次，不會一頓一頓；能量會回滿', starts === 1 && m.energy > 90, `推了 ${starts} 次、能量 ${m.energy.toFixed(0)}`);
   go(m, DT, { mz: 1, press: true, hold: true }); check('　重新按就能再推', !!m.glide);
   const n = mk(); n.energy = 5; go(n, 3, { mz: 1, press: true, hold: true });

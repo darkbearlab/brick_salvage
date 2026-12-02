@@ -16,7 +16,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => {
 const { G } = await import('../../src/core.js');
 const { loadMap, spreadPack } = await import('../../src/arena.js');
 const { resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
-const { collideMechs, mechs, removeMech, setHalfBase, slotBroken } = await import('../../src/mech.js');
+const { collideMechs, mechs, removeMech, setHalfBase, slotBroken, GLIDE } = await import('../../src/mech.js');
 const { clearShots, updateShots } = await import('../../src/weapons.js');
 const { AI, DIFFS, clearEnemies, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { CQ_ACES, NEW_ACES, SQUADS, gruntOf } = await import('../../src/parts.js');
@@ -32,6 +32,8 @@ const setPilot = await import('../../src/pilot.js').then(m => m.setPilot, () => 
 applyHeavy();
 
 const PARTS = args.parts ?? 'split';
+// --cruise 0.5：滑到極速附近每秒耗能少一半；--drainK 0.75：滑行每秒耗能全部 ×0.75（mech.js GLIDE；舊規格的短衝不吃）
+if (args.cruise != null) GLIDE.cruise = +args.cruise; if (args.from != null) GLIDE.from = +args.from; if (args.drainK != null) GLIDE.drainK = +args.drainK;
 if (!['split', 'merged', 'wpn2', 'wpn4', 'keepguns'].includes(PARTS)) { console.log('--parts 沒有這個：' + PARTS); process.exit(1); }
 const N = +(args.n ?? 20), SEED = +(args.seed ?? 1), ACE = args.ace ?? 'new', FOE = args.foe ?? 'old', DT = 1 / 60, MAX_T = 360;
 // 觀戰那六組（main.js ACE_PACKS）
@@ -73,7 +75,7 @@ function fight(squads, lo, seed) {
   const waves = groups.map(U => U.map(k => ({ k, at: spots[j++] }))), reds = waves.shift().map(u => mk(u.k, u.at));
   let t = 0, wave = 1;
   if (args.log) logStart();
-  const lost = {};   // 每把槍什麼時候不能用了
+  const lost = {}, mv = { glide: 0, spd: 0, en: 0, n: 0 };   // 每把槍什麼時候不能用了；mv：滑行秒數、平均速度、平均能量比例
   while (t < MAX_T && ace.alive) {
     if (!reds.some(g => g.alive)) { if (!waves.length) break; wave++; for (const u of waves.shift()) reds.push(mk(u.k, u.at)); }
     G.now += DT; t += DT; CL.t = t;
@@ -84,10 +86,11 @@ function fight(squads, lo, seed) {
     collideMechs(); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     if (args.log && ace.alive) for (const s of guns) if (lost[s] == null && slotBroken(ace, s)) lost[s] = +t.toFixed(2);
+    if (args.log && ace.alive) { mv.n++; mv.glide += ace.glide ? DT : 0; mv.spd += Math.hypot(ace.vx, ace.vz); mv.en += ace.spec.energyMax ? ace.energy / ace.spec.energyMax : 0; }
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }
   const win = ace.alive && !reds.some(g => g.alive) && !waves.length;
-  const extra = args.log ? digest(ace, reds, guns, lost) : {};
+  const extra = args.log ? { ...digest(ace, reds, guns, lost), glideT: +mv.glide.toFixed(2), spd: +(mv.spd / (mv.n || 1)).toFixed(2), enK: +(mv.en / (mv.n || 1)).toFixed(3) } : {};
   return { win: win ? 1 : 0, t: +t.toFixed(3), hp: ace.alive ? +hpK(ace).toFixed(6) : 0, kills: reds.filter(g => !g.alive).length, wave, timeout: !win && ace.alive ? 1 : 0, ...extra };
 }
 // 戰鬥紀錄（combatlog.js）整理成一場一筆

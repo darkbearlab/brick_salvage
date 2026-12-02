@@ -33,7 +33,8 @@ export const GRIP = 30, AIR_DRAG = 0.1;
 //   推進結束後 m.sliding：超過走路極速的部分用 glide.slide 慢慢降下來；往反方向推會剎得比較快
 // start 起動耗能、need 至少要有這麼多能量才起動、kick 起動瞬間的加速（不會超過滑行極速）、
 // min 最短推幾秒（輕點一下）、auto 電腦按一下推幾秒、cd 停了之後多久才能再推、cool 每用 1 點能量甩掉幾層火
-export const GLIDE = { start: 8, need: 14, kick: 4, min: 0.12, auto: 0.4, cd: 0.2, cool: 0.05 };
+// 巡航省能：沿推的方向的速度到滑行極速的 from 以上，每秒耗能慢慢少到 ×(1 − cruise)（剛起步、轉彎把速度吃掉時都照全額 → 轉彎等於多耗能）；drainK 全部的每秒耗能再乘多少
+export const GLIDE = { start: 8, need: 14, kick: 4, min: 0.12, auto: 0.4, cd: 0.2, cool: 0.05, cruise: 0.4, from: 0.7, drainK: 1 };
 const BOOST_PUSH = 18;   // 衝鋒機、衝鋒蟲的直線衝刺（ai.js 直接設 boostT）
 export const ENERGY_DELAY = 0.6;
 export const CRASH_SPEED = 6;
@@ -213,6 +214,8 @@ const energyK = m => hasModule(m, 'power') ? WEAPONS.power.boostK : 1;
 // 舊規格（legacy.js useLegacy）的短衝：力道和耗能
 const oldBoostK = m => m.spec.oldBoost * (m.parts.legs.broken ? 0.75 : 1) * (hasChip(m, 'lowCG') ? 0.6 : 1);
 const oldBoostCost = m => OLD_BOOST.cost * (hasModule(m, 'power') ? WEAPONS.power.boostK : 1);
+// 滑行每秒耗能：va = 沿推的方向的速度、top = 滑行極速
+export const glideDrain = (m, va, top) => m.spec.drain * energyK(m) * GLIDE.drainK * (1 - GLIDE.cruise * Math.max(0, Math.min(1, (va / top - GLIDE.from) / (1 - GLIDE.from))));
 const startCost = m => hasChip(m, 'doubleBoost') ? 0 : GLIDE.start * energyK(m);
 // 現在推不推得動（不改狀態；控制器插槽的預判用）
 export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < (m.legacy ? oldBoostCost(m) : GLIDE.need) || m.charge || m.glide);
@@ -271,8 +274,8 @@ export function glideLen(m, ux, uz, t = null) {
   const g = m.spec.glide, top = glideSpeed(m), L = m.spec.legs, va = m.vx * ux + m.vz * uz, v = { x: va + Math.max(0, Math.min(GLIDE.kick, top - va)), z: 0 }, dt = 1 / 30;
   const slide = Math.min(g.slide, (m.surf?.mu ?? 1) * (L.slide ?? 1) * (L.grip ?? 1) * GRIP);
   const drag = Math.exp(-(AIR_DRAG + (L.noMud ? 0 : m.surf?.drag ?? 0)) * dt);
-  let d = 0;
-  for (let T = Math.min(autoT(m, t), m.energy / (m.spec.drain * energyK(m))); T > 0; T -= dt) { glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
+  let d = 0, en = m.energy;
+  for (let T = autoT(m, t); T > 0 && en > 0; T -= dt) { en -= glideDrain(m, v.x, top) * dt; glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
   for (const end = m.spec.vmax * 1.05; v.x > end; ) { v.x = (v.x - slide * dt) * drag; d += v.x * dt; }   // 滑到 m.sliding 結束的速度
   return d;
 }
@@ -316,7 +319,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
 
   // 推進中：耗能；放開 / 時間到 / 沒能量就停
   if (m.glide) {
-    const q = m.glide, use = Math.min(m.energy, S.drain * energyK(m) * dt);
+    const q = m.glide, use = Math.min(m.energy, glideDrain(m, m.vx * q.dx + m.vz * q.dz, glideSpeed(m)) * dt);
     q.age += dt; m.energy -= use; m.energyT = ENERGY_DELAY;
     reduceStatus(m, 'burn', use * GLIDE.cool);
     if (m.isPlayer && (q.sfx -= dt) <= 0) { q.sfx = 0.16; sfx.glide(); }

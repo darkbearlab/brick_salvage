@@ -5,6 +5,7 @@
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
 import { TH_MAPS, TH_TERRAINS } from './blockgen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
+import { GLIDE } from './mech.js';
 import { sfx } from './audio.js';
 import { VIEW_NAMES } from './camview.js';
 import * as T from './theseus.js';
@@ -33,7 +34,7 @@ function lines(it) {
   const D = T.defOf(it), out = [];
   if (T.isGear(it)) return `${D.desc}<br>重 ${D.weight}`;
   if (T.isPower(it)) {
-    out.push(it.kind === 'gen' ? `儲備 ${D.cap}・每秒回復 ${D.regen}・重 ${D.weight}` : `推力 ×${D.thrust}・滑行每秒耗能 ${D.drain}`);
+    out.push(it.kind === 'gen' ? `儲備 ${D.cap}・每秒回復 ${D.regen}・重 ${D.weight}` : `推力 ×${D.thrust}・滑行每秒耗能 ${D.drain}（極速 ${Math.round(D.drain * (1 - GLIDE.cruise))}）`);
     out.push(it.k <= 0 ? '<b class="bad">已損毀，修好才能用</b>' : '戰鬥中不會受損');
     return out.join('<br>');
   }
@@ -129,7 +130,7 @@ function infoHtml() {
   h += `<div class="stat"><span>總耐久</span><b>${n0(sum[0])} / ${n0(sum[1])}</b><i><u style="width:${pc(sum[0] / sum[1])}"></u></i></div><div class="line dim">出擊後被打掉一半（剩 ${n0(sum[0] / 2)}）或軀幹被打爆就會擊毀</div>`;
   h += bar('總重量 / 腳部負重', S.total, S.legs.maxLoad, S.loadK > 1) + bar('手臂負重', S.armW, S.armLoad, S.armOver) + bar('背部負重', S.backW, S.core.backLoad, S.backOver);
   if (S.loadK > 1 || S.armOver || S.backOver) h += `<div class="note warn">${[S.loadK > 1 && '超重：移動變慢', S.armOver && '手臂超重：轉得慢、子彈較散', S.backOver && '背部超重：能量回復變慢'].filter(Boolean).join('<br>')}</div>`;
-  h += `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　上半身轉速 <b>${S.turn.toFixed(1)}</b></div><div class="line">能量 <b>${S.energyMax}</b>・每秒回復 <b>${S.energyRegen}</b></div><div class="line">${S.boost ? `滑行 <b>${S.glide.speed.toFixed(1)}</b>・每秒耗能 <b>${S.drain}</b>` : '<b class="warn">噴射器壞了：不能推進</b>'}</div>`;
+  h += `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　上半身轉速 <b>${S.turn.toFixed(1)}</b></div><div class="line">能量 <b>${S.energyMax}</b>・每秒回復 <b>${S.energyRegen}</b></div><div class="line">${S.boost ? `滑行 <b>${S.glide.speed.toFixed(1)}</b>・每秒耗能 <b>${S.drain}</b>（極速 ${Math.round(S.drain * (1 - GLIDE.cruise))}）` : '<b class="warn">噴射器壞了：不能推進</b>'}</div>`;
   if (R.view) h += `<div class="line">視角 <b>${VIEW_NAMES[R.view]}</b>（這一輪鎖定）</div>`;
   h += `<div class="line">原裝零件 <b>${left}</b> / ${R.originals}</div>${left ? '' : '<div class="ship">最後一個原裝零件也換掉了。這台機體，還是原來那台嗎？</div>'}`;
   h += `<h4>庫存 ${R.stock.length} / ${R.cap}</h4>${R.stock.map(x => `<div class="bstock"><span>${name(x)}${T.isGear(x) ? '' : ` ${pc(x.k)}`}${x.a != null ? `・彈 ${pc(x.a)}` : ''}</span>${btn('junk', x.uid, `拆 +${n0(T.scrapOf(x))}`)}</div>`).join('') || '<div class="line dim">只放武器、晶片和主動裝置；放著不會自己修好</div>'}`;

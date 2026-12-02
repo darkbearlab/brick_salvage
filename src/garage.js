@@ -3,6 +3,7 @@
 // 改了馬上換到場上的機體上看得到；配裝存在瀏覽器裡
 // 晶片 ×2、主動裝置 ×1：整備只能選基礎款（其他的在遠征裡撿，關卡之間重組時換上）
 import { ARMORS, ARMOR_PARTS, ARMS, BOOSTERS, CORES, GENERATORS, genOf, jetOf, DMG_TYPES, EFFECT, HEADS, HP_MUL, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, WEAPONS, computeSpec, fireTime, limbOf, saveLoadout } from './parts.js';
+import { GLIDE } from './mech.js';
 import { sfx } from './audio.js';
 import { BASIC_CHIPS, BASIC_DEVICES, CHIPS, DEVICES } from './tech.js';
 
@@ -52,7 +53,7 @@ function options(key) {
   if (key.startsWith('limb')) return Object.entries(ARMS).map(([id, A]) => ({ id, name: A.name,
     html: `耐久 ${Math.round(A.hp * HP_MUL)}・重 ${A.weight}<br>武器負重 ${A.load}（兩手加起來算）<br>瞄準轉速 ${A.aim.turn}・往外 ${A.aim.out}°・往內 ${A.aim.in}°（目前只有右手會自己瞄準）` }));
   if (key === 'gen') return Object.entries(GENERATORS).map(([id, P]) => ({ id, name: P.name, html: `儲備 ${P.cap}・每秒回復 ${P.regen}<br>重 ${P.weight}・戰鬥中不會受損` }));
-  if (key === 'jet') return Object.entries(BOOSTERS).map(([id, P]) => ({ id, name: P.name, html: `推力 ×${P.thrust}（滑行極速和加速）<br>滑行每秒耗能 ${P.drain}・戰鬥中不會受損` }));
+  if (key === 'jet') return Object.entries(BOOSTERS).map(([id, P]) => ({ id, name: P.name, html: `推力 ×${P.thrust}（滑行極速和加速）<br>滑行每秒耗能 ${P.drain}（滑到極速 ${Math.round(P.drain * (1 - GLIDE.cruise))}）・戰鬥中不會受損` }));
   if (key === 'legs') return Object.entries(LEGS).map(([id, L]) => ({ id, name: L.name,
     html: `極速 ${L.vmax}・加速 ${L.acc}・剎車 ${L.brake}・轉向 ${L.legTurn}<br>負重 ${L.maxLoad}・滑行 ${L.glide.speed}（推力 ${L.glide.acc}・轉向 ${L.glide.turn}・放開減速 ${L.glide.slide}）・失衡門檻 ${L.stagger === Infinity ? '不會失衡' : L.stagger}・耐久 ${Math.round(L.hp * HP_MUL)}${L.type === 'tread' ? '<br>只能前後開＋旋轉' : L.type === 'hover' ? '<br>到處都滑、不怕泥地' : ''}` }));
   const mount = key.startsWith('arm') ? 'arm' : 'back';
@@ -87,7 +88,7 @@ function render() {
     bar('手臂負重', S.armW, S.armLoad, S.armOver) +
     bar('背部負重', S.backW, S.core.backLoad, S.backOver) +
     `<div class="line">極速 <b>${S.vmax.toFixed(1)}</b>　加速 <b>${S.acc.toFixed(1)}</b>　剎車 <b>${S.brake.toFixed(1)}</b>　滑行 <b>${S.glide.speed.toFixed(1)}</b></div>` +
-    `<div class="line">能量 <b>${S.energyMax}</b>　每秒回復 <b>${S.energyRegen}</b>　滑行每秒耗能 <b>${S.drain}</b></div>` +
+    `<div class="line">能量 <b>${S.energyMax}</b>　每秒回復 <b>${S.energyRegen}</b>　滑行每秒耗能 <b>${S.drain}</b>（極速 ${Math.round(S.drain * (1 - GLIDE.cruise))}）</div>` +
     `<div class="line">上半身轉速 <b>${S.turn.toFixed(1)}</b>　下半身轉速 <b>${S.legTurn.toFixed(1)}</b></div>` +
     `<div class="line">鎖定 <b>${S.head.lockCount}</b> 台・<b>${S.head.lockRange}</b> 格・<b>${S.head.lockArc}°</b></div>` +
     (S.loadK > 1 ? '<div class="note warn">超重：移動變慢</div>' : '') +
