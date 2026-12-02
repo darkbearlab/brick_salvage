@@ -10,8 +10,11 @@
 //   --half 總耐久過半擊毀（拼裝連戰的規則；觀戰「王牌 vs 雜魚包」平常沒有）
 //   --log：每一場多記什麼時候壞了哪個部位、輸的原因、各部位吃了多少傷害、打出多少傷害（寫進 --json）。紀錄不會動到亂數，結果一樣
 //   --reseed：王牌用固定的亂數生出來，之後再重設（每個部位生出來會用掉一個亂數，AI 一開始的狀態也會跟著錯開；部位數不同的版本要這樣才能逐場比）
+//   --brain <名字>：王牌改由大腦控制（src/brains/<名字>.js 或 .js 檔路徑；介面見 BRAINS.md），配 --ace new / old 決定規格；目標用大腦選的（act.target）
 // --check：只印每一場的結果（打贏了沒、幾秒、剩多少耐久），拿去跟分出專案時的程式碼（fca11e3，放同一個檔案進去跑）比，要完全一樣
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => { if (v.startsWith('--')) a.push([v.slice(2), all[i + 1]?.startsWith('--') || all[i + 1] == null ? true : all[i + 1]]); return a; }, []));
 const { G } = await import('../../src/core.js');
 const { loadMap, spreadPack } = await import('../../src/arena.js');
@@ -28,6 +31,8 @@ const { applyHeavy, packUnits } = await import('../../src/heavy.js');
 const { bigArena } = await import('../../src/blockgen.js');
 const { CL, logStart } = await import('../../src/combatlog.js');
 const useLegacy = await import('../../src/legacy.js').then(m => m.useLegacy, () => null);   // 分出專案時的程式碼沒有這個檔案：全部本來就是舊規格
+const { attachBrain, brainFoe } = await import('../../src/brainapi.js');
+const BRAIN = args.brain && args.brain !== true ? (await import(pathToFileURL(existsSync(args.brain) ? resolve(args.brain) : resolve('src', 'brains', args.brain.endsWith('.js') ? args.brain : args.brain + '.js')).href)).default : null;
 const setPilot = await import('../../src/pilot.js').then(m => m.setPilot, () => null);
 applyHeavy();
 
@@ -62,6 +67,7 @@ function fight(squads, lo, seed) {
   if (useLegacy && ACE === 'old') useLegacy(ace);
   if (ACE === 'accel') useLegacy(ace, { move: false });   // 只有起步 / 剎車是新的（還是短衝）
   if (ACE === 'glide') useLegacy(ace, { boost: false });  // 只有推進是新的（起步 / 剎車是舊的）
+  if (BRAIN) attachBrain(ace, BRAIN);
   if (ACE === 'pilot') setPilot(ace, +(args.level ?? 99), args.cfg ? JSON.parse(args.cfg) : {});
   if (PARTS === 'merged') { delete ace.parts.wpnL; delete ace.parts.wpnR; }
   if (PARTS === 'wpn2' || PARTS === 'wpn4') for (const k of ['wpnL', 'wpnR']) { const q = ace.parts[k]; if (q && ace.guns['arm' + k[3]]?.def.kind !== 'shield') q.hp = q.max *= +PARTS[3]; }
@@ -81,7 +87,7 @@ function fight(squads, lo, seed) {
     G.now += DT; t += DT; CL.t = t;
     let near = null, bd = Infinity;
     for (const g of reds) if (g.alive && !g.drop) { const d = Math.hypot(g.x - ace.x, g.z - ace.z); if (d < bd) { bd = d; near = g; } }
-    if (near) ace.foe = near;
+    if (near) ace.foe = BRAIN ? brainFoe(ace, near) : near;
     for (const e of enemies.slice()) if (e.alive || e.fall) stepMech(e, DT, e.foe ?? reds[0]);
     collideMechs(); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
@@ -118,6 +124,6 @@ for (const [p, [name, squads]] of PACKS.entries()) for (const [l, lo] of LOS.ent
 if (args.json) writeFileSync(args.json, JSON.stringify(out));
 if (!args.check) {
   const mean = f => out.reduce((a, r) => a + f(r), 0) / out.length, p = mean(r => r.win);
-  console.log(`王牌 ${ACE}${args.level ? ` ${args.level}` : ''}・敵人 ${FOE}・${args.lo ?? '觀戰'}${PARTS === 'split' ? '' : `・${PARTS}`}${args.half ? '・過半擊毀' : ''}：${out.length} 場　勝率 ${(100 * p).toFixed(1)}% ±${(196 * Math.sqrt(p * (1 - p) / out.length)).toFixed(1)}　剩餘耐久 ${(100 * mean(r => r.hp)).toFixed(1)}%　擊破 ${mean(r => r.kills).toFixed(2)}　${mean(r => r.t).toFixed(0)} 秒${mean(r => r.timeout) ? `　時間到 ${out.filter(r => r.timeout).length}` : ''}`);
+  console.log(`王牌 ${ACE}${args.level ? ` ${args.level}` : ''}${BRAIN ? `（大腦 ${BRAIN.name}）` : ''}・敵人 ${FOE}・${args.lo ?? '觀戰'}${PARTS === 'split' ? '' : `・${PARTS}`}${args.half ? '・過半擊毀' : ''}：${out.length} 場　勝率 ${(100 * p).toFixed(1)}% ±${(196 * Math.sqrt(p * (1 - p) / out.length)).toFixed(1)}　剩餘耐久 ${(100 * mean(r => r.hp)).toFixed(1)}%　擊破 ${mean(r => r.kills).toFixed(2)}　${mean(r => r.t).toFixed(0)} 秒${mean(r => r.timeout) ? `　時間到 ${out.filter(r => r.timeout).length}` : ''}`);
 }
 process.exit(0);
