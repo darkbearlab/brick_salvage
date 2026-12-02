@@ -74,6 +74,7 @@ node --import ./tools/sim/register.mjs tools/sim/specab.mjs --headless --ace pil
 ```
 規則跟觀戰的「王牌 vs 雜魚包」一樣。`--ace`：`old` 舊規格、`new` 現在的、`pilot` 現在的規格加新駕駛、`accel` / `glide` 只換起步剎車 / 只換推進；`--foe` 是敵人的移動規格；`--lo` 是王牌配裝；其他選項看檔案開頭
 - 改到 `src/legacy.js` 或移動、推進、AI 的程式，要重新確認舊規格有沒有還原：把這個檔案放進 `fca11e3` 的 `tools/sim`，兩邊都跑 `--ace old --foe old --check --n 2`，再加 `--lo 王牌` 跑一次，輸出要完全一樣（60 + 180 場）
+- 部位規則和戰鬥紀錄：`--parts split|merged|wpn2|wpn4|keepguns`、`--half`、`--log`；`merged` 跟拆分前（`9c723f1`）逐場一樣（兩邊都加 `--reseed`）。結果在 [docs/PART_BREAK_CHECK.md](../../docs/PART_BREAK_CHECK.md)
 - 調駕駛和驗證要用不同的種子：試過很多組設定之後，最高的通常有運氣成分
 
 ## 關卡資料

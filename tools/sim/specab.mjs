@@ -4,13 +4,19 @@
 //   --ace：old 舊規格（src/legacy.js：分出專案時的移動和短衝）、new 現在的規格、pilot 現在的規格 + 會用新能力的駕駛（src/pilot.js）
 //   --foe：敵人的移動規格。雜魚本來就不能推進，只差起步 / 剎車
 //   每一場的亂數種子只看「第幾組雜魚、第幾台王牌、第幾場」→ 換規格時對到同一組條件（打起來之後走向還是會不同）
+// 部位破壞的規則（只套在王牌；雜魚一條血不受影響）：
+//   --parts split 現在的（預設）、merged 手上的武器併回手臂（= 拆分前 9c723f1 的規則：武器的方塊算手臂、手臂壞了武器一起沒、盾破了手臂也沒）、wpn2 / wpn4 手上的槍耐久 ×2 / ×4、
+//           keepguns 部位照樣會壞，但槍還是能用（盾牌、模組照舊）
+//   --half 總耐久過半擊毀（拼裝連戰的規則；觀戰「王牌 vs 雜魚包」平常沒有）
+//   --log：每一場多記什麼時候壞了哪個部位、輸的原因、各部位吃了多少傷害、打出多少傷害（寫進 --json）。紀錄不會動到亂數，結果一樣
+//   --reseed：王牌用固定的亂數生出來，之後再重設（每個部位生出來會用掉一個亂數，AI 一開始的狀態也會跟著錯開；部位數不同的版本要這樣才能逐場比）
 // --check：只印每一場的結果（打贏了沒、幾秒、剩多少耐久），拿去跟分出專案時的程式碼（fca11e3，放同一個檔案進去跑）比，要完全一樣
 import { writeFileSync } from 'node:fs';
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => { if (v.startsWith('--')) a.push([v.slice(2), all[i + 1]?.startsWith('--') || all[i + 1] == null ? true : all[i + 1]]); return a; }, []));
 const { G } = await import('../../src/core.js');
 const { loadMap, spreadPack } = await import('../../src/arena.js');
 const { resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
-const { collideMechs, mechs, removeMech } = await import('../../src/mech.js');
+const { collideMechs, mechs, removeMech, setHalfBase, slotBroken } = await import('../../src/mech.js');
 const { clearShots, updateShots } = await import('../../src/weapons.js');
 const { AI, DIFFS, clearEnemies, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { CQ_ACES, NEW_ACES, SQUADS, gruntOf } = await import('../../src/parts.js');
@@ -20,10 +26,13 @@ const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applyHeavy, packUnits } = await import('../../src/heavy.js');
 const { bigArena } = await import('../../src/blockgen.js');
+const { CL, logStart } = await import('../../src/combatlog.js');
 const useLegacy = await import('../../src/legacy.js').then(m => m.useLegacy, () => null);   // 分出專案時的程式碼沒有這個檔案：全部本來就是舊規格
 const setPilot = await import('../../src/pilot.js').then(m => m.setPilot, () => null);
 applyHeavy();
 
+const PARTS = args.parts ?? 'split';
+if (!['split', 'merged', 'wpn2', 'wpn4', 'keepguns'].includes(PARTS)) { console.log('--parts 沒有這個：' + PARTS); process.exit(1); }
 const N = +(args.n ?? 20), SEED = +(args.seed ?? 1), ACE = args.ace ?? 'new', FOE = args.foe ?? 'old', DT = 1 / 60, MAX_T = 360;
 // 觀戰那六組（main.js ACE_PACKS）
 export const PACKS = [
@@ -46,29 +55,55 @@ function fight(squads, lo, seed) {
   G.now = 0; G.slowMo = 0; G.hitStop = 0; G.paused = false; G.noKillCam = true;
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard; AI.onEnemyDeath = null;
   const groups = squads.map(k => packUnits(SQUADS, k));
+  if (args.reseed) Math.random = () => 0.37;
   const ace = spawnEnemy(B0, ACE === 'old' ? { ...lo, gen: 'std', jet: 'std' } : { ...lo, ...(args.gen ? { gen: args.gen } : {}), ...(args.jet ? { jet: args.jet } : {}) }, A0, { team: 'blue', diff: DIFFS.hard });   // 舊規格當時沒有發電機 / 噴射器 = 標準款
   if (useLegacy && ACE === 'old') useLegacy(ace);
   if (ACE === 'accel') useLegacy(ace, { move: false });   // 只有起步 / 剎車是新的（還是短衝）
   if (ACE === 'glide') useLegacy(ace, { boost: false });  // 只有推進是新的（起步 / 剎車是舊的）
   if (ACE === 'pilot') setPilot(ace, +(args.level ?? 99), args.cfg ? JSON.parse(args.cfg) : {});
+  if (PARTS === 'merged') { delete ace.parts.wpnL; delete ace.parts.wpnR; }
+  if (PARTS === 'wpn2' || PARTS === 'wpn4') for (const k of ['wpnL', 'wpnR']) { const q = ace.parts[k]; if (q && ace.guns['arm' + k[3]]?.def.kind !== 'shield') q.hp = q.max *= +PARTS[3]; }
+  const guns = Object.keys(ace.guns).filter(s => !['shield', 'module'].includes(ace.guns[s].def.kind));
+  if (PARTS === 'keepguns') ace.keepGuns = guns;
+  if (args.half) setHalfBase(ace);
+  if (args.reseed) Math.random = mulberry(seed ^ 0x5bd1e995);
   const spots = spreadPack(groups, B0.x);
   const mk = (k, at) => { const g = spawnEnemy(A0, gruntOf(k), at, { team: 'red', diff: DIFFS.hard, grunt: true }); if (useLegacy && FOE === 'old') useLegacy(g); g.ai.flank = at.flank; g.foe = ace; return g; };
   let j = 0;
   const waves = groups.map(U => U.map(k => ({ k, at: spots[j++] }))), reds = waves.shift().map(u => mk(u.k, u.at));
   let t = 0, wave = 1;
+  if (args.log) logStart();
+  const lost = {};   // 每把槍什麼時候不能用了
   while (t < MAX_T && ace.alive) {
     if (!reds.some(g => g.alive)) { if (!waves.length) break; wave++; for (const u of waves.shift()) reds.push(mk(u.k, u.at)); }
-    G.now += DT; t += DT;
+    G.now += DT; t += DT; CL.t = t;
     let near = null, bd = Infinity;
     for (const g of reds) if (g.alive && !g.drop) { const d = Math.hypot(g.x - ace.x, g.z - ace.z); if (d < bd) { bd = d; near = g; } }
     if (near) ace.foe = near;
     for (const e of enemies.slice()) if (e.alive || e.fall) stepMech(e, DT, e.foe ?? reds[0]);
     collideMechs(); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
+    if (args.log && ace.alive) for (const s of guns) if (lost[s] == null && slotBroken(ace, s)) lost[s] = +t.toFixed(2);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }
   const win = ace.alive && !reds.some(g => g.alive) && !waves.length;
-  return { win: win ? 1 : 0, t: +t.toFixed(3), hp: ace.alive ? +hpK(ace).toFixed(6) : 0, kills: reds.filter(g => !g.alive).length, wave, timeout: !win && ace.alive ? 1 : 0 };
+  const extra = args.log ? digest(ace, reds, guns, lost) : {};
+  return { win: win ? 1 : 0, t: +t.toFixed(3), hp: ace.alive ? +hpK(ace).toFixed(6) : 0, kills: reds.filter(g => !g.alive).length, wave, timeout: !win && ace.alive ? 1 : 0, ...extra };
+}
+// 戰鬥紀錄（combatlog.js）整理成一場一筆
+function digest(ace, reds, guns, lost) {
+  const brk = {}, took = {}, by = {}, ids = new Set(reds.map(g => g.id));
+  let dealt = 0, guard = 0, boosts = 0, rk = 0, rhit = 0;
+  for (const E of CL.events) {
+    if (E.type === 'break' && E.tgt === ace.id) brk[E.part] ??= E.t;
+    else if (E.type === 'dmg' && E.tgt === ace.id) { took[E.part] = (took[E.part] ?? 0) + E.amt; const w = (E.src === ace.id ? '自己的' : '') + (E.w ?? '其他'); by[w] = (by[w] ?? 0) + E.amt; }
+    else if (E.type === 'dmg' && ids.has(E.tgt)) dealt += E.amt;
+    else if (E.type === 'hit' && E.tgt === ace.id && E.part === 'shield') guard += E.amt ?? 0;
+    if (E.type === 'hit' && E.tgt === ace.id && E.w === 'rocket') rhit++;
+    else if (E.type === 'boost' && E.m === ace.id) boosts++;
+  }
+  CL.on = false; CL.events = [];
+  return { cause: ace.alive ? null : ace.destroyed?.cause ?? '?', guns, lost, brk, took, by, dealt, guard, boosts, max: Object.fromEntries(Object.entries(ace.parts).map(([k, q]) => [k, q.max])) };
 }
 
 const out = [];
@@ -80,6 +115,6 @@ for (const [p, [name, squads]] of PACKS.entries()) for (const [l, lo] of LOS.ent
 if (args.json) writeFileSync(args.json, JSON.stringify(out));
 if (!args.check) {
   const mean = f => out.reduce((a, r) => a + f(r), 0) / out.length, p = mean(r => r.win);
-  console.log(`王牌 ${ACE}${args.level ? ` ${args.level}` : ''}・敵人 ${FOE}・${args.lo ?? '觀戰'}：${out.length} 場　勝率 ${(100 * p).toFixed(1)}% ±${(196 * Math.sqrt(p * (1 - p) / out.length)).toFixed(1)}　剩餘耐久 ${(100 * mean(r => r.hp)).toFixed(1)}%　擊破 ${mean(r => r.kills).toFixed(2)}　${mean(r => r.t).toFixed(0)} 秒${mean(r => r.timeout) ? `　時間到 ${out.filter(r => r.timeout).length}` : ''}`);
+  console.log(`王牌 ${ACE}${args.level ? ` ${args.level}` : ''}・敵人 ${FOE}・${args.lo ?? '觀戰'}${PARTS === 'split' ? '' : `・${PARTS}`}${args.half ? '・過半擊毀' : ''}：${out.length} 場　勝率 ${(100 * p).toFixed(1)}% ±${(196 * Math.sqrt(p * (1 - p) / out.length)).toFixed(1)}　剩餘耐久 ${(100 * mean(r => r.hp)).toFixed(1)}%　擊破 ${mean(r => r.kills).toFixed(2)}　${mean(r => r.t).toFixed(0)} 秒${mean(r => r.timeout) ? `　時間到 ${out.filter(r => r.timeout).length}` : ''}`);
 }
 process.exit(0);

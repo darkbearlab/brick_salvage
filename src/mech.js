@@ -129,7 +129,8 @@ export const halfRule = m => (BAL.halfKill || m.halfBase > 0) && !m.grunt && !m.
 // 這個部位現在打不到 / 用不了：沒有、壞了，或是手上的武器但那隻手臂沒了
 export const partGone = (m, k) => !m.parts[k] || m.parts[k].broken || k.startsWith('wpn') && !!m.parts['arm' + k[3]]?.broken;
 // 這個掛點的武器不能用：手臂（背部）壞了，或手上的武器自己壞了
-export const slotBroken = (m, slot) => !m.parts[slot] || m.parts[slot].broken || !!m.parts[wpnPart(slot)]?.broken;
+//   m.keepGuns：這些掛點的武器壞了也照樣能用（只有模擬 specab.mjs 用，拿來量「武器壞掉」影響多少；遊戲裡沒有）
+export const slotBroken = (m, slot) => m.keepGuns?.includes(slot) ? false : !m.parts[slot] || m.parts[slot].broken || !!m.parts[wpnPart(slot)]?.broken;
 // 背部武器架上肩膀時往上、往前移的量（方塊單位 1/16）
 const READY_OFF = [0, 3 / 16, 7 / 16];
 export function muzzleOf(m, slot) {
