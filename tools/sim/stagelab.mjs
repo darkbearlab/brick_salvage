@@ -44,8 +44,9 @@ function fight(c, lo, seed) {
   const me = spawnEnemy(dummy, lo, { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
   if (args.ai !== 'default') setPilot(me);
+  if (args.olddodge === 'me' || args.olddodge === 'all') me.oldDodge = true;   // --olddodge me / foe / all：哪一邊的內建 AI 用 2026-12-03 以前的閃避
   const base = me.halfBase, reds = [];
-  (c.aces ?? []).forEach((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); reds.push(e); });
+  (c.aces ?? []).forEach((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); if (args.olddodge === 'foe' || args.olddodge === 'all') e.oldDodge = true; reds.push(e); });
   (c.grunts ?? []).forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
   const spawn = (g, used) => {
     const pts = groupSpots(me, g, openAt, used), S = { wave: true, hunt: true, awake: true, members: [], x: pts[0]?.x, z: pts[0]?.z };

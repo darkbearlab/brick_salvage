@@ -21,7 +21,7 @@ const { loadMap, spreadPack } = await import('../../src/arena.js');
 const { resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
 const { collideMechs, mechs, removeMech, setHalfBase, slotBroken, GLIDE } = await import('../../src/mech.js');
 const { clearShots, updateShots } = await import('../../src/weapons.js');
-const { AI, DIFFS, clearEnemies, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
+const { AI, AI_TUNE, DIFFS, clearEnemies, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { CQ_ACES, NEW_ACES, SQUADS, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
@@ -38,6 +38,7 @@ applyHeavy();
 
 const PARTS = args.parts ?? 'split';
 // --cruise 0.5：滑到極速附近每秒耗能少一半；--drainK 0.75：滑行每秒耗能全部 ×0.75（mech.js GLIDE；舊規格的短衝不吃）
+if (args.olddodge) AI_TUNE.oldDodge = true;   // --olddodge：內建 AI 用 2026-12-03 以前的閃避
 if (args.cruise != null) GLIDE.cruise = +args.cruise; if (args.from != null) GLIDE.from = +args.from; if (args.drainK != null) GLIDE.drainK = +args.drainK;
 if (!['split', 'merged', 'wpn2', 'wpn4', 'keepguns'].includes(PARTS)) { console.log('--parts 沒有這個：' + PARTS); process.exit(1); }
 const N = +(args.n ?? 20), SEED = +(args.seed ?? 1), ACE = args.ace ?? 'new', FOE = args.foe ?? 'old', DT = 1 / 60, MAX_T = 360;

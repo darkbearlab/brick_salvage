@@ -43,7 +43,7 @@ function glide(e, f, dt, foe, P, C) {
   // AI 這一幀想推進（閃避、換位置；方向它已經檢查過路線）→ 往那邊按住一小段
   if (f.boost) {
     const l = Math.hypot(f.boost.x, f.boost.z) || 1;
-    P.dodgeT = (f.boost.t ?? 0) > 0.45 ? f.boost.t : C.dodge; P.brakeT = C.brake; P.dx = f.boost.x / l; P.dz = f.boost.z / l;
+    P.dodgeT = f.boost.t ?? C.dodge; P.brakeT = C.brake; P.dx = f.boost.x / l; P.dz = f.boost.z / l;   // AI 有指定推幾秒就照它的（2026-12-04 起閃避會指定 0.1～0.3 秒的短推）
   }
   f.boost = null; f.hold = false;
   if (P.dodgeT > 0) {

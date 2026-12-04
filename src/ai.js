@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { G, HEADLESS, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
 import { isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
 import { headStats } from './sensors.js';
-import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
+import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, canBoost, glideSpeed, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
 import { LOB_G, aimLine, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
 import { applyFrame, beginFrame, ctrlOf, qBoost, qGuns, qReady, remoteFrame } from './control.js';
 import { BAL, ENEMY_PRESETS, SLOTS, WEAPONS, fcsOn } from './parts.js';
@@ -42,7 +42,7 @@ export const AI = { passive: false, count: 2, diff: DIFFS.normal, sandbox: false
 //   ace：王牌（非雜魚、沒有大腦）用新戰術（aceTarget / kiteFrom / pickSpot 的曝光扣分 / 看不到目標時照路走）
 //   memory：感知與最後已知位置（REALISM_REPORT A2）：看不到目標時不再全知，去最後看到 / 聽到的地方、預瞄那邊、到了搜索，跟丟才慢慢掃過去
 //   spotter：迫擊砲要有觀測者（A1）：有隊友看得到才照實際位置打（第一發偏 3.5 格、同一個觀測者持續看著每發 ×0.55），沒人看到就打記憶裡的位置（偏更多）
-export const AI_TUNE = { gruntErrK: 1, gruntRestK: 1, gruntChassis: false, wantK: 1, indirectWant: 0, leadReal: false, ace: false, memory: false, spotter: false, aware: false, discipline: false, gruntTac: false, gruntLanes: false, gruntSpeedK: 1, gruntHpMul: 1 };   // aware：王牌的戰場意識（aceAware）；discipline：武器 / 推進 / 減員紀律（見「紀律」那段）
+export const AI_TUNE = { gruntErrK: 1, gruntRestK: 1, gruntChassis: false, wantK: 1, indirectWant: 0, leadReal: false, ace: false, memory: false, spotter: false, aware: false, discipline: false, gruntTac: false, gruntLanes: false, gruntSpeedK: 1, gruntHpMul: 1, oldDodge: false };   // oldDodge：閃避改回 2026-12-03 以前的（彈道前方 6 格內才閃、推 0.4 秒；模擬比較用）   // aware：王牌的戰場意識（aceAware）；discipline：武器 / 推進 / 減員紀律（見「紀律」那段）
 //   gruntSpeedK：雜魚走路極速倍率（自爆機除外：牠本來就是要衝過來的）；gruntHpMul：雜魚血量整體倍率
 const gruntHpK = P => (!AI_TUNE.gruntChassis ? 1 : P.fly || P.legs === 'hover' ? 0.8 : P.legs === 'tread' ? 1.3 : 1) * AI_TUNE.gruntHpMul;
 const DROP_TIME = 1.1, DROP_H = 16;
@@ -358,7 +358,9 @@ export function updateEnemy(e, dt, player) {
   // 推進：重的子彈 / 飛彈飛過來往旁邊噴；偶爾推進換位置；近戰型推進衝過去
   A.reposition -= dt;
   let boost = false, long = false, bx = mx, bz = mz;   // long：換位置 / 接近 → 前面夠空就推久一點；閃避只推一下
-  if (DF.dodge) for (const s of shots) {
+  // 新規格（按住滑行）的閃避（2026-12-04，照 src/brains/glider.js）：見 planDodge；閃了就不再走下面的推進
+  const old = e.legacy || AI_TUNE.oldDodge || e.oldDodge, dodged = DF.dodge && !old && dodgeShots(e, dt, A);   // e.oldDodge：這一台用以前的（模擬比較用）
+  if (DF.dodge && old) for (const s of shots) {
     if (s.team === e.team || s.kind === 'fuel' || !(s.heavy || s.kind !== 'bullet' || s.dmg > 20)) continue;
     const sdx = s.dx ?? s.vx / s.speed, sdz = s.dz ?? s.vz / s.speed;
     const ox = e.x - s.x, oz = e.z - s.z, t = ox * sdx + oz * sdz;
@@ -391,7 +393,7 @@ export function updateEnemy(e, dt, player) {
   A.urgent = false;
   if (A.dodgeDir) { bx = A.dodgeDir.x; bz = A.dodgeDir.z; boost = true; long = false; A.dodgeDir = null; }   // 反近戰：往側面閃開突進
   if (boost && !DF.dodge && !(A.reposition > 3.9)) boost = false;
-  if (e.fixed || Hd) boost = false;
+  if (e.fixed || Hd || dodged) boost = false;
   if (boost && e.energy > 0.55 * e.spec.energyMax) {   // 看比例：小容量發電機的機體也會推進
     // 噴出去的方向要夠空，不然換反方向 / 斜的，都不行就不噴（推進撞牆是以前的頭號死因）
     const d = Math.hypot(bx, bz) || 1, ux = bx / d, uz = bz / d;
@@ -402,6 +404,13 @@ export function updateEnemy(e, dt, player) {
       if (disc && ranged && closesOn(e, bd.x, bd.z, W, player)) continue;   // 紀律：遠程機不往任何一台（理想距離 + 4 格內的）敵人噴
       if (clearAhead(e, bd.x, bd.z, len) >= len) { if (qBoost(e, cx, cz, t)) A.lastBoost = { x: e.x, z: e.z, len, t: G.now }; break; }
     }
+  }
+  // 閃避推完：往反方向踩剎車（不然會一路滑出去，也比較快能再閃）
+  if (A.brakeT != null) {
+    A.brakeT -= dt;
+    const v = Math.hypot(e.vx, e.vz);
+    if (A.brakeT <= 0 && A.brakeT > -0.6 && !e.glide && v > e.spec.vmax * 1.05) { mx = -e.vx / v; mz = -e.vz / v; }
+    else if (A.brakeT <= -0.6) A.brakeT = null;
   }
   e.drive = { mx, mz };
 
@@ -577,6 +586,85 @@ function clearAhead(e, ux, uz, len) {
 const hoverOf = e => e.spec.legs.type === 'hover';
 // 往 (ux, uz) 推 t 秒（沒給 = 預設）會走多遠：推進 + 放開後滑回走路極速 + 餘裕（mech.js glideLen，跟真的移動同一個算法）
 const boostLen = (e, ux, uz, t = null) => glideLen(e, ux, uz, t) + 1.5;
+
+// ---- 閃避（新規格，2026-12-04；照代理寫的 src/brains/glider.js，docs/GLIDER_BRAIN.md）----
+// 以前：彈道前方 6 格內、離彈道 1.26 格內才閃（火箭剩 0.2 秒左右才看到），推 0.4 秒，要整段滑完都空才推 → 常常來不及或推不出去
+// 現在：0.6 秒內會到的火箭 / 飛彈 / 重彈 / 拋射物，先照自己現在的速度算會不會被打中，會才閃；
+//   往兩側（和斜後方）試推 0.1～0.3 秒，挑閃得開、旁邊夠空的最短推法；推完往反方向踩剎車（A.brakeT）
+//   反應一樣是每秒 6 成機率；追蹤飛彈剩 0.3 秒才閃（太早閃它會轉回來）
+export const DODGE = { look: 0.6, see: 15, margin: 0.7, ts: [0.1, 0.15, 0.2, 0.3], room: 0.8, tCost: 0.5, msl: 0.3, react: 6, energy: 0.22 };
+// 推進 t 秒（往 (dx, dz)）之後 T 秒內移動多少（照滑行的物理粗估）；t = 0：不推，照現在的速度
+function dodgeDrift(e, dx, dz, t, T) {
+  if (t <= 0) return { x: e.vx * T, z: e.vz * T };
+  const g = e.spec.glide, top = glideSpeed(e), vmax = e.spec.vmax, h = 1 / 60;
+  let va = e.vx * dx + e.vz * dz, wx = e.vx - dx * va, wz = e.vz - dz * va, x = 0, z = 0;
+  if (va < top) va += Math.min(GLIDE.kick, top - va);
+  for (let k = 0; k * h < T; k++) {
+    if (k * h < t) { if (va < top) va = Math.min(top, va + g.acc * h); const wl = Math.hypot(wx, wz), cut = wl > g.turn * h ? 1 - g.turn * h / wl : 0; wx *= cut; wz *= cut; }
+    else if (va > vmax) va = Math.max(vmax, va - g.slide * h);
+    x += (dx * va + wx) * h; z += (dz * va + wz) * h;
+  }
+  return { x, z };
+}
+// 一發東西：回傳 { x, z, t } 推法；照現在的速度本來就打不到 → 0；沒辦法 → null
+function planDodge(e, s, P) {
+  const C = DODGE, need = e.r + (s.splash ?? 0) + C.margin;
+  if (P.point) {
+    const dx = e.x - P.point.x, dz = e.z - P.point.z, d = Math.hypot(dx, dz) || 1;
+    if (d > (s.splash || 1.5) + 1.5) return 0;
+    for (const t of [0.3, 0.2, 0.15]) { const L = boostLen(e, dx / d, dz / d, t); if (clearAhead(e, dx / d, dz / d, L) >= L - 1.5 + C.room) return { x: dx / d, z: dz / d, t }; }
+    return null;
+  }
+  const rx = e.x - s.x, rz = e.z - s.z, along = rx * P.ux + rz * P.uz;
+  let nx = rx - P.ux * along, nz = rz - P.uz * along;
+  const off = Math.hypot(nx, nz);
+  if (off > 1e-3) { nx /= off; nz /= off; } else { nx = P.uz; nz = -P.ux; }
+  const missOf = d => Math.abs(off + d.x * nx + d.z * nz), stay = missOf(dodgeDrift(e, 0, 0, 0, P.tti));
+  if (!P.guided && stay > need) return 0;
+  if (P.guided && off > need + 1) return 0;
+  let best = null, bs = -1e9;
+  for (const sg of [1, -1]) for (const k of [0, 0.5]) {
+    let cx = nx * sg - P.ux * k, cz = nz * sg - P.uz * k; const cl = Math.hypot(cx, cz); cx /= cl; cz /= cl;
+    const room = clearAhead(e, cx, cz, 12);
+    for (const t of C.ts) {
+      if (boostLen(e, cx, cz, t) - 1.5 + C.room > room) break;
+      const m = P.guided ? 9 : missOf(dodgeDrift(e, cx, cz, t, P.tti));
+      const sc = P.guided ? t - k * 0.05 : Math.min(m, need + 0.6) - t * C.tCost - k * 0.05;
+      if (sc > bs) { bs = sc; best = { x: cx, z: cz, t }; }
+    }
+  }
+  if (!best || (!P.guided && bs <= stay)) return null;
+  return best;
+}
+// 這一幀要不要閃：最快到的那發先看；閃了回傳 true
+function dodgeShots(e, dt, A) {
+  if (!canBoost(e) || e.energy < DODGE.energy * e.spec.energyMax) return false;
+  const list = [];
+  for (const s of shots) {
+    if (s.team === e.team || s.kind === 'fuel' || !(s.heavy || s.kind !== 'bullet' || s.dmg > 20)) continue;
+    const ox = e.x - s.x, oz = e.z - s.z;
+    if (ox * ox + oz * oz > DODGE.see * DODGE.see) continue;
+    const vx = s.dx != null ? s.dx * s.speed : s.vx, vz = s.dz != null ? s.dz * s.speed : s.vz, v = Math.hypot(vx, vz) || 1;
+    const ux = vx / v, uz = vz / v, along = ox * ux + oz * uz;
+    if (along <= 0) continue;
+    const tti = along / v;
+    if (tti > DODGE.look) continue;
+    const guided = s.target === e && (s.kind === 'missile' || s.kind === 'split');
+    if (guided && tti > DODGE.msl) continue;
+    list.push({ s, ux, uz, tti, guided, point: s.point ?? (s.kind === 'napalm' ? { x: s.x + s.vx * (s.T - s.t), z: s.z + s.vz * (s.T - s.t) } : null) });
+  }
+  list.sort((a, b) => a.tti - b.tti);
+  for (const P of list) {
+    const D = planDodge(e, P.s, P);
+    if (D === 0) continue;
+    if (Math.random() >= dt * DODGE.react) return false;
+    if (!D) return false;
+    if (!qBoost(e, D.x, D.z, D.t)) return false;
+    A.brakeT = D.t + 0.05; A.lastBoost = { x: e.x, z: e.z, len: boostLen(e, D.x, D.z, D.t), t: G.now };
+    return true;
+  }
+  return false;
+}
 // 雜魚小隊分路：同一小隊（同一個集結點 flank / 同一個 e.squad）照 id 排成左、中、右三路，
 //   沿著「目標 → 小隊重心」那條中線，每台追自己那一路上離目標近 14 格的點（往旁邊偏 8 格，離目標越近越收攏）
 //   → 一出發就走平行的不同街道、最後從不同方向包過來，不會排成一列被連發火箭 / 爆風一次帶走；中路（或只剩一台）照舊直接過去
