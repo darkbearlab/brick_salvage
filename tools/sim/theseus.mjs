@@ -70,7 +70,7 @@ async function rulesTest() {
     damagePart(e, 'armR', 1e5); damagePart(e, 'head', 1e5); damagePart(e, 'legs', e.parts.legs.max * 0.5);
     const I = info(e), g = T.harvest(R, [I], 3), has = (k, id) => R.pool.some(it => it.kind === k && it.id === id);
     const lost = ['torso', 'head', 'armR'].reduce((a, s) => a + e.parts[s].max * RULES.junk, 0) + 2 * RULES.powerHp * RULES.junk;   // 軀幹打爆：發電機、噴射器也壞了
-    check('收穫：手臂掉了，武器還拿得到；受損的照剩下的耐久', has('wpn', 'autocannon') && has('wpn', 'shield') && !R.pool.some(it => it.kind === 'torso') && near(R.pool.find(it => it.kind === 'legs').k, 0.5));
+    check('收穫：手臂掉了，武器還拿得到；受損的先整修（refurb）', has('wpn', 'autocannon') && has('wpn', 'shield') && !R.pool.some(it => it.kind === 'torso') && near(R.pool.find(it => it.kind === 'legs').k, T.refurbK(0.5)));
     check('　頭沒了 → 拿不到晶片；軀幹沒了 → 拿不到裝置', !R.pool.some(T.isGear));
     check('　壞掉的部位和雜魚馬上變廢料', near(R.scrap, lost + 3 * RULES.grunt, 1.5) && near(g.junk, lost, 1.5), `${R.scrap.toFixed(1)}`);
     check('　記得來歷、裝甲、顏色', R.pool.every(it => it.from?.name === '堡壘佔點機' && it.from.stage === 1) && R.pool.find(it => it.kind === 'arm').skin.accent === 0xff0000);
@@ -167,7 +167,7 @@ async function rulesTest() {
       if (a.parts.some(p => b.parts.some(q => q.kind === p.kind))) share++;
       for (const r of [a, b]) {
         const M = T.REWARDS[r.mode]; modes[r.mode] = (modes[r.mode] ?? 0) + 1;
-        if (!M || r.parts.length !== M.n || r.scrap !== Math.round(S.scrap * M.scrap) || r.noDrops !== (S.kind === 'waves')) bad++;
+        if (!M || r.parts.length !== M.n || r.scrap !== Math.round(S.scrap * M.scrap * RULES.scrapK) || r.noDrops !== (S.kind === 'waves')) bad++;
         if (new Set(r.parts.map(p => p.kind)).size !== r.parts.length) dupIn++;
         for (const q of r.parts) {
           kinds[q.kind] = (kinds[q.kind] ?? 0) + 1;
@@ -187,17 +187,17 @@ async function rulesTest() {
   { // 三種取得方式
     const S = T.STAGES[0], mk = mode => { const R = T.newRun(); return [R, T.makeReward(R, S, mode)]; };
     const [R1, r1] = mk('sure'), g1 = T.harvest(R1, [], 99, r1);
-    check('保底：拿到預覽的那個零件；廢料固定，擊毀幾台都一樣', R1.pool.length === 1 && R1.pool[0] === r1.parts[0] && R1.scrap === 110 && g1.grunts === 0 && !R1.offer.length);
+    check('保底：拿到預覽的那個零件；廢料固定，擊毀幾台都一樣', R1.pool.length === 1 && R1.pool[0] === r1.parts[0] && R1.scrap === Math.round(110 * RULES.scrapK) && g1.grunts === 0 && !R1.offer.length);
     const cnt = [0, 0, 0];
-    for (let k = 0; k < 3000; k++) { const [R2, r2] = mk('draw'), g = T.harvest(R2, [], 0, r2); if (R2.pool.length !== 1 || R2.pool[0] !== g.drawn || R2.scrap !== 121) cnt[0] = -1e9; cnt[r2.parts.indexOf(g.drawn)]++; }
+    for (let k = 0; k < 3000; k++) { const [R2, r2] = mk('draw'), g = T.harvest(R2, [], 0, r2); if (R2.pool.length !== 1 || R2.pool[0] !== g.drawn || R2.scrap !== Math.round(110 * 1.1 * RULES.scrapK)) cnt[0] = -1e9; cnt[r2.parts.indexOf(g.drawn)]++; }
     check('抽選：只拿到 1 個、三個候選機率相同，沒抽到的不會變成廢料', cnt.every(v => Math.abs(v - 1000) < 110), cnt.join(' / '));
     const [R3, r3] = mk('pick'); T.harvest(R3, [], 0, r3);
     const before = R3.scrap, wrong = T.takeOffer(R3, 999999), still = R3.offer.length, it = T.takeOffer(R3, r3.parts[1].uid);
-    check('三選一：選之前拿不到；選 1 個，其他消失，不會變成廢料', before === 88 && wrong === null && still === 3 && it === r3.parts[1] && R3.pool.length === 1 && !R3.offer.length && R3.scrap === before);
+    check('三選一：選之前拿不到；選 1 個，其他消失，不會變成廢料', before === Math.round(88 * RULES.scrapK) && wrong === null && still === 3 && it === r3.parts[1] && R3.pool.length === 1 && !R3.offer.length && R3.scrap === before);
     check('　選過就不能再選', T.takeOffer(R3, r3.parts[0].uid) === null && R3.pool.length === 1);
     const [R4, r4] = mk('pick'); T.harvest(R4, [], 0, r4); const none4 = T.takeOffer(R4, null); check('　可以都不拿', none4 === null && !R4.pool.length && !R4.offer.length && T.closePool(R4) === 0);
     const R5 = T.newRun(); R5.stage = 3; const r5 = T.makeReward(R5, T.STAGES[2], 'sure'), e = ace('前線修理機'); e.halfBase = 1; const I5 = info(e), g5 = T.harvest(R5, [I5], 2, r5);
-    check('王牌戰：關卡獎勵 + 王牌沒壞的零件 + 雜魚的廢料', R5.pool.includes(r5.parts[0]) && R5.pool.length > 5 && g5.reward === 60 && g5.grunts === 16 && g5.junk > 0 && near(R5.scrap, 60 + 16 + g5.junk));
+    check('王牌戰：關卡獎勵 + 王牌沒壞的零件 + 雜魚的廢料', R5.pool.includes(r5.parts[0]) && R5.pool.length > 5 && g5.reward === Math.round(60 * RULES.scrapK) && g5.grunts === 2 * RULES.grunt && g5.junk > 0 && near(R5.scrap, g5.reward + g5.grunts + g5.junk));
     const R6 = T.newRun(); T.choose(R6, T.choices(R6)[0]); check('沒過關什麼都沒有；紀錄的路線不存獎勵', R6.scrap === 0 && !R6.pool.length && !R6.offer.length && !('reward' in T.recordOf(R6).route[0]));
   }
   { // 強度一場比一場高、介於新手和普通之間
@@ -424,7 +424,7 @@ function dress(R) {
 const total = R => { let a = 0, b = 0; for (const s of T.PART_SLOTS) if (R.slots[s]) { a += worth(R.slots[s]); b += T.itemMax(R.slots[s]); } return a / b; };
 
 // ---------- 一輪一輪打 ----------
-const S = Array.from({ length: RULES.stages }, () => ({ n: 0, win: 0, t: 0, start: 0, end: 0, gain: 0, loot: 0, swaps: 0, orig: 0, after: 0, kills: {}, broke: 0, timeout: 0, torso: 0, aces: 0 }));
+const S = Array.from({ length: RULES.stages }, () => ({ n: 0, win: 0, t: 0, start: 0, end: 0, gain: 0, loot: 0, swaps: 0, orig: 0, after: 0, kills: {}, broke: 0, timeout: 0, torso: 0, aces: 0, salvN: 0, salvK: 0, salvLow: 0, need: 0, have: 0 }));
 let full = 0, backups = 0, origEnd = 0, zero = 0;
 for (let run = 0; run < RUNS; run++) {
   Math.random = mulberry(SEED * 1000 + run);
@@ -436,6 +436,7 @@ for (let run = 0; run < RUNS; run++) {
     s.t += f.t; if (f.timeout) s.timeout++;
     if (!f.win) break;
     s.win++; s.end += total(R);
+    for (const I of f.infos) for (const q of I.parts) if (q.id && T.PART_SLOTS.includes(q.slot)) { s.salvN++; s.salvK += Math.min(1, q.k); if (q.k < 0.2) s.salvLow++; }   // 王牌身上拿得到的部位剩幾成
     for (const I of f.infos) { s.aces++; s.kills[I.cause] = (s.kills[I.cause] ?? 0) + 1; if (I.parts.some(p => p.slot === 'torso')) s.torso++; }
     s.broke += T.PART_SLOTS.filter(k => R.slots[k]?.k === 0).length;
     const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts, c.reward);
@@ -446,6 +447,7 @@ for (let run = 0; run < RUNS; run++) {
     s.loot += g.items;
     dress(R);
     T.closePool(R);
+    s.have += R.scrap; s.need += T.BUILD_SLOTS.reduce((a, k) => { const it = R.slots[k]; return it ? a + T.itemMax(it) * (1 - it.k) * (it.k <= 0 ? RULES.revive : 1) + (it.a != null ? (1 - it.a) * RULES.ammoFull : 0) : a; }, 0);   // 整備前：手上的廢料 vs 全部修好、補滿要多少
     s.gain += R.scrap - before; s.swaps += R.swaps - sw;
     T.autoFix(R);
     if (T.needBackup(R).length) { backups++; T.giveBackup(R); }
@@ -460,7 +462,7 @@ console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 $
 S.forEach((s, i) => {
   if (!s.n) return;
   const w = Math.max(1, s.win);
-  console.log(`第 ${i + 1} 場（${T.STAGES[i].kind === 'ace' ? '王牌' : '小兵'}）　${s.win}/${s.n} 勝（${p(s.win / s.n)}${s.timeout ? `，時間到 ${s.timeout}` : ''}）　${(s.t / s.n).toFixed(0)} 秒　總耐久：出擊 ${p(s.start / s.n)} → 打完 ${p(s.end / w)} → 整備後 ${p(s.after / w)}　壞 ${(s.broke / w).toFixed(1)} 個　可拿 ${(s.loot / w).toFixed(1)} 個　廢料 +${(s.gain / w).toFixed(0)}　換 ${(s.swaps / w).toFixed(1)} 個　原裝剩 ${(s.orig / w).toFixed(1)}　擊毀 ${JSON.stringify(s.kills)}　拿得到軀幹 ${p(s.torso / Math.max(1, s.aces))}`);
+  console.log(`第 ${i + 1} 場（${T.STAGES[i].kind === 'ace' ? '王牌' : '小兵'}）　${s.win}/${s.n} 勝（${p(s.win / s.n)}${s.timeout ? `，時間到 ${s.timeout}` : ''}）　${(s.t / s.n).toFixed(0)} 秒　總耐久：出擊 ${p(s.start / s.n)} → 打完 ${p(s.end / w)} → 整備後 ${p(s.after / w)}　壞 ${(s.broke / w).toFixed(1)} 個　可拿 ${(s.loot / w).toFixed(1)} 個　廢料 +${(s.gain / w).toFixed(0)}　換 ${(s.swaps / w).toFixed(1)} 個　原裝剩 ${(s.orig / w).toFixed(1)}　擊毀 ${JSON.stringify(s.kills)}　拿得到軀幹 ${p(s.torso / Math.max(1, s.aces))}　整備前廢料 ${(s.have / w).toFixed(0)} / 修滿要 ${(s.need / w).toFixed(0)}${s.salvN ? `　王牌部位剩 ${p(s.salvK / s.salvN)}（兩成以下 ${p(s.salvLow / s.salvN)}）` : ''}`);
 });
 if (full) console.log(`打完的 ${full} 輪：原裝平均剩 ${(origEnd / full).toFixed(1)} 個，完全沒有原裝的 ${zero} 輪`);
 process.exit(0);

@@ -25,7 +25,9 @@ export const RULES = {
   revive: 2, reviveTo: 0.5,   // 修自己壞掉的部位：價格 ×2、一次要修到一半（之後照一般價格）
   ammoFull: 40,     // 任何武器補滿彈藥（從 0 到滿）的廢料；拆掉還有彈藥的武器也照這個 × keep
   gear: 10,         // 拆掉一個晶片 / 主動裝置
-  grunt: 8,         // 王牌戰的每台雜魚（小兵戰不照台數給）
+  grunt: 12,        // 王牌戰的每台雜魚（小兵戰不照台數給）；2026-12-04 8 → 12（試玩：廢料太少）
+  scrapK: 1.5,      // 關卡獎勵的廢料 × 這個（2026-12-04 加：試玩時打完一關，撿到的零件全部拆掉拿去修都還不夠）
+  refurb: 0.4,      // 從王牌身上拿的零件先整修過：耐久 = refurb + (1 − refurb) × 剩下的（剩 5% → 43%）；試玩時常拿到剩 5% 的，修好才能用 → 等於沒用
   powerHp: 60,      // 發電機、噴射器的耐久（只用來算拆掉和修復的價格）
   cap: 2, capCost: [60, 100],   // 庫存格數、每多一格的價格（最多 2 + 2 格）
   backupK: 0.35,    // 備用零件的耐久（真的沒有腳 / 沒有武器可用又付不起時才給）
@@ -124,6 +126,8 @@ export function readBack(R, m) {
 export function lockWin(R, m) { readBack(R, m); m.hpLock = true; }
 
 // ---------- 收穫 ----------
+// 王牌身上拿到的零件整修後剩幾成（壞掉的不會在這裡）
+export const refurbK = k => Math.min(1, RULES.refurb + (1 - RULES.refurb) * Math.max(0, k));
 // infos = 這場擊毀的王牌（onAceDestroyed 的 info）、grunts = 擊毀幾台雜魚；可以拿的放進 R.pool，壞掉的和雜魚直接變廢料
 // reward = 關卡獎勵：抽選在這裡抽（got.drawn = 抽到的）、三選一放進 R.offer 等玩家選（takeOffer）
 export function harvest(R, infos, grunts = 0, reward = null, rand = Math.random) {
@@ -131,7 +135,7 @@ export function harvest(R, infos, grunts = 0, reward = null, rand = Math.random)
   R.pool = []; R.offer = []; R.open = true; R.cleared = Math.max(R.cleared, R.stage);
   for (const I of infos) {
     const lo = I.mech.loadout, from = { name: I.name, stage: R.stage }, alive = new Set(I.parts.map(p => p.slot));
-    for (const p of I.parts) if (p.id && PART_SLOTS.includes(p.slot)) R.pool.push(makeItem(kindOf(p.slot), p.id, { k: Math.min(1, p.k), a: p.ammoMax ? p.ammo / p.ammoMax : null, armor: p.armor, skin: p.skin, from }));
+    for (const p of I.parts) if (p.id && PART_SLOTS.includes(p.slot)) R.pool.push(makeItem(kindOf(p.slot), p.id, { k: refurbK(p.k), a: p.ammoMax ? p.ammo / p.ammoMax : null, armor: p.armor, skin: p.skin, from }));
     for (const s of I.lost) { const id = idIn(lo, s); if (id && PART_SLOTS.includes(s)) got.junk += scrapOf(makeItem(kindOf(s), id, { k: 0 })); }
     for (const s of POWER_SLOTS) {
       const id = idIn(lo, s);
@@ -338,7 +342,7 @@ export function makeReward(R, S, mode, used = new Set(), rand = Math.random) {
     const kind = draw(fresh.length ? fresh : kinds), id = draw([...pool[kind]].filter(q => useful(kind, q)));
     parts.push(makeItem(kind, id, { k: kOf(kind), a: kOf(kind), armor: kind === 'chip' || kind === 'device' ? null : draw(['composite', 'ceramic', 'mirror']), from: { name: '關卡獎勵', stage: R.stage } }));
   }
-  return { mode, scrap: Math.round(S.scrap * M.scrap), parts, noDrops: S.kind === 'waves' };
+  return { mode, scrap: Math.round(S.scrap * M.scrap * RULES.scrapK), parts, noDrops: S.kind === 'waves' };
 }
 // 兩條路線各一份：取得方式一定不同
 function makeRewards(R, S, rand) {
