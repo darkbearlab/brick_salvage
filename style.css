@@ -457,4 +457,4 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .lbname { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .lbname input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.35); color: #e8ecf2; font: inherit; }
 @media (max-width: 900px) { #lobby .mpanel { width: 100vw; padding-left: 20px; } #lbSeats { grid-template-columns: 1fr 1fr; } }
-#lbPw.hidden, #mLogin.hidden, #mMain .btn.locked { display: none; }
+#lbPw.hidden, #mMain .btn.hidden, #mMain .btn.locked { display: none; }
