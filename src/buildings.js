@@ -51,7 +51,8 @@ function shapeFloors(list) {
   if (!TOWERS.on) return list;
   return list.map(E => {
     const [c, r, w, h, f] = E, x = Math.sin(c * 127.1 + r * 311.7) * 43758.5453, u = x - Math.floor(x);
-    if (w * h >= 4 && f >= 2 && u < TOWERS.tall) return Object.assign([...E], { 4: TOWERS.min + Math.floor(u / TOWERS.tall * (TOWERS.max - TOWERS.min + 1)) });
+    if (Math.min(w, h) >= 3 && f >= 2 && u < TOWERS.tall)   // 2026-12-06：底面至少 3 × 3 才蓋高樓（不要細長的竹竿樓）
+      return Object.assign([...E], { 4: TOWERS.min + Math.floor(u / TOWERS.tall * (TOWERS.max - TOWERS.min + 1)) });
     if (f >= 2 && u > 1 - TOWERS.low) return Object.assign([...E], { 4: 1 });
     return E;
   });

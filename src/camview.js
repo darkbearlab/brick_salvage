@@ -10,6 +10,8 @@ try { Object.assign(view, JSON.parse(localStorage.getItem(KEY)) ?? {}); view.yaw
 // pref = 玩家在設定裡選的；拼裝連戰一輪中會鎖住視角（lockView），不動 pref、不存檔，離開模式就換回來（unlockView）
 // 2026-12-05 固定俯視、越肩封存（程式留著）：所有模式只用平視追尾；存過的設定也一律換成它
 export const LIVE_VIEWS = ['ac'];
+// 舊視角（俯視、越肩）專用的畫面元素要不要放進場景：地上的鎖定扇形、立體的四角鎖定框、左右雷射瞄準線（2026-12-06 只剩平視追尾 → 全部不放）
+export const OLD_VIEW_FX = LIVE_VIEWS.some(v => v !== 'ac');
 if (!LIVE_VIEWS.includes(view.mode)) view.mode = LIVE_VIEWS[0];
 let pref = view.mode, locked = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode: pref, sens: view.sens, smooth: view.smooth })); } catch { /* 存不了就算了 */ } };

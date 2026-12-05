@@ -553,3 +553,15 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 #dangerFrame { position: absolute; inset: 0; pointer-events: none; z-index: 1; display: none; border: 2px solid var(--danger); box-shadow: inset 0 0 40px rgba(255, 50, 30, .45); }
 #dangerFrame.on { display: block; animation: lwBlink .6s steps(2) infinite; }
 #dangerFrame.crit { animation-duration: .25s; border-width: 3px; }
+/* ---- 戰鬥開始 / 結束（main.js combatMsg）：畫面中上一條細線框的短訊息，約 2 秒 ---- */
+#combatMsg { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); pointer-events: none; z-index: 6; text-align: center; color: var(--hud); opacity: 0; white-space: nowrap; }
+#combatMsg.hidden { display: none; }
+#combatMsg i { display: block; width: 360px; height: 1px; margin: 0 auto; background: linear-gradient(90deg, transparent, currentColor 20%, currentColor 80%, transparent); }
+#combatMsg b { display: block; margin-top: 8px; font: 300 30px/1 var(--hudFont); letter-spacing: .5em; padding-left: .5em; text-shadow: 0 0 10px rgba(140, 220, 255, .5); }
+#combatMsg span { display: block; margin: 6px 0 9px; font: 300 13px/1.2 var(--hudFont); letter-spacing: .35em; color: var(--hudDim); }
+#combatMsg.lost { color: var(--danger); }
+#combatMsg.lost b { text-shadow: 0 0 10px rgba(255, 60, 40, .6); }
+#combatMsg.show { animation: combatMsg 2.2s ease-out forwards; }
+@keyframes combatMsg { 0% { opacity: 0; letter-spacing: 0; } 8% { opacity: 1; } 14% { opacity: .3; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+#combatMsg.show i { animation: combatLine .35s ease-out both; }
+@keyframes combatLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }

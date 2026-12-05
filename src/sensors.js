@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { G, HEADLESS, addMat, angleDiff, camera, scene } from './core.js';
 import { rayBlock } from './arena.js';
+import { OLD_VIEW_FX } from './camview.js';
 import { lensNdc } from './lens.js';
 import { wantsLock } from './mech.js';
 import { burnLockK } from './status.js';
@@ -21,7 +22,7 @@ export const sensors = { locks: [], progress: new Map(), head: null, seenT: new 
 export const sensorView = { flat: false, yaw: 0 };
 let shown = true;
 const fanG = HEADLESS ? null : new THREE.Group();
-if (fanG) scene.add(fanG);
+if (fanG && OLD_VIEW_FX) scene.add(fanG);   // 只有舊視角用得到（camview.js OLD_VIEW_FX）
 let fanKey = '';
 function buildFan(arc, range) {
   fanG.clear();
@@ -151,6 +152,7 @@ export function drawSensors(p) {
     if (!t.alive || prog <= 0 || !live.has(t)) { scene.remove(m.h); m.mat.dispose(); lockMarks.delete(t); }
   }
   for (const t of live) {
+    if (!OLD_VIEW_FX) continue;   // 立體的四角鎖定框：只有舊視角用（平視追尾畫在畫面上，hudlock.js）
     const prog = sensors.progress.get(t), m = markFor(t), locked = sensors.locks.includes(t);
     m.h.visible = !sensorView.flat;   // 平視追尾：改畫在畫面上（hudlock.js 仿真實的鎖定符號）
     m.h.position.set(t.x, sensorView.flat ? 1.2 * (t.k ?? 1) + (t.flyH ?? 0) : 0, t.z);

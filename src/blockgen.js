@@ -126,7 +126,7 @@ export function thMapDef(id) {
 }
 export const thMapId = (key, seed) => `${key}#${seed >>> 0}`;
 const TH_SIZES = {
-  b: [[3, 3], [2, 4], [4, 2], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [2, 2], [6, 2], [2, 6]],
+  b: [[3, 3], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [5, 4], [4, 4], [2, 2], [3, 2], [2, 3]],   // 2026-12-06 拿掉 2 × 4、2 × 6 這種很細長的（長邊最多是短邊的 1.7 倍）
   v: [[4, 4], [6, 4], [4, 6], [8, 5], [5, 8], [3, 12], [12, 3], [10, 4], [4, 10]],
   r: [[2, 2], [3, 2], [2, 3], [3, 3], [4, 3]],
 };
@@ -160,7 +160,8 @@ function arenaOnce(T) {
   const put = { b: [], v: [], r: [] }, all = [];
   const start = [W / 2 - T.side - T.clearW, H / 2 - T.clearH, T.clearW * 2, T.clearH * 2];   // 出發點的空地
   const keep = T.center ? [[W / 2 - T.center, H / 2 - T.center, T.center * 2, T.center * 2]] : [start, flip([...start, 0, 0])];
-  if (!T.center) { const mid = [W / 2 - 1, H / 2 - 4, 2, 8, 3, 1]; put.b.push(mid); all.push(mid); }
+  if (!T.center) { const mid = [W / 2 - 2, H / 2 - 4, 4, 8, 3, 1];   // 正中央擋火力巷的那棟：2 × 8 → 4 × 8（不要太細長）
+    put.b.push(mid); all.push(mid); }
   const want = { b: T.fill, v: T.pits, r: T.rocks };
   for (const k of [T.first, ...['b', 'v', 'r'].filter(q => q !== T.first)]) {
     let area = put[k].reduce((a, o) => a + o[2] * o[3], 0);

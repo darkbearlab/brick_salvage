@@ -49,7 +49,7 @@ import { loadRecords, saveRecord } from './threcords.js';
 import { FORCES, groupSpots, resupply, startWaves, stepWaves, waveDiff, waveUnits } from './thwaves.js';
 import { useLegacy } from './legacy.js';
 import { setPilot } from './pilot.js';
-import { flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
+import { OLD_VIEW_FX, flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
 
@@ -92,7 +92,9 @@ function spawnPlayer(x = PLAYER_START.x, z = PLAYER_START.z, yaw = Math.PI, lo =
   };
   return player;
 }
-const guides = { L: makeLaser(0xff3a3a, 0xff9a9a), R: makeLaser(0x3aff6a, 0xa0ffb8) };   // 左右瞄準雷射：照飛機翼尖的航行燈（左紅、右綠）
+// 2026-12-06：只剩平視追尾（準星）→ 雷射不放進場景（camview.js OLD_VIEW_FX）
+const NO_LASER = { g: { visible: false } };
+const guides = OLD_VIEW_FX ? { L: makeLaser(0xff3a3a, 0xff9a9a), R: makeLaser(0x3aff6a, 0xa0ffb8) } : { L: NO_LASER, R: NO_LASER };   // 左右瞄準雷射：照飛機翼尖的航行燈（左紅、右綠）
 // 演出用的覆蓋層：出現時 CSS 動畫淡入；收起來先淡出（.fadeout）再藏（now = 直接藏）
 function fxShow(id) { const el = $(id); clearTimeout(el.fadeT); el.classList.remove('hidden', 'fadeout'); }
 function fxHide(id, now = false) {
@@ -136,6 +138,7 @@ function resetWorld(map = null) {
   clearWrecks(); clearHusks(); setHuskLayer(0); clearCasings();
   clearPickups();
   clearProps();
+  resetCombatState();   // 戰鬥開始 / 結束的狀態、傷害鎖
   scatterClutter(isBuilding);   // 路邊可以踩扁的東西、清掉腳印（clutter.js，只有畫面）
   $('boss').classList.add('hidden'); $('prompt').classList.add('hidden'); fxHide('warning', true); fxHide('bossIntro', true);
   fxHide('warpFade');   // 傳送進下一關：白畫面在新地圖上淡掉
@@ -265,6 +268,27 @@ function updateThWaves(dt) {
   if (show) $('thWave').textContent = [W && `第 ${W.i} / ${W.waves.length} 波・敵人 ${enemies.filter(e => e.alive).length}`, TH.auto && '自動駕駛中・Esc 可以接手'].filter(Boolean).join('　');
 }
 // 全部波次都投入、場上沒有敵人 = 過關
+// ---------- 戰鬥開始 / 結束（2026-12-06）：畫面中間一條短暫的訊息；結束時鎖住傷害和操作 ----------
+// 拼裝連戰、對戰：玩家落地、場上有敵人 = 開始；MODE.result 有了 = 結束 → G.combatLock（mech.js hitMech / damagePart 不再扣血）、玩家站著不動、敵人停火
+const COMBAT_MODES = new Set(['theseus', 'duel']);
+let combatState = 'idle';
+const IDLE_FRAME = p => ({ mx: 0, mz: 0, aimYaw: p.torsoYaw, aim: null, fire: {}, ready: {}, boost: null, hold: false });
+function resetCombatState() { combatState = 'idle'; G.combatLock = false; $('combatMsg').className = 'hidden'; }
+function combatMsg(title, sub, cls) {
+  const el = $('combatMsg');
+  el.innerHTML = `<i></i><b>${title}</b><span>${sub}</span><i></i>`;
+  el.className = ''; void el.offsetWidth; el.className = `show ${cls}`;
+}
+function updateCombatState(watching) {
+  if (watching || !COMBAT_MODES.has(MODE.name) || garage.open) return;
+  if (combatState === 'idle' && !MODE.result && player.alive && !player.drop && enemies.some(e => e.alive)) {
+    combatState = 'on'; combatMsg('COMBAT OPEN', '戰鬥開始', 'go'); sfx.lock?.();
+  } else if (combatState === 'on' && MODE.result) {
+    combatState = 'over'; G.combatLock = true; AI.passive = true;
+    const win = MODE.result === 'win';
+    combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? '戰鬥結束・目標全數擊破' : '戰鬥結束・機體失去戰鬥能力', win ? 'end' : 'lost');
+  }
+}
 function thCheckWin() {
   if (MODE.result || !player.alive || enemies.some(o => o.alive) || TH.waves && !TH.waves.done) return;
   MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true;   // sweep：清掉還在飛的、地上的火（贏了才被炸死很冤）
@@ -1823,6 +1847,7 @@ function viewExtents() {
 // ---------- 主迴圈 ----------
 const TICK = location.search.includes('tick');
 const nextFrame = TICK ? cb => setTimeout(() => cb(performance.now()), 16) : requestAnimationFrame;
+let lensNow = false;
 let last = performance.now(), lastLocks = 0, garageK = 0, watchK = 1, killK = 0, shK = 0, shDead = false, introK = false;   // shDead：越肩時被擊毀了（還沒重新出擊）；introK：這次特寫是頭目登場； shK：越肩（滑鼠轉向）鏡頭的混合比例
 function frame(t) {
   nextFrame(frame);
@@ -1876,7 +1901,7 @@ function step(t) {
   updatePointerLock(playing && !watching && !garage.open && !G.paused && !panelOpen() && !settingsOpen() && player.alive && !MODE.result && input.source === 'mouse');
   if (playing && !watching && !garage.open) updateAim(raw, dt);
   else if (autoTarget()) clearAuto(player);
-  $('lockDot').classList.toggle('hidden', !(turning() && autoOn() && playing && !watching && player.alive && !garage.open && !G.paused && !input.freeAim));   // 滑鼠轉向：畫面中間的小點（鎖最靠近它的）
+  $('lockDot').classList.toggle('hidden', !(!flatView() && turning() && autoOn() && playing && !watching && player.alive && !garage.open && !G.paused && !input.freeAim));   // 滑鼠轉向：畫面中間的小點（鎖最靠近它的）
   if (MODE.name === 'online' && !$('lobby').classList.contains('hidden')) renderLobby();
   if (dt > 0 && MODE.name === 'online') {
     // 線上據點戰（src/online.js）：規則在伺服器跑；這裡送操作、預測自己的移動、對上其他機體、畫子彈 / 殘骸 / 建築
@@ -1894,9 +1919,11 @@ function step(t) {
     if (TH?.sweep) { TH.sweep = false; clearShots(); clearStatus(player); }
     if (watching) { /* 沒有玩家 */ }
     else if (player.alive && player.drop) updateDrop(player, dt, { x: player.x, z: player.z, alive: false });   // 空投中（拼裝連戰）
+    else if (player.alive && G.combatLock) applyFrame(player, IDLE_FRAME(player), dt);   // 戰鬥結束：操作鎖住（站著、不開火）
     else if (player.alive && player.ai && MODE.name === 'theseus') thAutoStep(dt);   // 自動駕駛（拼裝連戰）
     else if (player.alive) applyFrame(player, localFrame(), dt);   // 本地玩家的控制器：鍵盤 / 手把 → 操作幀 → 執行器（control.js）
     else if (MODE.name === 'sandbox' && (respawnT -= dt) <= 0) { spawnPlayer(); toast('重新出擊'); }
+    updateCombatState(watching);
     if (MODE.name === 'endless') updateEndless(dt);
     if (MODE.name === 'theseus') updateThWaves(dt);
     if (MODE.name === 'explore') updateExplore(dt);
@@ -1967,7 +1994,7 @@ function step(t) {
         const a = armState(player, slot), on = !!L.o?.alive && reach >= (L.rem ?? 0) - (L.o.r ?? 0.8);
         const d = on ? L.rem : Math.min(reach, Math.max(6, Math.hypot(aimPoint.x - mz.x, aimPoint.z - mz.z))), y = on ? mz.y + L.sl * d : Math.max(1.1, mz.y + L.sl * d);
         retW[side] = { x: mz.x + L.dx * d, y, z: mz.z + L.dz * d, st: a && (a.over || a.lost) ? 'off' : on ? 'on' : 'idle' };
-      } else { setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, reach, mz.y, 0.3, 0.03, L.sl); retW[side] = null; }
+      } else if (OLD_VIEW_FX) { setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, reach, mz.y, 0.3, 0.03, L.sl); retW[side] = null; }
     } else { guides[side].g.visible = false; retW[side] = null; }
   }
 
@@ -2099,7 +2126,8 @@ function step(t) {
   }
   const fovW = lensFov(FEEL.fov + (acK > 0.5 && playing && player.alive && (player.glide || player.sliding) ? FEEL.glideFov : 0), acK > 0.5);   // 魚眼：視角照比例開大（post.js）
   if (Math.abs(camera.fov - fovW) > 0.01) { camera.fov += (fovW - camera.fov) * (1 - Math.exp(-(fovW > camera.fov ? 5 : 2.5) * raw)); camera.updateProjectionMatrix(); }
-  sensorView.flat = acK > 0.5; sensorView.yaw = view.yaw;
+  // flat = 這個模式的畫面元素用平視追尾那套（看模式，不看鏡頭混到哪：出擊、特寫時鏡頭還在轉也不會閃出舊的扇形 / 雷射）；lensNow = 鏡頭真的在平視位置才開魚眼
+  sensorView.flat = flatView() || acK > 0.5; sensorView.yaw = view.yaw; lensNow = acK > 0.5;
   // 機體和鏡頭之間擋住視線的岩塊：半透明（主要是越肩鏡頭低的時候；俯視時很高的崖壁也會用到）
   const seeMe = playing && !watching && (player.alive || shoulder) && !garage.open;
   const see = shoulder && kc && !introK ? killCam : player;   // 越肩的擊墜特寫：看得到被擊毀的那台
@@ -2181,7 +2209,7 @@ function step(t) {
     const panelPx = garage.open ? Math.min(820, innerWidth * 0.66) : $('menu').classList.contains('hidden') && $('duel').classList.contains('hidden') ? 0 : Math.min(560, innerWidth * 0.5);
     showMech(player.model.root); updateShowroom(raw, player.x, player.z, panelPx);
   } else hideMech(scene, player && mechs.includes(player) ? player.model.root : null);   // 觀戰已經把玩家移出場上（removeMech）：展示空間裡的模型直接丟掉，不要搬回戰場（以前會站在地圖中央）
-  renderFrame(showOn ? showScene : scene, showOn ? showCam : camera, !showOn && sensorView.flat);   // 模型桌後製（src/post.js），O 鍵開關
+  renderFrame(showOn ? showScene : scene, showOn ? showCam : camera, !showOn && lensNow);   // 模型桌後製（src/post.js），O 鍵開關
 }
 addEventListener('pointerdown', unlockAudio);
 // 面板上的按鈕可以用數字鍵選（1 = 第一個）
