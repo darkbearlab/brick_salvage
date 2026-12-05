@@ -18,12 +18,12 @@ const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
-const { applyHeavy, packUnits } = await import('../../src/heavy.js');
+const { applySwarm, applyHeavy, packUnits } = await import('../../src/heavy.js');
 const { TH_MAPS, TH_TERRAINS, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { setPilot } = await import('../../src/pilot.js');
 const T = await import('../../src/theseus.js');
-applyHeavy();
+applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 // --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
 if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });
 

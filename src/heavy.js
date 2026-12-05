@@ -7,6 +7,7 @@
 import { BAL, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
+import { WAVE } from './thwaves.js';
 
 export const HEAVY = {
   bulletSpeedK: 2,      // 實彈（kind 'bullet'）飛行速度倍率；飛行時間同時減半 → 射程不變
@@ -24,6 +25,10 @@ export const HEAVY = {
     shotgun_l: { interval: 0.85 },
   },
   packSquadMax: 3,      // 每隊最多幾台：遠征的小隊、雜魚包（觀戰、模擬 squad:）；2026-11-26 從 2 拉回 3（散開部署之後一包 9 台）
+  // 弱小兵海（2026-12-05，只有拼裝連戰：main.js thWorld / startStageWatch 呼叫 applySwarm；docs/SWARM_TEST.md 的 denseSoft）
+  //   小兵血量 ×0.35、傷害 ×0.2（武器還是制式版，只是打得輕）；場上剩 left 台就放下一波（原本 1）、同時最多 cap 台（原本 8）
+  //   台數在 theseus.js STAGES（約 3 倍）；模擬：同時約 9 台、每分鐘擊毀約 40（原本 4 台、20～25），失去耐久跟原本差不多
+  swarm: { hpMul: 0.35, dmgK: 0.2, left: 4, cap: 18 },
 };
 
 // 雜魚重整（新數值）：照射程分
@@ -112,10 +117,20 @@ export function applyHeavy() {
   set(AI_TUNE, 'gruntLanes', true); // 雜魚小隊分三路接近（ai.js laneGoal）
   set(AI_TUNE, 'discipline', true); // 王牌的紀律：武器照期望傷害選、推進要有理由、減員（集火殘血、換血虧了退掩體）
 }
+// 要在 applyHeavy() 之後呼叫；clearHeavy() 一起還原
+export function applySwarm() {
+  if (!saved || swarmOn) return;
+  swarmOn = true;
+  set(AI_TUNE, 'gruntHpMul', HEAVY.swarm.hpMul);
+  set(AI_TUNE, 'gruntDmgK', HEAVY.swarm.dmgK);
+  set(WAVE, 'left', HEAVY.swarm.left);
+  set(WAVE, 'cap', HEAVY.swarm.cap);
+}
+let swarmOn = false;
 export function clearHeavy() {
   if (!saved) return;
   for (let i = saved.length - 1; i >= 0; i--) { const [o, k, v, had] = saved[i]; if (had) o[k] = v; else delete o[k]; }   // 原本沒有的欄位（新加的雜魚、小隊）整個拿掉
-  saved = null;
+  saved = null; swarmOn = false;
 }
 export const heavyOn = () => !!saved;
 // 雜魚包（觀戰、模擬 squad:）的成員：新數值下每隊最多 packSquadMax 台

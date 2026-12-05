@@ -25,7 +25,7 @@ export const RULES = {
   revive: 2, reviveTo: 0.5,   // 修自己壞掉的部位：價格 ×2、一次要修到一半（之後照一般價格）
   ammoFull: 40,     // 任何武器補滿彈藥（從 0 到滿）的廢料；拆掉還有彈藥的武器也照這個 × keep
   gear: 10,         // 拆掉一個晶片 / 主動裝置
-  grunt: 12,        // 王牌戰的每台雜魚（小兵戰不照台數給）；2026-12-04 8 → 12（試玩：廢料太少）
+  grunt: 6,         // 王牌戰的每台雜魚（小兵戰不照台數給）；2026-12-04 8 → 12（試玩：廢料太少）；2026-12-05 12 → 6（弱小兵海：王牌戰的雜魚變兩倍，總量不變）
   scrapK: 1.5,      // 關卡獎勵的廢料 × 這個（2026-12-04 加：試玩時打完一關，撿到的零件全部拆掉拿去修都還不夠）
   refurb: 0.4,      // 從王牌身上拿的零件先整修過：耐久 = refurb + (1 − refurb) × 剩下的（剩 5% → 43%）；試玩時常拿到剩 5% 的，修好才能用 → 等於沒用
   powerHp: 60,      // 發電機、噴射器的耐久（只用來算拆掉和修復的價格）
@@ -336,16 +336,18 @@ export const canLaunch = R => !R.open && armed(R);
 // kind 'ace' 王牌戰：tiers 從哪幾階的王牌挑（parts.js CQ_ACES 的 tier）、aces 幾台、grunts 幾台雜魚
 //   diff 王牌戰的難度（ai.js DIFFS）
 // 兩種都有：tier 關卡獎勵的零件最高到第幾階、scrap 關卡獎勵的基本廢料
+// 2026-12-05 弱小兵海（docs/SWARM_TEST.md 的 denseSoft）：小兵血少、傷害低（heavy.js applySwarm），數量約 3 倍：每波台數 ×2（2～3 → 4～6）、波數 ×1.5、王牌戰的雜魚 ×2
+//   之前：波數 3 / 4 / 4 / 4 / 5 / 5、每波 2～3 台、王牌戰雜魚 2 / 2 / 1
 export const STAGES = [
-  { kind: 'waves', tier: 1, power: 0, scrap: 110, waves: 3, size: [2, 3] },
-  { kind: 'waves', tier: 1, power: 0.05, scrap: 150, waves: 4, size: [2, 3] },
-  { kind: 'ace', tier: 1, tiers: [1], scrap: 60, aces: 1, diff: 'easy', grunts: 2 },
-  { kind: 'waves', tier: 2, power: 0.1, scrap: 150, waves: 4, size: [2, 3] },
-  { kind: 'waves', tier: 2, power: 0.12, scrap: 150, waves: 4, size: [2, 3] },
-  { kind: 'ace', tier: 2, tiers: [1, 2], scrap: 80, aces: 1, diff: 'normal', grunts: 2 },
-  { kind: 'waves', tier: 2, power: 0.15, scrap: 185, waves: 5, size: [2, 3] },
-  { kind: 'waves', tier: 3, power: 0.2, scrap: 185, waves: 5, size: [2, 3] },
-  { kind: 'ace', tier: 3, tiers: [1, 2], scrap: 100, aces: 2, diff: 'normal', grunts: 1 },
+  { kind: 'waves', tier: 1, power: 0, scrap: 110, waves: 5, size: [4, 6] },
+  { kind: 'waves', tier: 1, power: 0.05, scrap: 150, waves: 6, size: [4, 6] },
+  { kind: 'ace', tier: 1, tiers: [1], scrap: 60, aces: 1, diff: 'easy', grunts: 4 },
+  { kind: 'waves', tier: 2, power: 0.1, scrap: 150, waves: 6, size: [4, 6] },
+  { kind: 'waves', tier: 2, power: 0.12, scrap: 150, waves: 6, size: [4, 6] },
+  { kind: 'ace', tier: 2, tiers: [1, 2], scrap: 80, aces: 1, diff: 'normal', grunts: 4 },
+  { kind: 'waves', tier: 2, power: 0.15, scrap: 185, waves: 8, size: [4, 6] },
+  { kind: 'waves', tier: 3, power: 0.2, scrap: 185, waves: 8, size: [4, 6] },
+  { kind: 'ace', tier: 3, tiers: [1, 2], scrap: 100, aces: 2, diff: 'normal', grunts: 2 },
 ];
 const GRUNT_POOL = ['scout', 'trooper', 'brawler', 'marksman'];
 const shuffle = (L, rand) => { const a = L.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };

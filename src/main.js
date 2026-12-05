@@ -9,7 +9,7 @@ import { TH_MAPS, TH_TERRAINS, bigArena, conquestArena, theseusMap } from './blo
 import { clearConquest, conquestDeath, cqState, drawOverview, overviewStats, conquestHud, tierBars, focusMech, cqPickInfo, cqSpawnAt, cqJoin, updateOrderMark, ROLE_NAME, startConquestMirror, cqMirrorUpdate, postUpdate as cqPost, preUpdate as cqPre, setFocus, startConquest, teamList, updateConquest } from './conquest.js';
 import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
-import { HEAVY, applyHeavy, clearHeavy, packUnits } from './heavy.js';
+import { HEAVY, applyHeavy, applySwarm, clearHeavy, packUnits } from './heavy.js';
 import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
@@ -188,7 +188,7 @@ function startTheseus() {
 // 兩場之間和戰鬥共用：換到這個模式的場地、數值和這一輪的視角
 function thWorld(map = TH.map ?? 'ace') {
   TH.map = map;   // 兩場之間留在上一場的地圖
-  resetWorld(theseusMap(map)); applyHeavy();
+  resetWorld(theseusMap(map)); applyHeavy(); applySwarm();   // 弱小兵海：只有拼裝連戰
   MODE.name = 'theseus';
   G.noCrashDmg = true;
   lockView(TH.R.view);
@@ -312,7 +312,7 @@ function startStageWatch(fresh = false) {
   R.stage = (round - 1) % TR.RULES.stages + 1;
   applyHeavy();   // 小隊的兵種要先換成新數值的，才能抽分波
   const opts = TR.choices(R), c = opts[Math.floor(Math.random() * opts.length)], waves = c.kind === 'waves';
-  resetWorld(theseusMap(c.map)); applyHeavy();
+  resetWorld(theseusMap(c.map)); applyHeavy(); applySwarm();
   MODE.name = 'watch'; MODE.kind = 'brainpack'; MODE.round = round; MODE.score = score;
   G.noCrashDmg = true;
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];

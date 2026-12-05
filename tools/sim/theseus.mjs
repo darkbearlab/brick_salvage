@@ -17,13 +17,13 @@ const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
-const { applyHeavy } = await import('../../src/heavy.js');
+const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
 const { TH_ARENA, TH_MAPS, TH_TERRAINS, theseusArena, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const T = await import('../../src/theseus.js');
 const { RULES } = T;
-applyHeavy();
+applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
@@ -155,7 +155,7 @@ async function rulesTest() {
     check('王牌戰是少數，每 3 場一場（第 3、6、9 場）', kinds === 'wwAwwAwwA' && T.STAGES.length === RULES.stages, kinds);
     check('王牌戰：兩組不同的王牌', okAce, R.used.join('、'));
     check('小兵戰：兩組的部隊類型和地形都不同、沒有王牌、不會連續同一張地圖', okWave && !same);
-    check('路線記得小兵戰的部隊、地圖、波數、台數', R.route.length === 9 && R.route[0].force in FORCES && R.route[0].waves === 3 && R.route[0].grunts >= 6 && R.route[2].aces.length === 1);
+    check('路線記得小兵戰的部隊、地圖、波數、台數', R.route.length === 9 && R.route[0].force in FORCES && R.route[0].waves === T.STAGES[0].waves && R.route[0].grunts >= 6 && R.route[2].aces.length === 1);
   }
   { // 關卡獎勵：每一關、兩條路線都有；取得方式不同；零件照規則
     let bad = 0, sameMode = 0, dupIn = 0, useless = 0, tierBad = 0, gearBad = 0, none = 0, share = 0, n = 0; const modes = {}, kinds = {};
@@ -227,7 +227,9 @@ async function rulesTest() {
     }
     const avg = sizes.map(a => a.reduce((x, y) => x + y, 0) / a.length);
     check('每一波的台數、小隊、陣型都照設定', !bad, `${n} 場、陣型 ${forms.size} 種、兵種 ${units.size} 種`);
-    check('所有陣型都會出現；每一波換方向（至少差 60 度）', forms.size === Object.keys(FORMS).length && turn > Math.PI / 3, `最少差 ${(turn * 57.3).toFixed(0)}°`);
+    // 一批最多 3 台 → 每波台數超過 3 就不會用單一方向（2026-12-05 弱小兵海之後每波 4～6 台）
+    const fits = Object.keys(FORMS).filter(f => FORMS[f].groups.length * 3 >= Math.min(...T.STAGES.filter(S => S.kind === 'waves').map(S => S.size[0])));
+    check('放得下的陣型都會出現；每一波換方向（至少差 60 度）', fits.every(f => forms.has(f)) && turn > Math.PI / 3, `最少差 ${(turn * 57.3).toFixed(0)}°`);
     check('越後面的波越多台', avg.at(-1) > avg[0] + 0.6 * (T.STAGES[7].size[1] - T.STAGES[7].size[0]), avg.map(v => v.toFixed(1)).join(' → '));
     check('小兵戰沒有封存的小隊和砲塔', ![...units].some(u => ['turret', 'pyro', 'igniter', 'needler', 'spitter'].includes(u)));
   }

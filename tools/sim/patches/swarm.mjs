@@ -2,6 +2,7 @@
 // 用法（stagelab.mjs / theseus.mjs）：--swarm 組名 [--aces keep|last|one]
 //   組名（SWARM）：hp 小兵血量倍率、dmg 小兵傷害倍率、low 武器換回低階版（_l）、size 每波台數倍率、waves 波數倍率、cap 同時在場上限、left 場上剩幾台就放下一波、scrap 每台小兵的廢料倍率
 //   --aces：keep 照舊（第 3、6、9 關王牌）；last 只剩第 9 關（第 3、6 關改成小兵戰）；one 再把第 9 關改成 1 台王牌 + 一群小兵
+// 2026-12-05 已經把 denseSoft 導入遊戲（heavy.js applySwarm、theseus.js STAGES）：模擬一開始就是 denseSoft，再加 --swarm 會疊上去；這些數字是在導入前的數值上量的
 // 要在 applyHeavy() 之後呼叫（heavy.js 會把小兵武器換成制式版）
 import { AI_TUNE } from '../../../src/ai.js';
 import { GRUNTS_LOW, WEAPONS } from '../../../src/parts.js';
