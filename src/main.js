@@ -1586,7 +1586,7 @@ function autoScore(e) {
 function updateAim(raw, dt) {
   updateLook(raw);
   aimYaw = lookYaw; aimPoint = lookPoint;
-  if (player.ai) return;   // 自動駕駛：右手自己追目標（pilot.js），不吃滑鼠
+  if (player.ai) { if (turning()) lookYaw = player.torsoYaw; return; }   // 自動駕駛：右手自己追目標（pilot.js），不吃滑鼠；滑鼠轉向的鏡頭跟著 AI 的上半身
   player.armTrack = autoOn();
   if (player.armTrack && player.alive && !input.freeAim) updateAuto(player, enemies, autoScore, dt); else clearAuto(player);
   if (turning()) {
@@ -1753,7 +1753,21 @@ const CAM_SPRING = [10, 6.5, 4.2];
 let camYawV = 0;
 const NO_FADE = new Set();
 // 平視追尾（view.mode 'ac'，2026-12-05）：鏡頭在上半身正後方 back 格、高 up 格，看著前方 ahead 格、高 lookY 的點（幾乎平視）
-const AC_CAM = { back: 6.6, up: 3.1, ahead: 16, lookY: 1.5 };
+// 平視追尾的武器準星（左右各一個，同一個顏色；左邊的在圓的左邊多一根短線、右邊的在右邊）：白 = 瞄著但線上沒有敵人、紅 = 會打到敵人、灰虛線 = 手臂轉不到
+const retW = { L: null, R: null }, retV = new THREE.Vector3();
+function drawReticles(show) {
+  if (show) camera.updateMatrixWorld();
+  for (const side of ['L', 'R']) {
+    const el = $('ret' + side), w = retW[side];
+    if (!show || !w) { el.classList.add('hidden'); continue; }
+    retV.set(w.x, w.y, w.z).project(camera);
+    if (retV.z > 1) { el.classList.add('hidden'); continue; }
+    el.className = `ret ${w.st}`;
+    const M = 16;   // 跑出畫面：貼在邊上（知道手臂指著哪一邊）
+    el.style.left = `${Math.max(M, Math.min(innerWidth - M, (retV.x + 1) / 2 * innerWidth))}px`; el.style.top = `${Math.max(M, Math.min(innerHeight - M, (1 - retV.y) / 2 * innerHeight))}px`;
+  }
+}
+const AC_CAM = { back: 8.6, up: 3.7, ahead: 18, lookY: 1.5 };   // 2026-12-05 試玩：再往後拉一點
 const SH_PITCH = 0.663, CHASE_PITCH = 0.61, SH_DIST = 0.55, SH_FOOT = 0.9, SH_BACK = 5;   // SH_BACK：越肩照鎖定距離算好之後，再往後拉幾格（2026-12-01）
 //   // SH_FOOT：越肩時腳底在畫面的哪裡（1 = 下緣，0.9 ≈ 離下緣 5% 畫面高）
 // 越肩鏡頭（滑鼠轉向）：仰角 38°（2026-12-01 從 35° 抬高一點）、距離 0.55 倍；據點戰觀戰的追尾鏡頭維持 35°（CHASE_PITCH）
@@ -1927,9 +1941,17 @@ function step(t) {
       // 子彈、光束照模型判定時會往目標收攏（weapons.js aimLine）：瞄準線跟著一樣斜（散布不畫）
       const mz = muzzleOf(player, slot), kind = g.def.kind, f = facing(player);   // 會自己瞄準的手臂：就是手臂的方向
       const L = armState(player, slot) || kind === 'bullet' || kind === 'beam' || kind === 'pulse' ? aimLine(player, mz, kind === 'pulse' ? null : aimPoint, g.def.hit, slot) : { dx: f.x, dz: f.z, sl: 0 };
-      const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22;
-      setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, rayBlock(mz.x, mz.z, L.dx, L.dz, len), mz.y, 0.3, 0.03, L.sl);
-    } else guides[side].g.visible = false;
+      const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22, reach = rayBlock(mz.x, mz.z, L.dx, L.dz, len);
+      if (sensorView.flat) {
+        // 平視追尾：不畫雷射，改成這把武器自己的準星（drawReticles）：落在這條線會打到的地方
+        //   on = 線上有敵人、中間沒被牆擋；off = 手臂轉不到 / 追丟了；其他 = idle
+        guides[side].g.visible = false;
+        //   沒有敵人時：放在瞄準點那麼遠（被牆擋就停在牆上），高度不低於腰（不然斜線一下就落到腳邊）
+        const a = armState(player, slot), on = !!L.o?.alive && reach >= (L.rem ?? 0) - (L.o.r ?? 0.8);
+        const d = on ? L.rem : Math.min(reach, Math.max(6, Math.hypot(aimPoint.x - mz.x, aimPoint.z - mz.z))), y = on ? mz.y + L.sl * d : Math.max(1.1, mz.y + L.sl * d);
+        retW[side] = { x: mz.x + L.dx * d, y, z: mz.z + L.dz * d, st: a && (a.over || a.lost) ? 'off' : on ? 'on' : 'idle' };
+      } else { setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, reach, mz.y, 0.3, 0.03, L.sl); retW[side] = null; }
+    } else { guides[side].g.visible = false; retW[side] = null; }
   }
 
   // 鏡頭：跟著玩家、往瞄準方向偏；整備時拉近、讓機體在畫面左邊；主選單拉近看機體
@@ -2071,6 +2093,7 @@ function step(t) {
   }
   camera.lookAt(lkX, lkY, lkZ);
   drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
+  drawReticles(sensorView.flat && playing && !watching && !garage.open && !G.paused && player.alive);
   lastCd = cd; camLook.set(camTarget.x + ox, 0, camTarget.z + oz);
   sun.position.set(camTarget.x - 8, 22, camTarget.z + 6);
   sun.target.position.set(camTarget.x, 0, camTarget.z);
