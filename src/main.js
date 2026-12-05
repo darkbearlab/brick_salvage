@@ -1942,7 +1942,8 @@ function step(t) {
       const mz = muzzleOf(player, slot), kind = g.def.kind, f = facing(player);   // 會自己瞄準的手臂：就是手臂的方向
       const L = armState(player, slot) || kind === 'bullet' || kind === 'beam' || kind === 'pulse' ? aimLine(player, mz, kind === 'pulse' ? null : aimPoint, g.def.hit, slot) : { dx: f.x, dz: f.z, sl: 0 };
       const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22, reach = rayBlock(mz.x, mz.z, L.dx, L.dz, len);
-      if (sensorView.flat) {
+      if (sensorView.flat && slot.startsWith('back')) { guides[side].g.visible = false; retW[side] = null; }   // 背部武器（飛彈等）靠 FCS 鎖定框，不畫準星
+      else if (sensorView.flat) {
         // 平視追尾：不畫雷射，改成這把武器自己的準星（drawReticles）：落在這條線會打到的地方
         //   on = 線上有敵人、中間沒被牆擋；off = 手臂轉不到 / 追丟了；其他 = idle
         guides[side].g.visible = false;
