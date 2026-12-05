@@ -19,7 +19,9 @@ const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy, packUnits } = await import('../../src/heavy.js');
-const { TH_MAPS, TH_TERRAINS, theseusMap } = await import('../../src/blockgen.js');
+const { TH_MAPS, TH_TERRAINS, thMapId, theseusMap } = await import('../../src/blockgen.js');
+// 2026-12-06 起每一關的地圖是隨機種子產生的：這裡每個地形輪流用 8 個固定種子（k % 8），結果可以重現
+const mapOf = (key, k) => thMapId(key, 100 + (k % 8));
 const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { setPilot } = await import('../../src/pilot.js');
 const T = await import('../../src/theseus.js');
@@ -93,22 +95,22 @@ function run(group, label, make, lo = BASE) {
 }
 // 標準小兵戰：第 2 階小隊、4 波 × 2～3 台、強度 15%，地圖和部隊輪流
 const STD = { tier: 2, waves: 4, size: [2, 3] }, P0 = 0.15;
-const waves = (spec = STD, power = P0, o = {}) => k => { const f = o.force ?? FKEYS[k % 3]; return { map: o.map ?? WMAPS[(k * 5 + (k / 3 | 0)) % WMAPS.length], diff: waveDiff(DIFFS, power), waves: () => makeWaves(spec, f) }; };
+const waves = (spec = STD, power = P0, o = {}) => k => { const f = o.force ?? FKEYS[k % 3]; return { map: o.map ?? mapOf(WMAPS[(k * 5 + (k / 3 | 0)) % WMAPS.length], k), diff: waveDiff(DIFFS, power), waves: () => makeWaves(spec, f) }; };
 const withForm = (form, spec) => k => { const c = waves()(k); return { ...c, waves: () => { const old = FORCES.mixed.forms; FORCES.mixed.forms = [form]; const W = makeWaves(spec, 'mixed'); FORCES.mixed.forms = old; return W; } }; };
 
 const EXP = {
   base() { T.STAGES.forEach((S, i) => run('base', `第 ${i + 1} 關（${S.kind === 'ace' ? '王牌' : '小兵'}）`, k => {
     if (S.kind === 'waves') return waves(S, S.power)(k);
     const L = CQ_ACES.filter(p => S.tiers.includes(p.tier)), a = [L[k % L.length]]; if (S.aces > 1) a.push(L[(k * 3 + 1) % L.length] === a[0] ? L[(k + 1) % L.length] : L[(k * 3 + 1) % L.length]);
-    return { map: 'ace', diff: DIFFS[S.diff], aces: a, grunts: Array.from({ length: S.grunts }, (_, i) => ['scout', 'trooper', 'brawler', 'marksman'][(k % 3 + i) % 4]) };
+    return { map: mapOf('ace', k), diff: DIFFS[S.diff], aces: a, grunts: Array.from({ length: S.grunts }, (_, i) => ['scout', 'trooper', 'brawler', 'marksman'][(k % 3 + i) % 4]) };
   })); },
   size() { for (const w of [3, 4, 5, 6, 7]) run('waves', `${w} 波 × 2～3 台`, waves({ ...STD, waves: w })); for (const z of [[2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5]]) run('size', `4 波 × ${z.join('～')} 台`, waves({ ...STD, size: z }));
     for (const [w, z] of [[2, [6, 6]], [3, [4, 4]], [4, [3, 3]], [6, [2, 2]]]) run('same12', `同樣 12 台：${w} 波 × ${z[0]} 台`, k => ({ ...waves({ ...STD, waves: w, size: z }, P0, { force: 'mixed' })(k) })); },
   power() { for (const p of [0, 0.15, 0.3, 0.5, 0.75, 1]) run('power', `強度 ${Math.round(100 * p)}%`, waves(STD, p)); for (const t of [1, 2, 3]) run('tier', `第 ${t} 階小隊`, waves({ ...STD, tier: t })); },
   form() { for (const f of Object.keys(FORMS)) run('form', `${FORMS[f].name}（每波 3 台）`, withForm(f, { tier: 2, waves: 4, size: [3, 3] })); },
-  terrain() { for (const t of ['cover', 'chasm', 'mixed']) for (const f of FKEYS) run('terrain', `${TH_TERRAINS[t]}・${FORCES[f].name}`, k => waves(STD, P0, { force: f, map: WMAPS.filter(id => TH_MAPS[id].terrain === t)[k % 2] })(k)); },
+  terrain() { for (const t of ['cover', 'chasm', 'mixed']) for (const f of FKEYS) run('terrain', `${TH_TERRAINS[t]}・${FORCES[f].name}`, k => waves(STD, P0, { force: f, map: mapOf(t, k) })(k)); },
   squad() { for (const s of Object.keys(SQUADS).filter(s => !SQUADS[s].sealed && !SQUADS[s].hold)) { const U = packUnits(SQUADS, s); run('squad', `${SQUADS[s].name}（${U.map(u => gruntOf(u).name + (u.endsWith('*') ? '★' : '')).join('、')}）`, k => ({ map: WMAPS[k % WMAPS.length], diff: waveDiff(DIFFS, P0), waves: [0, 2, 4].map(a => ({ form: 'front', base: a + k, groups: [{ squad: s, units: U, a: a + k, t: 0 }] })) })); } },
-  ace() { for (const P of CQ_ACES) for (const d of ['easy', 'normal']) run('ace', `${P.name}（第 ${P.tier} 階・${DIFFS[d].name}）`, () => ({ map: 'ace', diff: DIFFS[d], aces: [P], grunts: [] })); },
+  ace() { for (const P of CQ_ACES) for (const d of ['easy', 'normal']) run('ace', `${P.name}（第 ${P.tier} 階・${DIFFS[d].name}）`, k => ({ map: mapOf('ace', k), diff: DIFFS[d], aces: [P], grunts: [] })); },
   // 每種零件換到開場機上（全新的），打標準小兵戰；基準 = 開場機
   part() {
     run('part', '開場機（基準）', waves());

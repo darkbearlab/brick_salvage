@@ -13,7 +13,7 @@
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
 import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
-import { TH_MAPS } from './blockgen.js';
+import { TH_MAPS, mapKey, thMapId } from './blockgen.js';
 import { FORCES, makeWaves, waveUnits } from './thwaves.js';
 
 export const RULES = {
@@ -391,15 +391,15 @@ export function takeOffer(R, uid) {
   R.offer = [];
   return it;
 }
-// 每一組 { kind, map（blockgen.js TH_MAPS）, diff, aces, grunts（王牌戰的雜魚）, reward 關卡獎勵, force / waves（小兵戰）}
+// 每一組 { kind, map（blockgen.js：'地形#種子'，每一關都是新產生的一張）, diff, aces, grunts（王牌戰的雜魚）, reward 關卡獎勵, force / waves（小兵戰）}
 export function choices(R, rand = Math.random) {
   const S = STAGES[Math.min(R.stage, STAGES.length) - 1], out = [], seen = new Set(R.used);
   const draw = list => list[Math.floor(rand() * list.length)];
   const rewards = makeRewards(R, S, rand);
   if (S.kind === 'waves') {
-    const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== last), rand);
+    const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== mapKey(last ?? '')), rand);
     const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain);
-    return [a, b].map((map, i) => ({ kind: 'waves', map, power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), reward: rewards[i] }));
+    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), reward: rewards[i] }));
   }
   for (let n = 0; n < 2; n++) {
     const aces = [];
@@ -408,7 +408,7 @@ export function choices(R, rand = Math.random) {
       const P = draw(fresh.length ? fresh : all);
       seen.add(P.name); aces.push(P);
     }
-    out.push({ kind: 'ace', map: 'ace', diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)), reward: rewards[n] });
+    out.push({ kind: 'ace', map: thMapId('ace', Math.floor(rand() * 2 ** 31)), diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)), reward: rewards[n] });
   }
   return out;
 }

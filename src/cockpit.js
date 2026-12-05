@@ -30,7 +30,7 @@ function screenDir(x, y, z) {
 }
 // 從畫面中心往 (dx, dy) 方向，碰到（內縮 EDGE 的）畫面邊框的那一點
 function edgePoint(dx, dy) {
-  const hw = innerWidth / 2 - EDGE, hh = innerHeight / 2 - EDGE;
+  const hw = innerWidth / 2 - EDGE, hh = innerHeight / 2 - (dy > 0 ? 150 : EDGE);   // 下緣多留一點：不要壓到左下的自機資訊
   const k = Math.min(Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity);
   return [innerWidth / 2 + dx * k, innerHeight / 2 + dy * k];
 }
@@ -64,6 +64,7 @@ export function updateCockpit(show, player) {
   for (const s of shots) {
     if (i >= 32) break;
     if (s.target !== player || !(s.kind === 'missile' || s.kind === 'vmissile' || s.kind === 'split')) continue;
+    if (Math.hypot(s.x - player.x, s.z - player.z) > 60) continue;   // 飛遠了（追丟、往外掉）的不算
     if (onScreen(s.x, s.y ?? 1, s.z)) continue;
     put(s.x, s.y ?? 1, s.z, 'msl', Math.hypot(s.x - player.x, s.z - player.z));
   }

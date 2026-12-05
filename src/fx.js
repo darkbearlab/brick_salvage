@@ -242,6 +242,9 @@ export const RAMP = {
   flash: ramp([0xffffff, 0xfff0b0, 0xff9030, 0x000000]),
   flashCore: ramp([0xc8bc9c, 0xc8a050, 0xb05818, 0x000000]),   // 爆炸閃光：比白暗一點（疊在火球上才不會整片死白）
   acid: ramp([0xf0ffd0, 0xb8ff58, 0x68c820, 0x205808, 0x000000]),
+  // 2026-12-06 仿真實的尾焰：噴射推進器 = 藍白色的核心、淡藍、很快變暗（不是橘火）；固體火箭 = 白黃核心、短短一截橘焰
+  jet: ramp([0xffffff, 0xe4f0ff, 0x9cc4ff, 0x4a68d0, 0x141c3a, 0x000000]),
+  rocket: ramp([0xffffff, 0xfff6dc, 0xffd080, 0xff8a30, 0x6a2a10, 0x000000]),
 };
 const rampCache = new Map();
 export function rampOf(hex) {
@@ -462,12 +465,19 @@ function updateCasings(dt) {
   if (caseMesh.instanceColor) caseMesh.instanceColor.needsUpdate = true;
 }
 
-// 推進器火焰
-export function flame(x, y, z, dx, dz) {
+// 推進器 / 火箭的尾焰（2026-12-06 仿真實）
+//   jet（機體的推進器，預設）：藍白色、細一點、很快散掉；離地近的時候把地上的灰塵往外吹（氣流）
+//   rocket（飛彈、火箭彈）：白黃的核心 + 一小截橘焰（煙另外由 weapons.js trail 噴）
+export function flame(x, y, z, dx, dz, kind = 'jet') {
   if (HEADLESS) return;
-  const p = R(5, 9);
-  spawnGlow({ x, y, z, vx: dx * p + R(-1, 1), vy: R(-0.5, 1), vz: dz * p + R(-1, 1), life: R(0.15, 0.28), s0: R(0.14, 0.22), s1: 0,
-    ramp: Math.random() < 0.5 ? RAMP.fire : rampOf(0x60c8ff), drag: 2 });
+  const p = R(5, 9), rocket = kind === 'rocket';
+  spawnGlow({ x, y, z, vx: dx * p + R(-1, 1), vy: R(-0.5, 1), vz: dz * p + R(-1, 1), life: rocket ? R(0.08, 0.16) : R(0.1, 0.2), s0: rocket ? R(0.12, 0.18) : R(0.1, 0.17), s1: 0,
+    ramp: rocket ? RAMP.rocket : RAMP.jet, drag: 2 });
+  // 氣流：推進器朝下 / 往後噴，地上的沙塵被吹開（只有離地不高時）
+  if (!rocket && y < 2.2 && Math.random() < 0.35) {
+    const a = Math.atan2(dz, dx) + R(-0.9, 0.9), sp = R(2.5, 4.5);
+    spawnPuff({ x: x + dx * 0.4, y: 0.12, z: z + dz * 0.4, vx: Math.cos(a) * sp, vy: R(0.1, 0.5), vz: Math.sin(a) * sp, life: R(0.5, 0.9), s: R(0.22, 0.4), c0: 0x9a9284, c1: 0x6a655c, drag: 2.4 });
+  }
 }
 
 const dummy = new THREE.Object3D(), tmpC = new THREE.Color();

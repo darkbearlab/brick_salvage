@@ -107,25 +107,52 @@ export function bigArena(seed = BIG_ARENA_SEED) {
 // 三種障礙：建築（擋移動、視線、子彈，打得壞）、岩石 '#'（一樣擋，打不壞）、坑洞 'v'（只擋移動，子彈和視線過得去；飛的過得去、衝鋒機會摔下去）
 //   fill / pits / rocks = 各佔地圖的幾成（放不下就少一點）；first = 先放哪一種（先放的比較放得滿）
 // 王牌戰（center 沒開）：兩邊出發點（x = ±side, z = 0）清空，正中央一棟長條建築擋住直線火力；小兵戰（center）：玩家在正中央，周圍清空
-// 固定種子 → 每次同一張（有主題的地圖還沒做）
-export const TH_ARENA = { W: 112, H: 84, side: 36, gap: 5, edge: 4, fill: 0.065, pits: 0.025, rocks: 0, first: 'b', seed: 11, clearW: 9, clearH: 13 };
+// 2026-12-06：地圖放大到 144 × 108（敵人變多），每一關用隨機種子產生一張新的（theseus.js choices 給 id = '地形#種子'）
+//   同一個 id 一定是同一張；不給種子（'cover'）= 預設種子；產生出來走不通就換下一個種子重做
+export const TH_ARENA = { W: 144, H: 108, side: 46, gap: 5, edge: 4, fill: 0.065, pits: 0.025, rocks: 0, first: 'b', seed: 11, clearW: 9, clearH: 13 };
 const TH_WAVE = { ...TH_ARENA, center: 9 };
 export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形' };
 export const TH_MAPS = {
   ace: { ...TH_ARENA, terrain: 'ace' },
-  cover1: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
-  cover2: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 22 },
-  chasm1: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
-  chasm2: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 32 },
-  mixed1: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
-  mixed2: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 42 },
+  cover: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
+  chasm: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
+  mixed: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
 };
+// 'cover#12345' → { ...TH_MAPS.cover, seed: 12345 }；舊的 id（cover1、chasm2…）照地形對回去
+export const mapKey = id => { const k = String(id).split('#')[0]; return TH_MAPS[k] ? k : TH_MAPS[k.replace(/\d+$/, '')] ? k.replace(/\d+$/, '') : 'ace'; };
+export function thMapDef(id) {
+  const [, s] = String(id).split('#'), D = TH_MAPS[mapKey(id)];
+  return s != null && s !== '' && Number.isFinite(+s) ? { ...D, seed: +s } : D;
+}
+export const thMapId = (key, seed) => `${key}#${seed >>> 0}`;
 const TH_SIZES = {
   b: [[3, 3], [2, 4], [4, 2], [4, 3], [3, 4], [5, 3], [3, 5], [4, 5], [2, 2], [6, 2], [2, 6]],
   v: [[4, 4], [6, 4], [4, 6], [8, 5], [5, 8], [3, 12], [12, 3], [10, 4], [4, 10]],
   r: [[2, 2], [3, 2], [2, 3], [3, 3], [4, 3]],
 };
+// 產生一張；走不通（3 × 3 的機體走不到每一塊空地）、掩體或坑洞太少（< 10 / < 4）就換種子再做，最多 20 次
 export function theseusArena(T = TH_ARENA) {
+  for (let k = 0; k < 20; k++) {
+    const A = arenaOnce(k ? { ...T, seed: T.seed + k * 7919 } : T);
+    if (k === 19 || (A.buildings.length >= 10 && A.pits.length >= 4 && walkable(A))) return { ...A, id: `theseus-${T.terrain ?? 'ace'}${T.seed}` };
+  }
+}
+function walkable(A) {
+  const { W, H, grid } = A, blocked = new Uint8Array(W * H);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (grid[r][c] === '#' || grid[r][c] === 'v') blocked[r * W + c] = 1;
+  for (const [c0, r0, w, h] of A.buildings) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) blocked[r * W + c] = 1;
+  const ok = (c, r) => { if (c < 1 || r < 1 || c >= W - 1 || r >= H - 1) return false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (blocked[(r + y) * W + c + x]) return false; return true; };
+  let cells = 0, start = -1;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (ok(c, r)) { cells++; if (start < 0) start = r * W + c; }
+  if (start < 0) return false;
+  const seen = new Uint8Array(W * H), q = [start]; seen[start] = 1; let n = 1;
+  while (q.length) {
+    const i = q.pop(), c = i % W, r = (i - c) / W;
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = (r + y) * W + c + x; if (!seen[j] && ok(c + x, r + y)) { seen[j] = 1; n++; q.push(j); } }
+  }
+  return n === cells;
+}
+function arenaOnce(T) {
   const { W, H, gap } = T, R = rng(T.seed), ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : '.'));
   const flip = ([c, r, w, h, f, s]) => [W - c - w, H - r - h, w, h, f, (s + 1) % 3];
@@ -151,14 +178,20 @@ export function theseusArena(T = TH_ARENA) {
   }
   // 兩片泥地（障礙底下不鋪）
   const inB = (c, r) => grid[r][c] !== '.' || put.b.some(([x, y, w, h]) => c >= x && c < x + w && r >= y && r < y + h);
-  for (const [c0, r0, w, h] of [[30, 56, 10, 6], [33, 62, 6, 3]]) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
+  const mk = W / 112, mr = H / 84, mud = [[ri(16, 40), ri(46, 62), 10, 6]];   // 泥地的位置也跟著種子（以前固定在 30, 56）
+  mud.push([mud[0][0] + 3, mud[0][1] + 6, 6, 3]);
+  for (const [c0, r0, w, h] of mud.map(([c, r, w, h]) => [Math.round(c * mk), Math.round(r * mr), w, h])) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
     if (!inB(c, r)) grid[r][c] = 'm';
     if (!inB(W - 1 - c, H - 1 - r)) grid[H - 1 - r][W - 1 - c] = 'm';
   }
   return { id: `theseus-${T.terrain ?? 'ace'}${T.seed}`, W, H, grid, buildings: put.b, pits: put.v, rocks: put.r, side: T.side };
 }
-const thCache = {};
-export const theseusMap = id => thCache[id] ??= theseusArena(TH_MAPS[id]);
+const thCache = new Map();
+export function theseusMap(id) {
+  let A = thCache.get(id);
+  if (!A) { if (thCache.size > 24) thCache.clear(); A = theseusArena(thMapDef(id)); A.id = `theseus-${id}`; thCache.set(id, A); }
+  return A;
+}
 
 // ---------- 據點戰的大地圖（2026-11-27 第四版）：152 × 112，點對稱，大本營在左上 / 右下 ----------
 // 整張圖 = 一張「通道網」：只有通道（路 7 格寬、叢林小徑 5 格寬）、巢穴空地、營地、大本營走得到，其他全部填滿

@@ -3,7 +3,7 @@
 //   左：身上的部位；中：這個部位可以做什麼；右：整台的數值、庫存、廢料、下一步
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
-import { TH_MAPS, TH_TERRAINS } from './blockgen.js';
+import { TH_TERRAINS, thMapDef } from './blockgen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
 import { GLIDE } from './mech.js';
 import { sfx } from './audio.js';
@@ -89,7 +89,7 @@ function offerHtml() {
 }
 // 小兵戰的一組：部隊、地形、幾波、會出現的兵種和陣型（各波的方向不會先講）
 const powerText = p => `${Math.round(100 * (Number(p) || 0))}%`;   // 0% = 新手、100% = 普通
-const terrainName = map => TH_TERRAINS[TH_MAPS[map]?.terrain] ?? '';
+const terrainName = map => TH_TERRAINS[thMapDef(map)?.terrain] ?? '';
 const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有' };
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);

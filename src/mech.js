@@ -73,8 +73,8 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   const M = buildMechModel(loadout, colors, !grunt);
   const k = grunt ? (loadout.gscale ?? GRUNT_SCALE) : E?.scale ?? 1;   // gscale：比較大台的雜魚（戰車）
   M.root.scale.setScalar(k);
-  // 雜魚腳下一圈派系色的光環：一群混在一起時一眼分得出誰是哪邊
-  if (grunt && !HEADLESS) {
+  // 雜魚腳下一圈派系色的光環：2026-12-06 拿掉（敵我腳下都不要圈圈；分敵我靠配色和鎖定符號）
+  if (false && grunt && !HEADLESS) {
     const ring = new THREE.Mesh(TEAM_RING, addMat(colors.glow, 0.55));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.04;

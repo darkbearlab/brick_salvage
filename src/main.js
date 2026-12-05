@@ -14,6 +14,7 @@ import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { FEEL, feelLand, lagPoint, stepFeel } from './feel.js';
 import { landCrack, scatterClutter, updateClutter } from './clutter.js';
 import { updateCockpit } from './cockpit.js';
+import { drawLockHud } from './hudlock.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { FOG_WAR, RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
 import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
@@ -169,7 +170,7 @@ function startDuel(preset, diffKey) {
 }
 // ---------- 拼裝連戰（試玩，2026-12-01）：規則 theseus.js、畫面 theseusui.js ----------
 // 兩場之間：garage.open = true → 世界停住、機體搬進展示間（跟整備一樣），右邊是收穫 / 整備 / 選對手的面板
-// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js TH_MAPS，112×84；有建築、岩石和坑洞）；
+// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js TH_MAPS，144×108、每關用新種子產生；有建築、岩石和坑洞）；
 // 小兵戰：玩家在正中央，敵人分波從不同方向空降（thwaves.js）；王牌戰：兩邊對打。敵人會從四面來 → 這個模式開小地圖；
 //撞牆、撞隊友不扣血（撞敵人照舊）；
 // 視角在一輪開始時選、整輪鎖定（TH.R.view）；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
@@ -1721,6 +1722,9 @@ function updateHud() {
   const p = player;
   paintDoll($('dollP'), p.alive ? p : null);
   paintTotal($('totP'), p);
+  // 快到「總耐久過半擊毀」的門檻：畫面的邊框閃紅（剩 12% 以內慢閃、5% 以內快閃）
+  const left = p.alive && halfRule(p) ? lifeK(p) - HALF : 1;
+  $('dangerFrame').className = left < 0.05 ? 'on crit' : left < 0.12 ? 'on' : '';
   // 每一邊：目前準備好的那把亮著（kbd 顯示左鍵 / 右鍵），另一把暗著（背部顯示切換鍵）
   const rows = SLOTS.map(s => {
     const g = p.guns[s], side = s.slice(-1), act = activeSlot(p, side) === s;
@@ -2112,6 +2116,7 @@ function step(t) {
   camera.lookAt(lkX, lkY, lkZ);
   drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
   drawReticles(sensorView.flat && playing && !watching && !garage.open && !G.paused && player.alive);
+  drawLockHud(sensorView.flat && playing && !watching && !garage.open && !G.paused, player, autoTarget());   // 鎖定符號（hudlock.js）
   updateCockpit(sensorView.flat && playing && !watching && !garage.open && !G.paused && !panelOpen() && MODE.name !== 'menu', player);   // 畫面外的敵人、被打的方向（cockpit.js）
   lastCd = cd; camLook.set(camTarget.x + ox, 0, camTarget.z + oz);
   sun.position.set(camTarget.x - 8, 22, camTarget.z + 6);

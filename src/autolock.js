@@ -60,6 +60,7 @@ export function updateAuto(p, targets, score, dt) {
 
 // ---------- 標記：腳下一圈青色的三段弧（慢慢轉）+ 頭上一個往下指的箭頭；看不到目標時變淡；手臂轉不到（超出活動範圍）時變琥珀色 = 要自己轉過去 ----------
 let mark = null;
+const MARK_3D = false;   // 2026-12-06：腳下的弧和頭上的箭頭不畫了，改成畫面上的目標指示框（hudlock.js）
 function makeMark() {
   const g = new THREE.Group(), mat = addMat(0x60f0ff, 0.8), ring = new THREE.Group();
   for (let i = 0; i < 3; i++) {
@@ -74,7 +75,7 @@ function makeMark() {
 }
 function drawMark(p = null) {
   if (HEADLESS) return;
-  if (!A.o) { if (mark) mark.g.visible = false; return; }
+  if (!A.o || !MARK_3D) { if (mark) mark.g.visible = false; return; }
   mark ??= makeMark();
   const t = performance.now() / 1000, o = A.o;
   mark.g.visible = true;

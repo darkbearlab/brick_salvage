@@ -883,8 +883,9 @@ function stepMissile(s, i, dt) {
 }
 function trail(s) {
   const l = Math.hypot(s.vx, s.vy, s.vz) || 1;
-  flame(s.x - s.vx / l * 0.2, s.y - s.vy / l * 0.2, s.z - s.vz / l * 0.2, -s.vx / l * 0.3, -s.vz / l * 0.3);
-  if (Math.random() < 0.6) spawnPuff({ x: s.x, y: s.y, z: s.z, vx: 0, vy: 0.3, vz: 0, life: R(0.6, 1), s: R(0.12, 0.2), c0: 0xb8bac0, c1: 0x6a6c72, drag: 1 });
+  flame(s.x - s.vx / l * 0.2, s.y - s.vy / l * 0.2, s.z - s.vz / l * 0.2, -s.vx / l * 0.3, -s.vz / l * 0.3, 'rocket');
+  // 固體火箭的煙：白色、濃、留得久、慢慢變大變灰（2026-12-06 仿真實；以前是很快散掉的灰煙）
+  if (Math.random() < 0.75) spawnPuff({ x: s.x, y: s.y, z: s.z, vx: R(-0.15, 0.15), vy: R(0.1, 0.35), vz: R(-0.15, 0.15), life: R(1.4, 2.3), s: R(0.2, 0.34), c0: 0xf2f2ee, c1: 0x9c9ea0, drag: 1.4 });
 }
 
 function kill(i) { const s = shots[i]; scene.remove(s.g); if (s.mark) { scene.remove(s.mark); s.mark.material.dispose(); } shots.splice(i, 1); }

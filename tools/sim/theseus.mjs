@@ -18,7 +18,7 @@ const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
-const { TH_ARENA, TH_MAPS, TH_TERRAINS, theseusArena, theseusMap } = await import('../../src/blockgen.js');
+const { TH_ARENA, TH_MAPS, TH_TERRAINS, mapKey, thMapDef, theseusArena, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const T = await import('../../src/theseus.js');
@@ -144,11 +144,11 @@ async function rulesTest() {
     for (R.stage = 1; R.stage <= RULES.stages; R.stage++) {
       const c = T.choices(R), S = T.STAGES[R.stage - 1];
       kinds += S.kind === 'ace' ? 'A' : 'w';
-      if (c.length !== 2 || c.some(x => !(x.kind === 'ace' ? DIFFS[x.diff] : waveDiff(DIFFS, x.power).dmg > 0) || !TH_MAPS[x.map])) okAce = okWave = false;
+      if (c.length !== 2 || c.some(x => !(x.kind === 'ace' ? DIFFS[x.diff] : waveDiff(DIFFS, x.power).dmg > 0) || !TH_MAPS[mapKey(x.map)] || !String(x.map).includes('#'))) okAce = okWave = false;
       if (S.kind === 'ace') { const names = c.flatMap(x => x.aces.map(q => q.name)); if (new Set(names).size !== names.length || c.some(x => !x.aces.length)) okAce = false; }
       else {
-        if (c[0].force === c[1].force || TH_MAPS[c[0].map].terrain === TH_MAPS[c[1].map].terrain || c.some(x => x.aces.length || x.waves.length !== S.waves)) okWave = false;
-        if (c.some(x => x.map === lastMap)) same++;
+        if (c[0].force === c[1].force || thMapDef(c[0].map).terrain === thMapDef(c[1].map).terrain || c.some(x => x.aces.length || x.waves.length !== S.waves)) okWave = false;
+        if (c.some(x => mapKey(x.map) === mapKey(lastMap ?? ''))) same++;
       }
       T.choose(R, c[0]); lastMap = c[0].map;
     }
@@ -265,18 +265,20 @@ async function rulesTest() {
   }
   { // 地圖：每張都點對稱、障礙留得夠寬、每一塊空地都走得通、空降位置正確
     const { W, H, gap, edge, side } = TH_ARENA;
-    for (const id in TH_MAPS) {
-      const A = useMap(id), obs = [...A.buildings, ...A.pits, ...A.rocks], pc = L => (100 * L.reduce((a, b) => a + b[2] * b[3], 0) / W / H).toFixed(1);
+    // 2026-12-06：每關用隨機種子產生 → 每種地形再抽 12 個種子檢查
+    const ids = [...Object.keys(TH_MAPS), ...Object.keys(TH_MAPS).flatMap(k => Array.from({ length: 12 }, (_, i) => `${k}#${(i * 2654435761 + 977) >>> 0}`))];
+    for (const id of ids) {
+      const D = thMapDef(id), A = useMap(id), obs = [...A.buildings, ...A.pits, ...A.rocks], pc = L => (100 * L.reduce((a, b) => a + b[2] * b[3], 0) / W / H).toFixed(1);
       const tight = obs.filter((a, i) => obs.some((b, j) => j > i && Math.max(a[0] - b[0] - b[2], b[0] - a[0] - a[2], a[1] - b[1] - b[3], b[1] - a[1] - a[3]) < gap));
-      const sym = theseusArena(TH_MAPS[id]).grid.every((row, r2) => row.every((t, c) => t === theseusSym(A.id, TH_MAPS[id])[H - 1 - r2][W - 1 - c]));
+      const sym = theseusArena(D).grid.every((row, r2) => row.every((t, c) => t === theseusSym(A.id, D)[H - 1 - r2][W - 1 - c]));
       // 機體寬 1.7 格：用 3 × 3 都空的格子走，從中間走得到全部
       const ok = (c, r2) => { for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const t = tileAt(c + x, r2 + y); if (t === '#' || t === 'v') return false; } return true; };
       const seen = new Set(), q = []; let cells = 0;
       for (let r2 = 0; r2 < H; r2++) for (let c = 0; c < W; c++) if (ok(c, r2)) { cells++; if (!q.length && Math.hypot(c - W / 2, r2 - H / 2) < 9) { q.push([c, r2]); seen.add(r2 * W + c); } }
       while (q.length) { const [c, r2] = q.pop(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (r2 + y) * W + c + x; if (!seen.has(k) && ok(c + x, r2 + y)) { seen.add(k); q.push([c + x, r2 + y]); } } }
-      const startOk = TH_MAPS[id].center ? openAt(0, 0) && openAt(6, 6) && openAt(-6, 6) : openAt(side, 0) && openAt(-side, 0) && openAt(-side, 8);
+      const startOk = D.center ? openAt(0, 0) && openAt(6, 6) && openAt(-6, 6) : openAt(side, 0) && openAt(-side, 0) && openAt(-side, 8);
       check(`　${id} 同時有掩體和坑洞`, A.buildings.length >= 10 && A.pits.length >= 4);
-      check(`地圖 ${id}（${TH_TERRAINS[TH_MAPS[id].terrain]}）`, W === A.W && A.W === 112 && A.H === 84 && sym && !tight.length && seen.size === cells && startOk && obs.every(([c, r2, w, h]) => c > edge && r2 > edge && c + w < W - edge && r2 + h < H - edge), `建築 ${A.buildings.length}（${pc(A.buildings)}%）、坑洞 ${A.pits.length}（${pc(A.pits)}%）、岩石 ${A.rocks.length}（${pc(A.rocks)}%）`);
+      check(`地圖 ${id}（${TH_TERRAINS[D.terrain]}）`, W === A.W && A.W === TH_ARENA.W && A.H === TH_ARENA.H && sym && !tight.length && seen.size === cells && startOk && obs.every(([c, r2, w, h]) => c > edge && r2 > edge && c + w < W - edge && r2 + h < H - edge), `建築 ${A.buildings.length}（${pc(A.buildings)}%）、坑洞 ${A.pits.length}（${pc(A.pits)}%）、岩石 ${A.rocks.length}（${pc(A.rocks)}%）`);
       // 空降：中央、四個角落、牆邊都放得下，離玩家夠遠、站得住、彼此不重疊；方向大致對
       let miss = 0, close = 0, badSpot = 0, offSum = 0, offN = 0;
       for (const [px, pz] of [[0, 0], [50, 36], [-50, 36], [50, -36], [-50, -36], [0, 38], [-52, 0]]) for (let k = 0; k < 12; k++) {

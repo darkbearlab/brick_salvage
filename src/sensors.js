@@ -152,6 +152,7 @@ export function drawSensors(p) {
   }
   for (const t of live) {
     const prog = sensors.progress.get(t), m = markFor(t), locked = sensors.locks.includes(t);
+    m.h.visible = !sensorView.flat;   // 平視追尾：改畫在畫面上（hudlock.js 仿真實的鎖定符號）
     m.h.position.set(t.x, sensorView.flat ? 1.2 * (t.k ?? 1) + (t.flyH ?? 0) : 0, t.z);
     if (sensorView.flat) m.h.rotation.set(Math.PI / 2, sensorView.yaw, 0, 'YXZ'); else m.h.rotation.set(0, 0, 0);
     m.g.scale.setScalar((locked ? 1 : 2.2 - prog * 1.2) * (t.r / 0.85));
