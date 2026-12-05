@@ -24,6 +24,8 @@ const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, w
 const { setPilot } = await import('../../src/pilot.js');
 const T = await import('../../src/theseus.js');
 applyHeavy();
+// --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
+if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });
 
 const N = +(args.n ?? 60), SEED = +(args.seed ?? 1), DT = 1 / 60, MAX_T = 240;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -57,11 +59,12 @@ function fight(c, lo, seed) {
     pts.forEach((p, i) => { const e = spawnEnemy(me, gruntOf(g.units[i]), p, { team: 'enemy', diff: c.gruntDiff ?? D, noDrop: true, grunt: true }); e.squad = S; S.members.push(e); reds.push(e); });
     return pts.length;
   };
-  let t = 0;
+  let t = 0, peak = 0;
   while (t < MAX_T && me.alive && (reds.some(e => e.alive) || W && !W.done)) {
     G.now += DT; t += DT;
     if (W && t >= (c.delay ?? 0)) stepWaves(W, DT, reds.filter(e => e.alive && e.squad?.wave).length, spawn);   // 王牌 + 增援：波次只看小兵剩幾台
     for (const e of reds) if (e.alive) resupply(e);
+    peak = Math.max(peak, reds.filter(e => e.alive).length);
     for (const e of [me, ...reds]) {
       if (!e.alive && !e.fall) continue;
       let near = null, bd = Infinity;
@@ -75,7 +78,7 @@ function fight(c, lo, seed) {
   const win = me.alive && !reds.some(e => e.alive) && (!W || W.done);
   const hp = Object.values(me.parts).reduce((a, q) => a + Math.max(0, q.hp), 0), broke = Object.values(me.parts).filter(q => q.broken).length;
   const ammo = Object.values(me.guns).filter(g => Number.isFinite(g.max) && g.max > 0).map(g => 1 - g.ammo / g.max);
-  return { win: win ? 1 : 0, loss: Math.min(1, 1 - hp / base), t, broke, timeout: me.alive && !win ? 1 : 0, n: list ? waveUnits(list) : reds.length, ammo: ammo.length ? ammo.reduce((a, b) => a + b, 0) / ammo.length : 0 };
+  return { win: win ? 1 : 0, loss: Math.min(1, 1 - hp / base), t, broke, timeout: me.alive && !win ? 1 : 0, n: list ? waveUnits(list) : reds.length, ammo: ammo.length ? ammo.reduce((a, b) => a + b, 0) / ammo.length : 0, peak, kills: reds.filter(e => !e.alive).length };
 }
 const WMAPS = Object.keys(TH_MAPS).filter(id => id !== 'ace'), FKEYS = Object.keys(FORCES);
 const rows = [];
@@ -83,9 +86,9 @@ const rows = [];
 function run(group, label, make, lo = BASE) {
   const R = Array.from({ length: N }, (_, k) => fight(make(k), lo, SEED * 100003 + k * 7919));
   const m = f => R.reduce((a, r) => a + f(r), 0) / N, L = m(r => r.loss), sd = Math.sqrt(m(r => (r.loss - L) ** 2));
-  const o = { group, label, n: N, win: m(r => r.win), loss: L, se: sd / Math.sqrt(N), t: m(r => r.t), units: m(r => r.n), broke: m(r => r.broke), ammo: m(r => r.ammo), timeout: R.filter(r => r.timeout).length };
+  const o = { group, label, n: N, win: m(r => r.win), loss: L, se: sd / Math.sqrt(N), t: m(r => r.t), units: m(r => r.n), broke: m(r => r.broke), ammo: m(r => r.ammo), peak: m(r => r.peak), kpm: m(r => r.kills) / m(r => r.t) * 60, timeout: R.filter(r => r.timeout).length };
   rows.push(o);
-  console.log(`${label.padEnd(22, '　')}　贏 ${(100 * o.win).toFixed(0).padStart(3)}%　失去耐久 ${(100 * L).toFixed(1).padStart(4)}% ±${(196 * o.se).toFixed(1)}　${o.t.toFixed(0)} 秒　敵人 ${o.units.toFixed(1)}　壞 ${o.broke.toFixed(2)}　彈藥用掉 ${(100 * o.ammo).toFixed(0)}%${o.timeout ? `　時間到 ${o.timeout}` : ''}`);
+  console.log(`${label.padEnd(22, '　')}　贏 ${(100 * o.win).toFixed(0).padStart(3)}%　失去耐久 ${(100 * L).toFixed(1).padStart(4)}% ±${(196 * o.se).toFixed(1)}　${o.t.toFixed(0)} 秒　敵人 ${o.units.toFixed(1)}　壞 ${o.broke.toFixed(2)}　彈藥用掉 ${(100 * o.ammo).toFixed(0)}%　同時最多 ${o.peak.toFixed(1)} 台　每分鐘擊毀 ${o.kpm.toFixed(1)}${o.timeout ? `　時間到 ${o.timeout}` : ''}`);
   return o;
 }
 // 標準小兵戰：第 2 階小隊、4 波 × 2～3 台、強度 15%，地圖和部隊輪流
@@ -97,7 +100,7 @@ const EXP = {
   base() { T.STAGES.forEach((S, i) => run('base', `第 ${i + 1} 關（${S.kind === 'ace' ? '王牌' : '小兵'}）`, k => {
     if (S.kind === 'waves') return waves(S, S.power)(k);
     const L = CQ_ACES.filter(p => S.tiers.includes(p.tier)), a = [L[k % L.length]]; if (S.aces > 1) a.push(L[(k * 3 + 1) % L.length] === a[0] ? L[(k + 1) % L.length] : L[(k * 3 + 1) % L.length]);
-    return { map: 'ace', diff: DIFFS[S.diff], aces: a, grunts: ['scout', 'trooper', 'brawler', 'marksman'].slice(k % 3, k % 3 + S.grunts) };
+    return { map: 'ace', diff: DIFFS[S.diff], aces: a, grunts: Array.from({ length: S.grunts }, (_, i) => ['scout', 'trooper', 'brawler', 'marksman'][(k % 3 + i) % 4]) };
   })); },
   size() { for (const w of [3, 4, 5, 6, 7]) run('waves', `${w} 波 × 2～3 台`, waves({ ...STD, waves: w })); for (const z of [[2, 2], [2, 3], [3, 3], [3, 4], [4, 4], [4, 5]]) run('size', `4 波 × ${z.join('～')} 台`, waves({ ...STD, size: z }));
     for (const [w, z] of [[2, [6, 6]], [3, [4, 4]], [4, [3, 3]], [6, [2, 2]]]) run('same12', `同樣 12 台：${w} 波 × ${z[0]} 台`, k => ({ ...waves({ ...STD, waves: w, size: z }, P0, { force: 'mixed' })(k) })); },

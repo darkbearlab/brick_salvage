@@ -28,6 +28,8 @@ if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
 if (args.junk) RULES.junk = +args.junk;
+// --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
+if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES, RULES });
 if (args.power) { const P = String(args.power).split(',').map(Number); T.STAGES.filter(s => s.kind === 'waves').forEach((s, i) => { if (Number.isFinite(P[i])) s.power = P[i]; }); }   // --power 0,0.1,…：試小兵戰的強度
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // 換成這一場的地圖（同一張只重蓋建築）
