@@ -458,3 +458,54 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .lbname input { flex: 1; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.35); color: #e8ecf2; font: inherit; }
 @media (max-width: 900px) { #lobby .mpanel { width: 100vw; padding-left: 20px; } #lbSeats { grid-template-columns: 1fr 1fr; } }
 #lbPw.hidden, #mMain .btn.hidden, #mMain .btn.locked { display: none; }
+
+/* ===== 終端機風 HUD（2026-12-05）：等寬字、磷光綠 / 琥珀、直角細框、四角括號、淡掃描線。只改外觀，蓋在上面那些規則之後 ===== */
+:root { --term: #9df08c; --termDim: rgba(157, 240, 140, .55); --termLine: rgba(157, 240, 140, .32); --termBg: rgba(4, 9, 5, .72); --amber: #ffb840; --termFont: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace; }
+#hud, #toast, #lockWarn, #reticle span { font-family: var(--termFont); }
+#hud { color: var(--term); text-shadow: 0 0 4px rgba(120, 255, 120, .35); }
+#hud::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
+#help b { color: var(--term); }
+#status, #target, #thWave, #prompt {
+  background: var(--termBg); border: 1px solid var(--termLine); border-radius: 0;
+  box-shadow: inset 0 0 14px rgba(80, 200, 80, .06);
+}
+/* 四角括號：用兩層背景畫在框的四個角上 */
+#status, #target, #thWave {
+  background-image:
+    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
+    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
+    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
+    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term));
+  background-repeat: no-repeat;
+  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px;
+  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+  background-color: var(--termBg);
+}
+#target { border-color: rgba(255, 184, 64, .4); }
+#target .label { color: var(--amber); }
+#status .col { font-weight: 600; }
+#status .bar, #boss .bbar { border-radius: 0; background: rgba(157, 240, 140, .1); }
+#energy { background: var(--term); }
+#status .bar.low #energy { background: var(--amber); }
+#status .gun kbd { font: 700 10px var(--termFont); border-radius: 0; background: transparent; border: 1px solid var(--termLine); color: var(--term); }
+#status .gun i { border-radius: 0; }
+#status .gun.act kbd { background: rgba(157, 240, 140, .28); color: #eaffe4; }
+#status .bad, #warn { color: var(--amber); }
+#lockInfo { color: var(--amber); }
+.doll [data-p] { border-radius: 0; }
+.tot { border-radius: 0; }
+#minimap { border-radius: 0; border: 1px solid var(--termLine); }
+#thWave { padding: 4px 16px; letter-spacing: .08em; }
+#enTime { color: var(--term); font-weight: 700; }
+#enInfo { color: var(--termDim); }
+#boss b { font-family: var(--termFont); }
+#prompt { color: var(--term); }
+#passive { color: var(--amber); }
+#toast { font-family: var(--termFont); font-weight: 700; letter-spacing: 10px; color: var(--term); text-shadow: 0 0 10px rgba(120, 255, 120, .55), 0 2px 8px rgba(0, 0, 0, .7); }
+#lockWarn { border-radius: 0; font-weight: 700; }
+#lockWarn.lw-locking { color: var(--amber); border-color: rgba(255, 184, 64, .6); }
+#reticle span { color: var(--termDim); }
+#reticle span.act { color: #e6ffe0; }
+#fcsBox { border-color: rgba(157, 240, 140, .12); }
+#fcsBox i { border-color: rgba(157, 240, 140, .7); }
+#lockDot { border-color: rgba(157, 240, 140, .75); }

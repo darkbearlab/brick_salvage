@@ -27,6 +27,7 @@ import { RAMP, burnAt, casing, explosion, flame, hitSparks, makeLaser, muzzleFla
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { aimHeight, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
 import { sfx } from './audio.js';
+import { feelKick } from './feel.js';
 import { chipDmgK, chipRateK, chipSpreadK, empOff } from './tech.js';
 import { applyStatus, burnSpreadK } from './status.js';
 import { att, log } from './combatlog.js';
@@ -223,10 +224,10 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
       casing(mz.x - f.x * back, mz.y + 0.05, mz.z - f.z * back, f.x, f.z, st, slot.endsWith('L') ? -1 : 1, m.vx, m.vz);
     }
     const rk = d.recoil * impulseK(m); m.vx -= f.x * rk; m.vz -= f.z * rk;   // 後座照自己的重量（BAL.massImpulse）
-    if (d.heavy) { sfx.cannon(); if (!enemy) addTrauma(0.4); }
+    if (d.heavy) { sfx.cannon(); if (!enemy) { addTrauma(0.4); feelKick(0.4); } }
     else if (d.kind === 'beam') sfx.beam();
-    else if (d === WEAPONS.sniper) { sfx.sniper(); if (!enemy) addTrauma(0.15); }
-    else if (d === WEAPONS.shotgun) { sfx.shotgun(); if (!enemy) addTrauma(0.12); }
+    else if (d === WEAPONS.sniper) { sfx.sniper(); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
+    else if (d === WEAPONS.shotgun) { sfx.shotgun(); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
     else enemy ? sfx.enemyShot() : sfx.autocannon();
     return;
   }

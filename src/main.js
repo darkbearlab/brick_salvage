@@ -11,6 +11,8 @@ import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
 import { HEAVY, applyHeavy, applySwarm, clearHeavy, packUnits } from './heavy.js';
 import { flowDist, flyDist, updateFlow } from './pathing.js';
+import { FEEL, feelLand, lagPoint, stepFeel } from './feel.js';
+import { landCrack, scatterClutter, updateClutter } from './clutter.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { FOG_WAR, RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
 import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
@@ -21,7 +23,7 @@ import { perfBegin, perfEnd } from './perf.js';
 import { hideMech, showCam, showMech, showScene, updateShowroom } from './showroom.js';
 import { openWorkshop, updateWorkshop, workshopOpen, wsCam, wsScene } from './workshop.js';
 import { lifeK, onAceDestroyed, setHalfBase, setPart, slotBroken, HALF, halfRule, ENEMY_COLORS, PLAYER_COLORS, activeSlot, collideMechs, driveMech, facing, makeMech, mechs, poseMech, muzzleOf, removeMech, syncWear, toggleReady, tryBoost, wantsLock } from './mech.js';
-import { ARENA_LAYOUT, buildLayerBuildings, resetBuildings, setBuildingLayer, setLayout, updateBuildings } from './buildings.js';
+import { ARENA_LAYOUT, buildLayerBuildings, isBuilding, resetBuildings, setBuildingLayer, setLayout, updateBuildings } from './buildings.js';
 import { SLOW_K, clearHusks, clearWrecks, killCam, setHuskLayer, updateWrecks } from './wreck.js';
 import { autoCfg, autoTarget, clearAuto, updateAuto } from './autolock.js';
 import { armState } from './armaim.js';
@@ -60,7 +62,7 @@ const $ = id => document.getElementById(id);
 // watch：觀戰，兩台電腦機體互打（現成配裝或隨機組裝），打完自動換一組重開
 // watch 只剩一種（MODE.kind 'brainpack'）：王牌 vs 雜魚包
 const MODE = { name: 'menu', kind: 'duel', duel: null, endT: 0, round: 0, score: { blue: 0, red: 0 }, horde: null, sk: null };
-const BLUE_COLORS = { accent: 0x3a8cff, glow: 0x90c0ff };
+const BLUE_COLORS = { accent: 0x3e5c7a, glow: 0x90c0ff };
 // 試玩場從中間偏下出發；對戰 / 觀戰兩邊從競技場左右兩側出發、面對面
 const PLAYER_START = { x: 0, z: 6 }, SIDE_A = { x: -26, z: 0 }, SIDE_B = { x: 26, z: 0 };   // 兩側出發點：x 跟著場地（resetWorld 照 map.side 改；競技場 ±26、新觀戰場地 ±42）
 
@@ -132,6 +134,7 @@ function resetWorld(map = null) {
   clearWrecks(); clearHusks(); setHuskLayer(0); clearCasings();
   clearPickups();
   clearProps();
+  scatterClutter(isBuilding);   // 路邊可以踩扁的東西、清掉腳印（clutter.js，只有畫面）
   $('boss').classList.add('hidden'); $('prompt').classList.add('hidden'); fxHide('warning', true); fxHide('bossIntro', true);
   fxHide('warpFade');   // 傳送進下一關：白畫面在新地圖上淡掉
   clearWarp();
@@ -169,7 +172,7 @@ function startDuel(preset, diffKey) {
 // 小兵戰：玩家在正中央，敵人分波從不同方向空降（thwaves.js）；王牌戰：兩邊對打。敵人會從四面來 → 這個模式開小地圖；
 //撞牆、撞隊友不扣血（撞敵人照舊）；
 // 視角在一輪開始時選、整輪鎖定（TH.R.view）；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
-const TH_COLORS = [{ accent: 0xe07a2a, glow: 0xff5040 }, { accent: 0xb02840, glow: 0xff6080 }, { accent: 0x7a48c8, glow: 0xc090ff }, { accent: 0x4a9a3a, glow: 0xa0ff70 }, { accent: 0xd0a828, glow: 0xffe060 }, { accent: 0xc84898, glow: 0xff90d8 }];
+const TH_COLORS = [{ accent: 0x8e4326, glow: 0xff5040 }, { accent: 0x6e2a30, glow: 0xff6080 }, { accent: 0x4e4466, glow: 0xc090ff }, { accent: 0x4a5e34, glow: 0xa0ff70 }, { accent: 0x8a7434, glow: 0xffe060 }, { accent: 0x70405e, glow: 0xff90d8 }];   // 2026-12-05 軍事色：壓暗、降飽和
 let TH = null;   // { R 這一輪, infos 這場擊毀的王牌, grunts 擊毀幾台雜魚, sweep 打完了、下一幀清掉飛行中的東西 }
 onAceDestroyed(i => { if (TH && MODE.name === 'theseus' && i.team === 'enemy') TH.infos.push(i); });
 // 先選視角（重新開始、再來一輪也要選）：選好才開始這一輪
@@ -1131,7 +1134,7 @@ function updateBossIntro(dt) {
     document.body.classList.add('killcam');
     fxShow('bossIntro');
     $('boss').classList.remove('hidden');
-    sfx.land(); G.trauma = Math.min(1, G.trauma + 0.6);
+    sfx.land(); G.trauma = Math.min(1, G.trauma + 0.6); landCrack(b.x, b.z, 3); feelLand(1.2);
   }
 }
 // ---------- 傳送到下一關 ----------
@@ -1188,7 +1191,7 @@ function updateHop(raw) {
     h.y = (1 - k * k) * 4;
     if (h.t >= HOP_T) {
       EX.hop = null;
-      sfx.land(); G.trauma = Math.min(1, G.trauma + 0.35);
+      sfx.land(); G.trauma = Math.min(1, G.trauma + 0.35); landCrack(player.x, player.z, 2.2); feelLand(1);
       burst(player.x, 0.3, player.z, [0x6a6e78, 0x4a4e58], 10, 4);
       smoke(player.x, 0.3, player.z, 6, 1.3, 0x55585f);
     }
@@ -1915,6 +1918,7 @@ function step(t) {
     for (const m of mechs.slice()) updateStatus(m, dt);   // 持續效果（燃燒之類，status.js）
     updateWrecks(dt, raw);
     updateBuildings(dt);
+    updateClutter(dt, mechs, player);
     updateDevices(dt);
     if (!watching) {
       updateSensors(player, enemies, aimPoint, dt);
@@ -2078,13 +2082,18 @@ function step(t) {
   // 平視追尾：越肩的位置再往機體背後、往下拉（擊墜特寫 topK 照樣淡出回去）
   const acK = flatView() ? shk : 0;
   let lkX = camTarget.x + ox, lkY = 0, lkZ = camTarget.z + oz;
+  // 重量感（feel.js，只有鏡頭）：跟隨點用彈簧慢半拍、踩步下沉、重武器後座抬頭、滑行視野變寬
+  stepFeel(raw, player, playing && !watching && !garage.open && !G.paused);
+  const [fpx, fpz] = lagPoint(player.x, player.z, raw, acK > 0.001 && playing && !watching);
   if (acK > 0.001) {
-    const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
-    camera.position.x += (player.x + sy * AC_CAM.back + ox - camera.position.x) * acK;
-    camera.position.y += (AC_CAM.up - camera.position.y) * acK;
-    camera.position.z += (player.z + cy * AC_CAM.back + oz - camera.position.z) * acK;
-    lkX += (player.x - sy * AC_CAM.ahead + ox - lkX) * acK; lkY = AC_CAM.lookY * acK; lkZ += (player.z - cy * AC_CAM.ahead + oz - lkZ) * acK;
+    const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), bump = (FEEL.dip * 0.09 + FEEL.kick * 0.05) * acK;
+    camera.position.x += (fpx + sy * AC_CAM.back + ox - camera.position.x) * acK;
+    camera.position.y += (AC_CAM.up + bump - camera.position.y) * acK;
+    camera.position.z += (fpz + cy * AC_CAM.back + oz - camera.position.z) * acK;
+    lkX += (fpx - sy * AC_CAM.ahead + ox - lkX) * acK; lkY = (AC_CAM.lookY + FEEL.dip * 0.05 + FEEL.kick * 0.35) * acK; lkZ += (fpz - cy * AC_CAM.ahead + oz - lkZ) * acK;
   }
+  const fovW = FEEL.fov + (acK > 0.5 && playing && player.alive && (player.glide || player.sliding) ? FEEL.glideFov : 0);
+  if (Math.abs(camera.fov - fovW) > 0.01) { camera.fov += (fovW - camera.fov) * (1 - Math.exp(-(fovW > camera.fov ? 5 : 2.5) * raw)); camera.updateProjectionMatrix(); }
   sensorView.flat = acK > 0.5; sensorView.yaw = view.yaw;
   // 機體和鏡頭之間擋住視線的岩塊：半透明（主要是越肩鏡頭低的時候；俯視時很高的崖壁也會用到）
   const seeMe = playing && !watching && (player.alive || shoulder) && !garage.open;

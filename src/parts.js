@@ -16,9 +16,10 @@ export const DMG_TYPES = {
   energy: { name: '能量', css: '#60e0ff', hex: 0x60e0ff },
 };
 export const ARMORS = {
-  composite: { name: '複合', hex: 0x5a6470, css: '#7a8696' },
-  ceramic: { name: '陶瓷', hex: 0xe6e0d2, css: '#e6e0d2' },
-  mirror: { name: '鏡面', hex: 0xa8d0f0, css: '#a8d0f0', sheen: true },
+  // 2026-12-05 軍事色：複合 = 橄欖灰、陶瓷 = 沙漠黃褐、鏡面 = 藍鋼（原本 灰藍 0x5a6470 / 米白 0xe6e0d2 / 淡藍 0xa8d0f0）；三種還是分得出來
+  composite: { name: '複合', hex: 0x555b47, css: '#8a9274' },
+  ceramic: { name: '陶瓷', hex: 0xb3a47e, css: '#cbbb92' },
+  mirror: { name: '鏡面', hex: 0x7d909e, css: '#9fb2c0', sheen: true },
 };
 // 傷害倍率 EFFECT[武器屬性][裝甲]：剋 ×1.4、被擋 ×0.65
 export const EFFECT = {

@@ -16,6 +16,8 @@ import { OLD_BOOST } from './legacy.js';
 import { animMech } from './anim.js';
 import { RAMP, burnAt, burst, chipDebris, explosion, fire, flame, hitSparks, smoke, sparks, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
+import { feelStep } from './feel.js';
+import { footprint } from './clutter.js';
 import { ARMS, armorOf, gunSlot, limbOf, skinOf, wpnPart, BAL, CORES, EFFECT, HEADS, LEGS, WEAPONS, computeSpec } from './parts.js';
 import { buildMechModel } from './model.js';
 import { CHIPS, DEVICES, hasChip } from './tech.js';
@@ -44,8 +46,9 @@ const STICK_SPEED = 2.5;
 //   start 起步瞬間出幾成力、heavy 最重的時候再少幾成、full 沿移動方向的速度到極速的幾成就全力（最重的時候再多 fullHeavy）
 const START = { start: 0.9, heavy: 0.3, full: 0.2, fullHeavy: 0.15 };
 
-export const PLAYER_COLORS = { accent: 0x2aa8c8, glow: 0x7ff0ff };
-export const ENEMY_COLORS = { accent: 0xe07a2a, glow: 0xff5040 };
+// 2026-12-05 軍事色：識別色壓暗、降飽和（原本 玩家 0x2aa8c8、敵人 0xe07a2a）；燈（glow）不變，遠遠還認得出敵我
+export const PLAYER_COLORS = { accent: 0x3e7472, glow: 0x7ff0ff };
+export const ENEMY_COLORS = { accent: 0x8e4326, glow: 0xff5040 };
 
 export const mechs = [];
 // grunt：雜魚機（{ hp }）：整台一條血、不能推進、體型 GRUNT_SCALE、不是主力機（壞了直接炸散）
@@ -452,7 +455,10 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   const prev = m.walk;
   m.walk += dt * (L.type === 'tread' || L.type === 'hover' ? 0 : ml * 9 * lk * (L.type === 'reverse' ? 1.15 : 1));
   m.bob += dt;
-  if (m.isPlayer && !m.glide && !m.sliding && Math.floor(prev / Math.PI) !== Math.floor(m.walk / Math.PI)) sfx.step();
+  if (!m.glide && !m.sliding && Math.floor(prev / Math.PI) !== Math.floor(m.walk / Math.PI)) {
+    if (m.isPlayer) feelStep(m);   // 鏡頭下沉 + 腳步聲（feel.js）
+    footprint(m, Math.floor(m.walk / Math.PI) & 1);   // 腳印（clutter.js，只有畫面）
+  }
 
   const ax = (m.vx - m.lastV.x) / Math.max(dt, 1e-3), az = (m.vz - m.lastV.z) / Math.max(dt, 1e-3);
   m.lastV.x = m.vx; m.lastV.z = m.vz;

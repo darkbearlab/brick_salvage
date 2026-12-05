@@ -17,6 +17,7 @@ import { LOB_G, aimLine, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.
 import { applyFrame, beginFrame, ctrlOf, qBoost, qGuns, qReady, remoteFrame } from './control.js';
 import { BAL, ENEMY_PRESETS, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { burst, explosion, hitSparks, makeLaser, setLaser, shatterSmall, smoke, sparks } from './fx.js';
+import { landCrack } from './clutter.js';
 import { blastBuildings, buildingTop } from './buildings.js';
 import { sfx } from './audio.js';
 import { clearRoutes, flowDir, flyDir, routeDir } from './pathing.js';
@@ -189,6 +190,7 @@ export function updateDrop(e, dt, player) {
   if (e.fly) return false;   // 旋停機：飄下來就停在空中，沒有落地衝擊（不揚塵、不震、不砸人）
   burst(e.x, 0.3, e.z, [0x6a6e78, 0x4a4e58], 10, 5);
   smoke(e.x, 0.3, e.z, 8, 1.5, 0x55585f);
+  landCrack(e.x, e.z, 2.2 * (e.k ?? 1));   // 落地裂痕（clutter.js，只有畫面）
   for (const a of [0, 1.6, 3.2, 4.8]) hitSparks(e.x, 0.2, e.z, Math.sin(a), Math.cos(a), 0.8);
   sfx.land();
   const d = Math.hypot(player.x - e.x, player.z - e.z);

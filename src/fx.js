@@ -4,6 +4,7 @@ import { DEBRIS_GEO, FLASH_GEO, G, GFX, HEADLESS, UNIT_BOX, VOID, WALL_H, addMat
 // 這個檔案全部是畫面：無頭模式（core.js HEADLESS）下每個效果都直接回來、不建任何東西（色帶 RAMP / rampOf 是資料，照常）
 import { fogMaterial, fogU } from './fog.js';
 import { clearLights, flashLight, updateLights } from './lights.js';
+import { crushAt } from './clutter.js';
 
 // 粒子撞牆判定由場地模組注入（pitTest：那裡是空洞 → 碎片掉下去）
 let wallTest = () => false, pitTest = () => false;
@@ -311,6 +312,7 @@ export function smoke(x, y, z, n = 1, size = 1, color) {
 // 爆炸：閃光 → 往外炸開的火球方塊（很快被空氣擋下來、慢慢上浮）→ 地面一圈塵 → 火星 → 晚一點冒出的黑煙柱
 export function explosion(x, y, z, scale = 1) {
   if (HEADLESS) { G.tap?.('ex', x, y, z, scale); return; }   // 線上伺服器：記下來送給客戶端畫
+  crushAt(x, z, 0.8 * scale);   // 路邊的東西一起倒（clutter.js）
   flashLight(x, y + 0.4, z, 0xffa050, 70 * scale, 5 + 6 * scale, 0.35 + 0.35 * scale);   // 照亮周圍（src/lights.js）
   // 閃光：不是一顆大白方塊（加法疊上火球會糊成一團白光），而是一顆小一點的核心 + 幾顆往外彈的斜方塊，亮度壓在白以下 → 看得出一顆一顆
   spawnGlow({ x, y, z, life: 0.11, s0: 0.8 * scale, s1: 1.25 * scale, ramp: RAMP.flashCore, vr: 0 });

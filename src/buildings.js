@@ -43,7 +43,20 @@ const STYLES = [
 const CHUNK = 16;
 let LAYOUT = ARENA_LAYOUT, chunks = new Map(), vox = [], tiles = new Map(), burning = new Set(), dirtyB = new Set();
 let sets = [], parent = scene, curMat = null;
-export function setLayout(list) { LAYOUT = list; }
+// 高低差（2026-12-05，平視追尾）：原本 1～4 層（機體約 2.1 格高、一層 1 格）看起來都差不多高 → 照位置的雜湊（每次蓋都一樣、不吃亂數）
+//   佔地 4 格以上、2 層以上的：約 15% 拉成 6～10 層的高樓；另外約 15% 壓成 1 層（矮房）。地圖格子、擋路、視線都沒變（還是那幾格）
+//   耐久照舊：一格的耐久只算 4 層樓以下的方塊（hpVox），高樓不會比較難打倒
+export const TOWERS = { on: true, tall: 0.15, low: 0.15, min: 6, max: 10 };
+function shapeFloors(list) {
+  if (!TOWERS.on) return list;
+  return list.map(E => {
+    const [c, r, w, h, f] = E, x = Math.sin(c * 127.1 + r * 311.7) * 43758.5453, u = x - Math.floor(x);
+    if (w * h >= 4 && f >= 2 && u < TOWERS.tall) return Object.assign([...E], { 4: TOWERS.min + Math.floor(u / TOWERS.tall * (TOWERS.max - TOWERS.min + 1)) });
+    if (f >= 2 && u > 1 - TOWERS.low) return Object.assign([...E], { 4: 1 });
+    return E;
+  });
+}
+export function setLayout(list) { LAYOUT = shapeFloors(list); }
 function disposeSets() { for (const st of sets) for (const ch of st.chunks.values()) { ch.mesh.parent?.remove(ch.mesh); ch.mesh.dispose(); } sets = []; }
 function useSet(st) { st.dirtyB ??= new Set(); ({ chunks, vox, tiles, burning, parent, mat: curMat, dirtyB } = st); }
 // 多層：第 k 層的建築（arena.js 已經切到第 k 層）
@@ -51,7 +64,7 @@ export function buildLayerBuildings(k, layout, group, U) {
   if (k === 0) disposeSets();
   const st = { chunks: new Map(), vox: [], tiles: new Map(), burning: new Set(), parent: group, mat: HEADLESS ? null : fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), U, true) };
   sets[k] = st; useSet(st);
-  LAYOUT = layout; build();
+  LAYOUT = shapeFloors(layout); build();
 }
 export function setBuildingLayer(k) { useSet(sets[k]); }
 const mtx = new THREE.Matrix4(), col = new THREE.Color(), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -101,6 +114,7 @@ function build() {
       const k = key(tc, tr);
       if (!tiles.has(k)) tiles.set(k, newTile(tc, tr, S, L, Math.random()));
       const t = tiles.get(k);
+      if (y <= 4 * FLOOR) t.hpVox = (t.hpVox ?? 0) + 1;
       const ck = Math.floor(tc / CHUNK) + ',' + Math.floor(tr / CHUNK);
       if (!chunks.has(ck)) chunks.set(ck, { list: [], mesh: null, dirty: false, cdirty: false });
       const ch = chunks.get(ck);
@@ -116,7 +130,7 @@ function build() {
   }
   for (const t of tiles.values()) {
     t.total = t.alive = t.vox.length;
-    t.max = t.hp = 160 + t.vox.length * 2.2;
+    t.max = t.hp = 160 + (t.hpVox ?? t.vox.length) * 2.2;
     grid[t.r][t.c] = '#';
   }
   for (const ch of chunks.values()) {
@@ -138,11 +152,12 @@ function buildHeadless() {
       if (!t) { t = newTile(tc, tr, S, L, 0); t.vox = null; t.Bs = []; tiles.set(k, t); }
       if (!t.Bs.includes(B)) { t.Bs.push(B); B.tiles.push(t); }
       t.total++;
+      if (y <= 4 * FLOOR) t.hpVox = (t.hpVox ?? 0) + 1;
     }, false);
   }
   for (const t of tiles.values()) {
     t.alive = t.total;
-    t.max = t.hp = 160 + t.total * 2.2;
+    t.max = t.hp = 160 + (t.hpVox ?? t.total) * 2.2;
     grid[t.r][t.c] = '#';
   }
 }
@@ -231,9 +246,9 @@ function damageBuildingRaw(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
   burning.add(t);
   if (gone.length) {
     // 碎屑：很多顆小的往打過來的那一側噴（大塊的留給倒塌）
-    const nc = Math.min(16, 3 + gone.length * 2);
+    const nc = HEADLESS ? Math.min(16, 3 + gone.length * 2) : Math.min(28, 5 + gone.length * 3);   // 2026-12-05 碎屑多一點（只有畫面；無頭照舊，模擬的亂數不變）
     for (let i = 0; i < nc; i++) chipDebris(x - dx * 0.12, y + R(-0.1, 0.1), z - dz * 0.12, colors[i % colors.length], -dx, -dz, 2 + Math.min(4, dmg * 0.05));
-    for (let i = 0; i < Math.min(5, 1 + gone.length / 3); i++)
+    for (let i = 0; i < (HEADLESS ? Math.min(5, 1 + gone.length / 3) : Math.min(8, 2 + gone.length / 2)); i++)
       spawnPuff({ x: x - dx * 0.2, y, z: z - dz * 0.2, vx: -dx * R(0.5, 1.5) + R(-0.4, 0.4), vy: R(0.1, 0.6), vz: -dz * R(0.5, 1.5) + R(-0.4, 0.4),
         life: R(0.7, 1.2), s: R(0.2, 0.34), c0: 0x9a948a, c1: 0x6e6a64, drag: 1.6 });
   }
@@ -270,7 +285,7 @@ function collapse(t, dx, dz) {
   const live = t.vox.filter(v => v.alive);
   if (live[0]) dirtyB.add(live[0].B);
   const colors = [...new Set(live.slice(0, 40).map(v => v.c))].slice(0, 4);
-  burst(cx, 1, cz, colors.length ? colors : [0x8a847a], 16, 4, dx * 2, dz * 2);
+  burst(cx, 1, cz, colors.length ? colors : [0x8a847a], HEADLESS ? 16 : 30, HEADLESS ? 4 : 5, dx * 2, dz * 2);
   let n = 0;
   for (const v of live) {
     v.rubble = true;   // 不再參與支撐檢查
@@ -336,8 +351,8 @@ function drop(list) {
     let sx = 0, sy = 0, sz = 0;
     for (const v of L) { sx += v.x; sy += v.y; sz += v.z; }
     const cx = sx / L.length, cy = sy / L.length, cz = sz / L.length, colors = [...new Set(L.slice(0, 20).map(v => v.c))].slice(0, 4);
-    burst(cx, cy, cz, colors, Math.min(18, 3 + L.length / 6), 1.5, 0, 0);
-    for (let i = 0; i < Math.min(8, 1 + L.length / 15); i++)
+    burst(cx, cy, cz, colors, HEADLESS ? Math.min(18, 3 + L.length / 6) : Math.min(32, 5 + L.length / 4), 1.5, 0, 0);
+    for (let i = 0; i < (HEADLESS ? Math.min(8, 1 + L.length / 15) : Math.min(14, 2 + L.length / 9)); i++)
       spawnPuff({ x: cx + R(-0.5, 0.5), y: R(0.2, 0.8), z: cz + R(-0.5, 0.5), vx: R(-1.5, 1.5), vy: R(0.2, 0.8), vz: R(-1.5, 1.5), life: R(1, 1.8), s: R(0.3, 0.6), c0: 0xa8a298, c1: 0x6a665e, drag: 1.8, delay: R(0, 0.3) });
     if (!t.down) {
       let top = 0;

@@ -10,7 +10,7 @@ import { armorOf, skinOf, ARMORS, CORES, DMG_TYPES, ELITES, GRUNTS, GRUNTS_LOW, 
 import { SHAPES } from './shapes.js';
 
 export const V = 1 / 16;
-const FRAME = 0x2c323c;
+const FRAME = 0x2a2c25;   // 骨架（2026-12-05 軍事色：偏橄欖的深灰，原本 0x2c323c）
 
 // ---------- 零件原本的外型 ----------
 // 手臂：手在 (0, 1, 4)
@@ -100,7 +100,7 @@ function partGroup(boxes, pal, parent, armor, carve = []) {
 }
 // team.tint：裝甲色往隊伍色混多少（雜魚用，整台看起來就是那一邊的顏色）
 const mix = (a, b, k) => k ? new THREE.Color(a).lerp(new THREE.Color(b), k).getHex() : a;
-export const pal = (armor, team, wtype) => ({ a: mix(ARMORS[armor].hex, team.accent, team.tint ?? 0), f: mix(FRAME, team.accent, (team.tint ?? 0) * 0.35), t: team.accent, g: team.glow, w: wtype ? DMG_TYPES[wtype].hex : team.accent });
+export const pal = (armor, team, wtype) => ({ a: mix(ARMORS[armor].hex, team.accent, team.tint ?? 0), f: mix(FRAME, team.accent, (team.tint ?? 0) * 0.35), t: team.accent, g: team.glow, w: wtype ? mix(DMG_TYPES[wtype].hex, 0x3a3c32, 0.4) : team.accent });   // 武器上的屬性色壓暗一點（軍事色）
 export { mk as fineBody };
 
 // 核心（菁英）：部位裡面一團發光的方塊，外面包一層殼（設計單位 1 格厚 = 細方塊 2 層；殼裡面核心的位置挖空，殼被打穿就露出核心）
