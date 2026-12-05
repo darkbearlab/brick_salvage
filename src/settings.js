@@ -9,7 +9,7 @@ import { setLightsOn } from './lights.js';
 import { setHeightFogOn, setSurface } from './fog.js';
 import { setPerfPanel } from './perf.js';
 import { padCfg, setPadLayout } from './input.js';
-import { VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, view, viewLocked } from './camview.js';
+import { VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, turning, view, viewLocked } from './camview.js';
 import { BAL } from './parts.js';
 import { autoCfg, setAuto } from './autolock.js';
 
@@ -103,9 +103,9 @@ function render() {
   row('效能面板', '左上角顯示 FPS、每幀 CPU / GPU 毫秒（60 FPS 的預算是 16.7 ms）', [[true, '顯示'], [false, '隱藏']], S.perf, v => { S.perf = v; apply('perf'); save(); });
   const sep3 = document.createElement('div'); sep3.className = 'ssep'; body.appendChild(sep3);
   if (viewLocked()) row('鏡頭', '這一輪的視角在開始時選好了，打完才能換', [[view.mode, `${VIEW_NAMES[view.mode]}（鎖定中）`]], view.mode, () => {});
-  else row('鏡頭', view.mode === 'turn' ? '滑鼠鎖住：左右轉鏡頭和上半身、上下調瞄準遠近；WASD 照畫面方向走。點一下畫面開始、Esc 暫停並放開滑鼠' : '鏡頭固定朝北，游標指哪打哪', [['fixed', '固定'], ['turn', '滑鼠轉向']], view.mode, v => setViewMode(v));
-  if (view.mode === 'turn') row('轉向靈敏度', '', [[0.6, '低'], [1, '中'], [1.5, '高'], [2.2, '很高']], view.sens, v => setViewSens(v));
-  if (view.mode === 'turn') row('鏡頭緩衝', '鏡頭追上半身時起步和停下都放慢；越高越穩、越有重量感，但反應越慢', [[0, '低'], [1, '中'], [2, '高']], view.smooth, v => setViewSmooth(v));
+  else row('鏡頭', view.mode === 'ac' ? '滑鼠轉向，鏡頭壓低到機體背後、幾乎平視前方；地上的鎖定扇形換成畫面上的 FCS 框' : view.mode === 'turn' ? '滑鼠鎖住：左右轉鏡頭和上半身、上下調瞄準遠近；WASD 照畫面方向走。點一下畫面開始、Esc 暫停並放開滑鼠' : '鏡頭固定朝北，游標指哪打哪', [['fixed', '固定'], ['turn', '滑鼠轉向'], ['ac', '平視追尾']], view.mode, v => setViewMode(v));
+  if (turning()) row('轉向靈敏度', '', [[0.6, '低'], [1, '中'], [1.5, '高'], [2.2, '很高']], view.sens, v => setViewSens(v));
+  if (turning()) row('鏡頭緩衝', '鏡頭追上半身時起步和停下都放慢；越高越穩、越有重量感，但反應越慢', [[0, '低'], [1, '中'], [2, '高']], view.smooth, v => setViewSmooth(v));
   const sep4 = document.createElement('div'); sep4.className = 'ssep'; body.appendChild(sep4);
   row('自動鎖定（試玩）', '右手自己追鎖住的敵人（標記變橘色 = 轉不到），軀幹、左手和背部武器照你的視角：滑鼠轉向鎖最靠近畫面中間的、固定鏡頭鎖最靠近游標的。按住 C（手把：按下左搖桿）暫時解除、自己瞄。線上模式不用', [[true, '開'], [false, '關']], autoCfg.on, v => setAuto('on', v));
   if (autoCfg.on) row('自動鎖定的預判', '目標在移動時，右手照武器的彈速補幾成的提前量；越高越準', [[0, '不預判'], [0.3, '30%'], [0.6, '60%'], [1, '100%']], autoCfg.lead, v => setAuto('lead', v));

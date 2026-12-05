@@ -1,5 +1,6 @@
 // ---------- 鏡頭模式 ----------
 // fixed 固定：鏡頭一直在南邊往北看（原本的玩法），滑鼠游標指哪打哪
+// ac    平視追尾（2026-12-05）：跟 turn 一樣用滑鼠轉，但鏡頭壓低到機體背後、幾乎平視前方（main.js AC_CAM）；地上的鎖定扇形看不到 → 改畫 FCS 框（sensors.js）
 // turn  滑鼠轉向：鏡頭角度、高度不變，但會轉；游標鎖住（看不到滑鼠），左右移 = 轉鏡頭（上半身跟著轉）、上下移 = 瞄準點遠近
 //       WASD 照鏡頭方向走（W = 畫面上方 = 機體正前方）；手把：右搖桿左右轉鏡頭
 // yaw：鏡頭繞 Y 轉多少（0 = 固定模式的方向）。畫面方向（x 往右、y 往下）↔ 世界方向用 s2w / w2s 換
@@ -16,8 +17,9 @@ export function lockView(mode) { locked = true; view.mode = mode; }
 export function unlockView() { if (locked) { locked = false; view.mode = pref; } }
 export const viewLocked = () => locked;
 export const prefView = () => pref;
-export const VIEW_NAMES = { fixed: '固定俯視', turn: '越肩' };
-export const turning = () => view.mode === 'turn';
+export const VIEW_NAMES = { fixed: '固定俯視', turn: '越肩', ac: '平視追尾' };
+export const turning = () => view.mode === 'turn' || view.mode === 'ac';   // 平視追尾也是滑鼠轉向，只是鏡頭位置不同
+export const flatView = () => view.mode === 'ac';
 // 畫面方向 → 世界方向
 export function s2w(sx, sy) { const c = Math.cos(view.yaw), s = Math.sin(view.yaw); return [sx * c + sy * s, -sx * s + sy * c]; }
 // 世界方向 → 畫面方向

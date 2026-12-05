@@ -429,7 +429,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     m.charge = null;
     // 拿騎槍的那隻手扛下撞擊（那隻手已經沒了就算軀幹）
     log('charge', { m: m.id, phase: 'wall', dmg: Math.round(dmg) });
-    if (!G.noCrashDmg) att(m, 'lance', () => hitMech(m, dmg, hit.nx, hit.nz, 0, 'kinetic', m.parts[C2.slot] && !m.parts[C2.slot].broken ? C2.slot : 'torso', dmg));
+    if (!G.noCrashDmg && !hit.pit) att(m, 'lance', () => hitMech(m, dmg, hit.nx, hit.nz, 0, 'kinetic', m.parts[C2.slot] && !m.parts[C2.slot].broken ? C2.slot : 'torso', dmg));
     damageBuilding(m.x - hit.nx * (m.r + 0.05), 1, m.z - hit.nz * (m.r + 0.05), dmg * 1.5, -hit.nx, -hit.nz);
     hitSparks(m.x - hit.nx * m.r, 1, m.z - hit.nz * m.r, hit.nx, hit.nz, 2.4);
     burst(m.x - hit.nx * m.r, 0.8, m.z - hit.nz * m.r, [0x7a8090, 0x4a505c], 6, 3.5);
@@ -444,7 +444,8 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
     m.vx = -hit.nz * vt * keep; m.vz = hit.nx * vt * keep;
     stick(m, hit.hit, hit.nx, hit.nz);
   }
-  if (hit.hit > CRASH_SPEED) crash(m, hit.hit - CRASH_SPEED, hit.nx, hit.nz);
+  // 坑邊（2026-12-05，所有模式）：看不清楚邊在哪，撞到只會停下（卡住照舊），不扣血、不噴火花、不震畫面
+  if (hit.hit > CRASH_SPEED && !hit.pit) crash(m, hit.hit - CRASH_SPEED, hit.nx, hit.nz);
   // 殘骸不擋路（2026-11-28，所有模式）：以前 collideWrecks 會把機體推出來、還會卡住
 
   if (!dashing) m.torsoYaw = approachAngle(m.torsoYaw, aimYaw, S.turn * (m.parts.head.broken ? 0.7 : 1) * (m.staggerT > 0 ? 0.2 : 1) * (m.beamTurnK ?? 1) * dt);   // 衝刺中上半身鎖住；光束照射中轉得慢

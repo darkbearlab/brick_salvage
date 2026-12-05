@@ -6,7 +6,7 @@
 //   長距鎖定頭（radarLock）：鎖定距離最長；2026-11-28 起跟其他頭一樣要看得到才鎖得到（radarLock 只剩敵情：鎖定範圍內看不到的敵人也標出來）
 //   頭被打掉：還是能鎖，只是鎖定距離剩 45%、時間 ×2.2、只能鎖 1 台、不能隔牆鎖
 import * as THREE from 'three';
-import { G, HEADLESS, addMat, angleDiff, scene } from './core.js';
+import { G, HEADLESS, addMat, angleDiff, camera, scene } from './core.js';
 import { rayBlock } from './arena.js';
 import { wantsLock } from './mech.js';
 import { burnLockK } from './status.js';
@@ -16,6 +16,9 @@ export const sensors = { locks: [], progress: new Map(), head: null, seenT: new 
 
 // 鎖定範圍扇形（地上淡淡的一片 + 外緣一條弧）：角度 = 鎖定角度、半徑 = 鎖定距離
 // 扇形、鎖定框只有本地玩家的畫面用（main.js updateSensors）；無頭不建
+// 平視追尾（camview.js 'ac'）：main.js 每幀寫進來。flat = 鏡頭幾乎平視 → 地上的扇形看不到：不畫扇形，改畫畫面上的 FCS 框（drawFcs）；鎖定框立起來面向鏡頭
+export const sensorView = { flat: false, yaw: 0 };
+let shown = true;
 const fanG = HEADLESS ? null : new THREE.Group();
 if (fanG) scene.add(fanG);
 let fanKey = '';
@@ -56,13 +59,15 @@ function markFor(t) {
     g.add(pivot);
   }
   g.position.y = 0.06;
-  scene.add(g);
-  const m = { g, mat };
+  const h = new THREE.Group();   // 外層：平視時整個立起來面向鏡頭；裡面那層照舊轉（鎖上的晃動、鎖定中的旋轉）
+  h.add(g);
+  scene.add(h);
+  const m = { h, g, mat };
   lockMarks.set(t, m);
   return m;
 }
 
-export function setSensorsVisible(v) { fanG.visible = v; for (const [, m] of lockMarks) m.g.visible = v; }
+export function setSensorsVisible(v) { shown = v; fanG.visible = v; for (const [, m] of lockMarks) m.g.visible = v; if (!v) drawFcs(null); }
 
 // 頭部受損 → 鎖定跟著衰退（BAL.headLockDmg；2026-11-27 起關掉，下面這段只在打開時用）：
 //   健康度 k = hp / max；鎖定時間 ×(1 + 1.2(1-k))、鎖定距離 ×(1 - 0.5(1-k))
@@ -135,20 +140,44 @@ export function drawSensors(p) {
   const H = sensors.head, held = sensors.held, live = sensors.live;
   const key = p.alive ? `${H.lockArc}|${H.lockRange.toFixed(1)}` : '';
   if (key !== fanKey) { fanKey = key; if (key) buildFan(H.lockArc, H.lockRange); else fanG.clear(); }
+  fanG.visible = shown && !sensorView.flat;
   fanG.position.set(p.x, 0.04, p.z);
   fanG.rotation.y = p.torsoYaw;
 
   // 鎖定框
   for (const [t, m] of lockMarks) {
     const prog = sensors.progress.get(t) ?? 0;
-    if (!t.alive || prog <= 0 || !live.has(t)) { scene.remove(m.g); m.mat.dispose(); lockMarks.delete(t); }
+    if (!t.alive || prog <= 0 || !live.has(t)) { scene.remove(m.h); m.mat.dispose(); lockMarks.delete(t); }
   }
   for (const t of live) {
     const prog = sensors.progress.get(t), m = markFor(t), locked = sensors.locks.includes(t);
-    m.g.position.x = t.x; m.g.position.z = t.z;
+    m.h.position.set(t.x, sensorView.flat ? 1.2 * (t.k ?? 1) + (t.flyH ?? 0) : 0, t.z);
+    if (sensorView.flat) m.h.rotation.set(Math.PI / 2, sensorView.yaw, 0, 'YXZ'); else m.h.rotation.set(0, 0, 0);
     m.g.scale.setScalar((locked ? 1 : 2.2 - prog * 1.2) * (t.r / 0.85));
     m.g.rotation.y = locked ? Math.PI / 4 + Math.sin(performance.now() / 120) * 0.05 : prog * Math.PI / 2;
     m.mat.color.setHex(locked ? 0xff3030 : 0xffb040);
     m.mat.opacity = locked ? (held.has(t) ? 0.35 + 0.5 * (Math.sin(performance.now() / 70) > 0 ? 1 : 0) : 0.95) : 0.4 + prog * 0.5;   // 保持中（看不到）：閃爍
   }
+}
+
+// FCS 框（平視追尾）：寬度 = 地上扇形最末端那條弦（鎖定距離處、±lockArc/2 的兩個角）投影到畫面上的寬度，中心 = 正前方鎖定距離處（機體高度）
+//   框裡（加上鎖定距離內、看得到）的敵人會被鎖；要在 camera.lookAt 之後呼叫。p = null 或不是平視 → 收起來
+const FCS_Y = 1.2, fv = HEADLESS ? null : new THREE.Vector3();
+let fcsEl = null;
+export function drawFcs(p) {
+  if (HEADLESS) return;
+  fcsEl ??= document.getElementById('fcsBox');
+  if (!fcsEl) return;
+  const H = sensors.head;
+  if (!p || !p.alive || !shown || !sensorView.flat || !H) { fcsEl.classList.add('hidden'); return; }
+  camera.updateMatrixWorld();
+  const R = H.lockRange, half = Math.min(Math.PI * 0.45, H.lockArc * Math.PI / 360), y = p.torsoYaw;
+  const at = (a, r) => { fv.set(p.x + Math.sin(a) * r, FCS_Y, p.z + Math.cos(a) * r).project(camera); return [(fv.x + 1) / 2 * innerWidth, (1 - fv.y) / 2 * innerHeight, fv.z]; };
+  const c = at(y, R), l = at(y + half, R), r = at(y - half, R);
+  // 弦的兩端：鎖定距離處的兩個角；角跑到鏡頭後面（廣角頭）就用畫面寬
+  const w = l[2] < 1 && r[2] < 1 ? Math.min(innerWidth * 0.96, Math.abs(l[0] - r[0])) : innerWidth * 0.96, h = Math.max(60, Math.min(innerHeight * 0.5, w * 0.42));
+  const cx = Math.max(w / 2, Math.min(innerWidth - w / 2, c[0])), cy = c[2] < 1 ? c[1] : innerHeight * 0.45;
+  fcsEl.classList.remove('hidden');
+  fcsEl.style.cssText = `left:${cx - w / 2}px;top:${cy - h / 2}px;width:${w}px;height:${h}px`;
+  fcsEl.classList.toggle('locked', sensors.locks.length > 0);
 }

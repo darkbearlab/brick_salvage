@@ -284,9 +284,9 @@ function clearFades() {
 }
 
 // ---------- 碰撞 ----------
-// 圓形 o（x, z, vx, vz）撞方塊：推出來、法向速度反彈 e；回傳撞擊的法向速度（沒撞到 = 0）與法線
+// 圓形 o（x, z, vx, vz）撞方塊：推出來、法向速度反彈 e；回傳撞擊的法向速度（沒撞到 = 0）與法線；pit = 最重的那一下是坑邊（懸空 'v'）
 export function collideBlocks(o, rad, e = 0.25, fly = false) {
-  let hit = 0, nx = 0, nz = 0;
+  let hit = 0, nx = 0, nz = 0, pit = false;
   const c0 = tileC(o.x), r0 = tileR(o.z), n = Math.ceil(rad) + 1;
   for (let r = r0 - n; r <= r0 + n; r++) for (let c = c0 - n; c <= c0 + n; c++) {
     const t = tileAt(c, r);
@@ -301,10 +301,10 @@ export function collideBlocks(o, rad, e = 0.25, fly = false) {
     const vn = o.vx * ux + o.vz * uz;
     if (vn < 0) {
       o.vx -= (1 + e) * vn * ux; o.vz -= (1 + e) * vn * uz;
-      if (-vn > hit) { hit = -vn; nx = ux; nz = uz; }
+      if (-vn > hit) { hit = -vn; nx = ux; nz = uz; pit = t === 'v'; }
     }
   }
-  return { hit, nx, nz };
+  return { hit, nx, nz, pit };
 }
 
 // 射線打方塊：回傳距離（小步前進，子彈用）

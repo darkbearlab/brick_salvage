@@ -37,7 +37,7 @@ import { clearStatus, updateStatus } from './status.js';
 import { closeReasm, openReasm, reasmActive, renderReasm, updateReasm } from './reasm.js';
 import { ARMORS, DMG_TYPES, ELITES, ENEMY_PRESETS, NEW_ACES, GRUNTS, GRUNTS_LOW, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, SQUADS, WEAPONS, gruntOf, loadLoadout, randomGrunt, randomLoadout, canEnter, pickEntry, REINFORCE_ENTRIES } from './parts.js';
 import { clearPickups, pickups, restorePickups, spawnPickup, stashPickups, updatePickups } from './pickups.js';
-import { drawSensors, sensors, setSensorsVisible, updateSensors } from './sensors.js';
+import { drawFcs, drawSensors, sensorView, sensors, setSensorsVisible, updateSensors } from './sensors.js';
 import { closeGarage, garage, openGarage } from './garage.js';
 import * as TR from './theseus.js';
 import { benchOpen, closeBench, openBench, recordsHtml, summaryHtml } from './theseusui.js';
@@ -45,7 +45,7 @@ import { loadRecords, saveRecord } from './threcords.js';
 import { FORCES, groupSpots, resupply, startWaves, stepWaves, waveDiff, waveUnits } from './thwaves.js';
 import { useLegacy } from './legacy.js';
 import { setPilot } from './pilot.js';
-import { forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
+import { flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
 
@@ -177,7 +177,7 @@ function startTheseus() {
   showMenu();
   $('menu').classList.add('hidden');
   const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
-  const pick = ['fixed', 'turn'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
+  const pick = ['fixed', 'turn', 'ac'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
   showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p><p><b>自動駕駛示範</b>：電腦開你的機體打一輪，兩場之間的換裝、修理、選路線也是它選，每一步都會寫出來。隨時可以按 Esc 接手，或在整備畫面關掉。</p>', [
     ...pick,
     { label: '自動駕駛示範（固定俯視）', run: () => go('fixed', true) },
@@ -1752,6 +1752,8 @@ let lockZoom = 1, lastCd = 30, minimapYaw = '';
 const CAM_SPRING = [10, 6.5, 4.2];
 let camYawV = 0;
 const NO_FADE = new Set();
+// 平視追尾（view.mode 'ac'，2026-12-05）：鏡頭在上半身正後方 back 格、高 up 格，看著前方 ahead 格、高 lookY 的點（幾乎平視）
+const AC_CAM = { back: 6.6, up: 3.1, ahead: 16, lookY: 1.5 };
 const SH_PITCH = 0.663, CHASE_PITCH = 0.61, SH_DIST = 0.55, SH_FOOT = 0.9, SH_BACK = 5;   // SH_BACK：越肩照鎖定距離算好之後，再往後拉幾格（2026-12-01）
 //   // SH_FOOT：越肩時腳底在畫面的哪裡（1 = 下緣，0.9 ≈ 離下緣 5% 畫面高）
 // 越肩鏡頭（滑鼠轉向）：仰角 38°（2026-12-01 從 35° 抬高一點）、距離 0.55 倍；據點戰觀戰的追尾鏡頭維持 35°（CHASE_PITCH）
@@ -2043,6 +2045,17 @@ function step(t) {
   const camYaw = chaseCam ? cqCam.yaw : watching ? 0 : view.yaw + angleDiff(view.yaw, 0) * topK, pitch = chaseCam ? CHASE_PITCH : CAM_PITCH + (SH_PITCH - CAM_PITCH) * shk;
   const back = Math.cos(pitch) * cd;   // 鏡頭在正前方的反方向（固定模式 = 南邊）
   camera.position.set(camTarget.x + ox + Math.sin(camYaw) * back, Math.sin(pitch) * cd, camTarget.z + Math.cos(camYaw) * back + oz);
+  // 平視追尾：越肩的位置再往機體背後、往下拉（擊墜特寫 topK 照樣淡出回去）
+  const acK = flatView() ? shk : 0;
+  let lkX = camTarget.x + ox, lkY = 0, lkZ = camTarget.z + oz;
+  if (acK > 0.001) {
+    const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
+    camera.position.x += (player.x + sy * AC_CAM.back + ox - camera.position.x) * acK;
+    camera.position.y += (AC_CAM.up - camera.position.y) * acK;
+    camera.position.z += (player.z + cy * AC_CAM.back + oz - camera.position.z) * acK;
+    lkX += (player.x - sy * AC_CAM.ahead + ox - lkX) * acK; lkY = AC_CAM.lookY * acK; lkZ += (player.z - cy * AC_CAM.ahead + oz - lkZ) * acK;
+  }
+  sensorView.flat = acK > 0.5; sensorView.yaw = view.yaw;
   // 機體和鏡頭之間擋住視線的岩塊：半透明（主要是越肩鏡頭低的時候；俯視時很高的崖壁也會用到）
   const seeMe = playing && !watching && (player.alive || shoulder) && !garage.open;
   const see = shoulder && kc && !introK ? killCam : player;   // 越肩的擊墜特寫：看得到被擊毀的那台
@@ -2056,7 +2069,8 @@ function step(t) {
     northMark.style.left = `${mm.offsetLeft + r + nx * (r - 2) - 7}px`; northMark.style.top = `${mm.offsetTop + r + ny * (r - 2) - 8}px`;
     northMark.classList.toggle('hidden', mmKey === 'off');
   }
-  camera.lookAt(camTarget.x + ox, 0, camTarget.z + oz);
+  camera.lookAt(lkX, lkY, lkZ);
+  drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
   lastCd = cd; camLook.set(camTarget.x + ox, 0, camTarget.z + oz);
   sun.position.set(camTarget.x - 8, 22, camTarget.z + 6);
   sun.target.position.set(camTarget.x, 0, camTarget.z);
