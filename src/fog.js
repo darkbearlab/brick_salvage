@@ -125,10 +125,12 @@ function disposeAll() { for (const l of layers) l.rt.dispose(); layers = []; }
 // 單層（舊的用法）
 export function initFog(lowTiles, edgeBand = null) { initFogLayers([{ low: lowTiles, edge: edgeBand }]); }
 // 多層：list[k] = { low, edge, sight, g, U }（U = 那層地板、岩壁、建築材質用的 uniforms，arena.js 建的，這裡填進貼圖）
+// 戰爭迷霧（2026-12-05 封存：平視追尾看得到遠方，迷霧沒有意義）：false = 層還是建（setFogLayer 照常切），但不遮、不算視線
+export const FOG_WAR = false;
 export function initFogLayers(list) {
   disposeAll(); fitMask();
   layers = list.map(makeLayer);
-  on = true; acc = 1;
+  on = FOG_WAR; acc = 1;
   setFogLayer(0);
   return layers.map(l => l.U);
 }
@@ -140,6 +142,7 @@ export function setFogLayer(k) {
   for (const v of visRT) clearRT(v);
   VIS_R.value.set(0, 0, 0, 0);
   fogU.fogTex.value = L.rt.texture; fogU.fogVisK.value = 1; fogU.fogOn.value = 1; fogU.fogSize.value.set(W, H);
+  if (!on) { fogU.fogOn.value = 0; for (const l of layers) l.U.fogOn.value = 0; }   // 迷霧關著：材質不遮
 }
 export const fogLayerU = k => layers[k]?.U;
 export function fogOff() { on = false; L = null; fogU.fogOn.value = 0; for (const l of layers) l.U.fogOn.value = 0; }

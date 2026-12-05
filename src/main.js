@@ -12,7 +12,7 @@ import { updateTacView } from './tacview.js';
 import { HEAVY, applyHeavy, applySwarm, clearHeavy, packUnits } from './heavy.js';
 import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
-import { RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
+import { FOG_WAR, RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
 import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
 import { renderFrame } from './post.js';
 import { setHaze, updateHaze } from './haze.js';
@@ -177,10 +177,10 @@ function startTheseus() {
   showMenu();
   $('menu').classList.add('hidden');
   const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
-  const pick = ['fixed', 'turn', 'ac'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
-  showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p><p><b>自動駕駛示範</b>：電腦開你的機體打一輪，兩場之間的換裝、修理、選路線也是它選，每一步都會寫出來。隨時可以按 Esc 接手，或在整備畫面關掉。</p>', [
-    ...pick,
-    { label: '自動駕駛示範（固定俯視）', run: () => go('fixed', true) },
+  // 2026-12-05 只剩平視追尾：不用選視角
+  showPanel('拼裝連戰', '<p>連打九場，視角是平視追尾。</p>', [
+    { label: '開始', primary: true, run: () => go('ac') },
+    { label: '自動駕駛示範', run: () => go('ac', true) },
     { label: '過去紀錄', run: () => showPanel('拼裝連戰・過去紀錄', recordsHtml(loadRecords()), [{ label: '返回', primary: true, run: startTheseus }]) },
     { label: '回主選單', run: () => { hidePanel(); showMenu(); } },
   ]);
@@ -759,6 +759,7 @@ function startStage(seed, restore = false) {
   }));
   initMinimap(map.layers.map((L, k) => ({ grid: layerGrid(k), buildings: L.buildings, under: L.under })));
   enterLayer(map.spawn.layer ?? 0);
+  if (!FOG_WAR) revealAll();   // 戰爭迷霧封存：小地圖一開始就全開
   showHud();
   $('endless').classList.remove('hidden');
   toast(`第 ${EN.stage} 關・${TERRAINS[map.terrain]}・清除 ${EX.need} 支小隊後就能啟動傳送門`);
@@ -1510,7 +1511,8 @@ $('mWatchMenu').onclick = () => {
   unlockAudio(); sfx.click();
   // 觀戰只剩一個模式：王牌 vs 雜魚包（新數值）；舊的電腦對電腦、王牌 vs 18 台、雜魚 vs 雜魚、代理作品、舊數值切換都撤掉了（2026-11-25，程式還在、選單不放）
   showSub('觀戰', [
-    { label: '據點戰（3 對 3）', desc: '藍紅各 3 台王牌機搶三座蟲巢：九座不同功能的蟲巢（全隊耐久、攻擊、速度、能源、增援）：先打掉蟲族守衛、站圈佔領，持有越多得分越快；增援條滿了就從大本營空投一隊雜魚・先到 600 分（或 12 分鐘）・數字鍵 1～6 切換鏡頭跟的機體', run: () => startConquestMode(true) },
+    // 據點戰（3 對 3）觀戰：2026-12-05 封存
+    // { label: '據點戰（3 對 3）', desc: '藍紅各 3 台王牌機搶三座蟲巢：九座不同功能的蟲巢（全隊耐久、攻擊、速度、能源、增援）：先打掉蟲族守衛、站圈佔領，持有越多得分越快；增援條滿了就從大本營空投一隊雜魚・先到 600 分（或 12 分鐘）・數字鍵 1～6 切換鏡頭跟的機體', run: () => startConquestMode(true) },
     { label: '王牌 vs 雜魚包', desc: '一台王牌機（測試前幾名的配裝）對上三個雜魚小隊（每隊 3 台，一次空投一隊，全滅才來下一隊）・每場換一組小隊・打完自動下一場', primary: true, run: () => startBrainPack(true, { ace: 'normal', foe: 'new' }) },
     { label: '新機體 vs 舊敵人', desc: '同一套雜魚包，敵人用舊規格的起步和剎車；王牌用現在的規格，由會按住滑行、右手自己追目標的駕駛操作', run: () => startBrainPack(true, { ace: 'pilot', foe: 'old' }) },
     { label: '舊機體 vs 舊敵人（對照）', desc: '王牌和敵人都用分出專案時的規格（舊的起步和短衝），拿來跟上面那個比', run: () => startBrainPack(true, { ace: 'old', foe: 'old' }) },

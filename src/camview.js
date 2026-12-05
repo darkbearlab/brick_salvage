@@ -8,12 +8,15 @@ const KEY = 'bricksalvage.view';
 export const view = { mode: 'fixed', yaw: 0, aimDist: 9, sens: 1, smooth: 1 };   // smooth：鏡頭緩衝 0 低 / 1 中 / 2 高
 try { Object.assign(view, JSON.parse(localStorage.getItem(KEY)) ?? {}); view.yaw = 0; } catch { /* 用預設 */ }
 // pref = 玩家在設定裡選的；拼裝連戰一輪中會鎖住視角（lockView），不動 pref、不存檔，離開模式就換回來（unlockView）
+// 2026-12-05 固定俯視、越肩封存（程式留著）：所有模式只用平視追尾；存過的設定也一律換成它
+export const LIVE_VIEWS = ['ac'];
+if (!LIVE_VIEWS.includes(view.mode)) view.mode = LIVE_VIEWS[0];
 let pref = view.mode, locked = false;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ mode: pref, sens: view.sens, smooth: view.smooth })); } catch { /* 存不了就算了 */ } };
-export function setViewMode(mode) { if (locked) return; view.mode = pref = mode; if (mode === 'fixed') view.yaw = 0; save(); }
+export function setViewMode(mode) { if (locked || !LIVE_VIEWS.includes(mode)) return; view.mode = pref = mode; if (mode === 'fixed') view.yaw = 0; save(); }
 export function setViewSens(v) { view.sens = v; save(); }
 export function setViewSmooth(v) { view.smooth = v; save(); }
-export function lockView(mode) { locked = true; view.mode = mode; }
+export function lockView(mode) { locked = true; view.mode = LIVE_VIEWS.includes(mode) ? mode : LIVE_VIEWS[0]; }
 export function unlockView() { if (locked) { locked = false; view.mode = pref; } }
 export const viewLocked = () => locked;
 export const prefView = () => pref;
