@@ -14,7 +14,7 @@ import { fogMaterial } from './fog.js';
 import * as THREE from 'three';
 import { G, HEADLESS, UNIT_BOX, scene } from './core.js';
 let tapDepth = 0;   // 線上伺服器記錄建築傷害：只記最外層那一次（blastBuildings 裡面再呼叫的不重複記）
-import { H, W, bumpGrid, grid, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
+import { H, W, bumpGrid, grid, setTopFn, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
 import { burnAt, burst, chipDebris, explosion, fire, smoke, spawnPuff } from './fx.js';
 import { sfx } from './audio.js';
 
@@ -202,6 +202,7 @@ function flush() {
 export function isBuilding(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); return !!t && !t.down; }
 // 那裡的建築有多高（還沒倒的；沒有建築 = 0）：拋射彈、垂直飛彈飛低過建築就撞上（weapons.js）
 export function buildingTop(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); return t && !t.down ? t.top : 0; }
+setTopFn(buildingTop);   // arena.js rayBlock：子彈、視線飛得比屋頂高就越過去
 export function resetBuildings() {
   disposeSets();
   const st = { chunks: new Map(), vox: [], tiles: new Map(), burning: new Set(), parent: scene, mat: MAT };

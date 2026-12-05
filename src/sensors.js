@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { G, HEADLESS, addMat, angleDiff, camera, scene } from './core.js';
 import { rayBlock } from './arena.js';
+import { lensNdc } from './lens.js';
 import { wantsLock } from './mech.js';
 import { burnLockK } from './status.js';
 import { BAL } from './parts.js';
@@ -172,7 +173,7 @@ export function drawFcs(p) {
   if (!p || !p.alive || !shown || !sensorView.flat || !H) { fcsEl.classList.add('hidden'); return; }
   camera.updateMatrixWorld();
   const R = H.lockRange, half = Math.min(Math.PI * 0.45, H.lockArc * Math.PI / 360), y = p.torsoYaw;
-  const at = (a, r) => { fv.set(p.x + Math.sin(a) * r, FCS_Y, p.z + Math.cos(a) * r).project(camera); return [(fv.x + 1) / 2 * innerWidth, (1 - fv.y) / 2 * innerHeight, fv.z]; };
+  const at = (a, r) => { lensNdc(fv.set(p.x + Math.sin(a) * r, FCS_Y, p.z + Math.cos(a) * r).project(camera)); return [(fv.x + 1) / 2 * innerWidth, (1 - fv.y) / 2 * innerHeight, fv.z]; };
   const c = at(y, R), l = at(y + half, R), r = at(y - half, R);
   // 弦的兩端：鎖定距離處的兩個角；角跑到鏡頭後面（廣角頭）就用畫面寬
   const w = l[2] < 1 && r[2] < 1 ? Math.min(innerWidth * 0.96, Math.abs(l[0] - r[0])) : innerWidth * 0.96, h = Math.max(60, Math.min(innerHeight * 0.5, w * 0.42));

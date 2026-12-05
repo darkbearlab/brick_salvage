@@ -13,10 +13,11 @@ import { HEAVY, applyHeavy, applySwarm, clearHeavy, packUnits } from './heavy.js
 import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { FEEL, feelLand, lagPoint, stepFeel } from './feel.js';
 import { landCrack, scatterClutter, updateClutter } from './clutter.js';
+import { updateCockpit } from './cockpit.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { FOG_WAR, RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
 import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
-import { renderFrame } from './post.js';
+import { lensFov, lensNdc, renderFrame } from './post.js';
 import { setHaze, updateHaze } from './haze.js';
 import { closeSettings, openSettings, settingsOpen } from './settings.js';
 import { perfBegin, perfEnd } from './perf.js';
@@ -1724,10 +1725,10 @@ function updateHud() {
   const rows = SLOTS.map(s => {
     const g = p.guns[s], side = s.slice(-1), act = activeSlot(p, side) === s;
     const key = act ? (side === 'L' ? '左鍵' : '右鍵') : s.startsWith('back') ? (side === 'L' ? 'Q' : 'E') : '—';
-    return `<div class="gun${act ? ' act' : ' idle'}"><kbd>${key}</kbd>${g ? `<i style="background:${DMG_TYPES[g.def.type].css}"></i>${g.def.name}` : '<span class="dim">（空）</span>'}<em>${gunState(p, s)}</em></div>`;
+    return `<div class="gun${act ? ' act' : ' idle'}"><kbd>${key}</kbd>${g ? `<i style="background:${DMG_TYPES[g.def.type].css}"></i><span class="nm">${g.def.name}</span>` : '<span class="nm dim">（空）</span>'}<em>${gunState(p, s)}</em></div>`;
   }).join('');
   const D = p.device && DEVICES[p.device.id];
-  const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i>${D.name}<em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)} 秒` : '就緒'}</em></div>` : '';
+  const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i><span class="nm">${D.name}</span><em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)} 秒` : '就緒'}</em></div>` : '';
   if (rows + devRow !== gunsKey) { gunsKey = rows + devRow; $('guns').innerHTML = rows + devRow; }
   const eK = p.spec.energyMax > 0 ? p.energy / p.spec.energyMax : 0;
   $('energy').style.width = `${100 * eK}%`;
@@ -1770,7 +1771,7 @@ function drawReticles(show) {
   for (const side of ['L', 'R']) {
     const el = $('ret' + side), w = retW[side];
     if (!show || !w) { el.classList.add('hidden'); continue; }
-    retV.set(w.x, w.y, w.z).project(camera);
+    lensNdc(retV.set(w.x, w.y, w.z).project(camera));
     if (retV.z > 1) { el.classList.add('hidden'); continue; }
     el.className = `ret ${w.st}`;
     const M = 16;   // 跑出畫面：貼在邊上（知道手臂指著哪一邊）
@@ -1952,7 +1953,7 @@ function step(t) {
       // 子彈、光束照模型判定時會往目標收攏（weapons.js aimLine）：瞄準線跟著一樣斜（散布不畫）
       const mz = muzzleOf(player, slot), kind = g.def.kind, f = facing(player);   // 會自己瞄準的手臂：就是手臂的方向
       const L = armState(player, slot) || kind === 'bullet' || kind === 'beam' || kind === 'pulse' ? aimLine(player, mz, kind === 'pulse' ? null : aimPoint, g.def.hit, slot) : { dx: f.x, dz: f.z, sl: 0 };
-      const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22, reach = rayBlock(mz.x, mz.z, L.dx, L.dz, len);
+      const len = L.sl < 0 ? Math.min(22, (0.05 - mz.y) / L.sl) : 22, reach = rayBlock(mz.x, mz.z, L.dx, L.dz, len, mz.y, L.sl);   // 看高度：跟子彈一樣越過矮房子
       if (sensorView.flat && slot.startsWith('back')) { guides[side].g.visible = false; retW[side] = null; }   // 背部武器（飛彈等）靠 FCS 鎖定框，不畫準星
       else if (sensorView.flat) {
         // 平視追尾：不畫雷射，改成這把武器自己的準星（drawReticles）：落在這條線會打到的地方
@@ -2092,7 +2093,7 @@ function step(t) {
     camera.position.z += (fpz + cy * AC_CAM.back + oz - camera.position.z) * acK;
     lkX += (fpx - sy * AC_CAM.ahead + ox - lkX) * acK; lkY = (AC_CAM.lookY + FEEL.dip * 0.05 + FEEL.kick * 0.35) * acK; lkZ += (fpz - cy * AC_CAM.ahead + oz - lkZ) * acK;
   }
-  const fovW = FEEL.fov + (acK > 0.5 && playing && player.alive && (player.glide || player.sliding) ? FEEL.glideFov : 0);
+  const fovW = lensFov(FEEL.fov + (acK > 0.5 && playing && player.alive && (player.glide || player.sliding) ? FEEL.glideFov : 0), acK > 0.5);   // 魚眼：視角照比例開大（post.js）
   if (Math.abs(camera.fov - fovW) > 0.01) { camera.fov += (fovW - camera.fov) * (1 - Math.exp(-(fovW > camera.fov ? 5 : 2.5) * raw)); camera.updateProjectionMatrix(); }
   sensorView.flat = acK > 0.5; sensorView.yaw = view.yaw;
   // 機體和鏡頭之間擋住視線的岩塊：半透明（主要是越肩鏡頭低的時候；俯視時很高的崖壁也會用到）
@@ -2111,6 +2112,7 @@ function step(t) {
   camera.lookAt(lkX, lkY, lkZ);
   drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
   drawReticles(sensorView.flat && playing && !watching && !garage.open && !G.paused && player.alive);
+  updateCockpit(sensorView.flat && playing && !watching && !garage.open && !G.paused && !panelOpen() && MODE.name !== 'menu', player);   // 畫面外的敵人、被打的方向（cockpit.js）
   lastCd = cd; camLook.set(camTarget.x + ox, 0, camTarget.z + oz);
   sun.position.set(camTarget.x - 8, 22, camTarget.z + 6);
   sun.target.position.set(camTarget.x, 0, camTarget.z);
@@ -2174,7 +2176,7 @@ function step(t) {
     const panelPx = garage.open ? Math.min(820, innerWidth * 0.66) : $('menu').classList.contains('hidden') && $('duel').classList.contains('hidden') ? 0 : Math.min(560, innerWidth * 0.5);
     showMech(player.model.root); updateShowroom(raw, player.x, player.z, panelPx);
   } else hideMech(scene, player && mechs.includes(player) ? player.model.root : null);   // 觀戰已經把玩家移出場上（removeMech）：展示空間裡的模型直接丟掉，不要搬回戰場（以前會站在地圖中央）
-  renderFrame(showOn ? showScene : scene, showOn ? showCam : camera);   // 模型桌後製（src/post.js），O 鍵開關
+  renderFrame(showOn ? showScene : scene, showOn ? showCam : camera, !showOn && sensorView.flat);   // 模型桌後製（src/post.js），O 鍵開關
 }
 addEventListener('pointerdown', unlockAudio);
 // 面板上的按鈕可以用數字鍵選（1 = 第一個）

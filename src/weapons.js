@@ -293,7 +293,7 @@ function spawnMissile(m, d, x, y, z, v, target, point) {
 // 每一下（interval）：扇形範圍內、看得到的敵機都吃一點傷害（化學、算爆風 → 繞得過盾、蟲群一次燒一片）+ 被打中的部位疊燃燒
 function flameCone(m, d, mz, base, spreadK) {
   const fx = Math.sin(base), fz = Math.cos(base);
-  const reach = Math.min(d.range, rayBlock(mz.x, mz.z, fx, fz, d.range));
+  const reach = Math.min(d.range, rayBlock(mz.x, mz.z, fx, fz, d.range, mz.y));
   const arc = d.arc * Math.min(1.6, 0.7 + 0.3 * spreadK);
   // 火舌：一團一團往前噴、越遠越大，噴到牆就停
   for (let i = 0; i < 6; i++) {
@@ -312,7 +312,7 @@ function flameCone(m, d, mz, base, spreadK) {
     if (dist > reach + o.r) continue;
     const ang = Math.atan2(ox, oz), da = Math.abs(Math.atan2(Math.sin(ang - base), Math.cos(ang - base)));
     if (da > arc + Math.atan2(o.r, dist)) continue;
-    if (rayBlock(mz.x, mz.z, ox / dist, oz / dist, dist) < dist - o.r) continue;
+    if (rayBlock(mz.x, mz.z, ox / dist, oz / dist, dist, mz.y) < dist - o.r) continue;
     const r = att(m, d.id, () => hitMech(o, dmg, ox / dist, oz / dist, d.kb, 'chemical', null, d.dmg, true, partOf(o, ox, oz, d.hit)));
     if (r && o.alive) applyStatus(o, 'burn', { part: r.part, stacks: d.burn });
   }
@@ -359,7 +359,7 @@ function stepFuel(s, i, dt) {
     if (tt < ht) { ht = tt; hit = o; struck = null; }
   }
   ht = Math.max(0, ht);
-  const wall = rayBlock(s.x, s.z, dx, dz, ht);
+  const wall = rayBlock(s.x, s.z, dx, dz, ht, s.y, s.vy / sp);
   const splash = (x, y, z, n, nx, nz) => { for (let k = 0; k < n; k++) spawnGlow({ x, y, z, vx: -nx * R(0.5, 2) + R(-1.5, 1.5), vy: R(0.5, 2.5), vz: -nz * R(0.5, 2) + R(-1.5, 1.5), life: R(0.2, 0.4), s0: R(0.12, 0.22), s1: 0.02, ramp: RAMP.fire, drag: 1 }); };
   if (wall < ht) {
     s.x += dx * wall; s.z += dz * wall;
@@ -582,7 +582,7 @@ function updatePulses(m, dt) {
     if (!m.alive || slotBroken(m, slot) || P.t >= d.dur) { P.done = true; P.L.g.visible = false; delete m.pulses[slot]; continue; }
     any = P.t >= 0;
     const mz = muzzleOf(m, slot), A = aimLine(m, mz, null, d.hit, slot), f = { x: A.dx, z: A.dz }, reach = toGround(mz.y, A.sl, d.range);
-    const wall = rayBlock(mz.x, mz.z, f.x, f.z, reach), hit = rayMech(m, mz.x, mz.z, f.x, f.z, wall, mz.y, A.sl);
+    const wall = rayBlock(mz.x, mz.z, f.x, f.z, reach, mz.y, A.sl), hit = rayMech(m, mz.x, mz.z, f.x, f.z, wall, mz.y, A.sl);
     const len = hit.o ? hit.t : wall, ex = mz.x + f.x * len, ez = mz.z + f.z * len, ey = mz.y + A.sl * len;
     if (P.t < 0) { setLaser(P.L, mz.x, mz.z, f.x, f.z, len, mz.y, 0.2 + Math.random() * 0.35, 0.02, A.sl); continue; }   // 充能
     setLaser(P.L, mz.x, mz.z, f.x, f.z, len, mz.y, 0.9, 0.08 + Math.random() * 0.03, A.sl);
@@ -627,7 +627,7 @@ function updatePunch(m, dt) {
   m.punch = null;
   if (!m.alive || slotBroken(m, P.slot)) return;
   const enemy = !m.isPlayer;
-  const wall = rayBlock(mz.x, mz.z, f.x, f.z, d.reach + 0.3), hit = rayMech(m, mz.x, mz.z, f.x, f.z, Math.min(wall, d.reach));
+  const wall = rayBlock(mz.x, mz.z, f.x, f.z, d.reach + 0.3, mz.y), hit = rayMech(m, mz.x, mz.z, f.x, f.z, Math.min(wall, d.reach));
   muzzleFlash(mz.x + f.x * 0.3, mz.y, mz.z + f.z * 0.3, 0xffc060, 1.3);
   smoke(mz.x, mz.y, mz.z, 3, 0.8, 0x8a8c92);
   casing(mz.x - f.x * 0.5, mz.y + 0.1, mz.z - f.z * 0.5, f.x, f.z, 'pile', P.slot.endsWith('L') ? -1 : 1, m.vx, m.vz);   // 打樁拳：退出一顆鋼殼
@@ -723,7 +723,7 @@ function sweepParts(o, s, dx, dy, dz, t0, t1, pad) {
 }
 // 往下斜的線多遠會碰到地面
 const toGround = (y, sl, max) => sl < 0 ? Math.max(0, Math.min(max, (0.03 - y) / sl)) : max;
-// 打到建築的高度：不超過那棟的屋頂（高度只用在機體，建築不管多高都擋子彈）
+// 打到建築的高度：不超過那棟的屋頂（2026-12-06 起子彈飛得比屋頂高就越過去，見 arena.js rayBlock）
 function wallY(x, y, z, dx, dz) { const top = buildingTop(x + dx * 0.05, z + dz * 0.05); return Math.max(0.1, top ? Math.min(y, top - 0.1) : y); }
 function stepBullet(s, i, dt) {
   const step = s.speed * dt, dy = s.dy ?? 0, t0 = s.fresh ? -FRESH : 0;
@@ -750,7 +750,7 @@ function stepBullet(s, i, dt) {
     const tg = toGround(s.y, dy, Infinity);
     if (tg < ht && tileAt(tileC(s.x + s.dx * tg), tileR(s.z + s.dz * tg)) !== 'v') { ht = tg; hit = null; ground = true; }
   }
-  const wall = rayBlock(s.x, s.z, s.dx, s.dz, ht);
+  const wall = rayBlock(s.x, s.z, s.dx, s.dz, ht, s.y, dy);   // 看高度：飛得比矮房子高就越過去
   if (s.ghost) {   // 純外觀：碰到就消失（火花由伺服器的命中事件畫，這裡只在撞牆時補一點）
     if (s.trail) for (let k = 0; k < 3; k++) spawnPuff({ x: s.x + s.dx * ht * k / 3, y: s.y, z: s.z + s.dz * ht * k / 3, life: 0.35, s: 0.07, c0: 0xc8c8c8, c1: 0x6a6a6a, drag: 0 });
     const end = Math.min(wall, ht);

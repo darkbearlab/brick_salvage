@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { GFX, renderer } from './core.js';
 import { flushVoxBodies } from './voxbody.js';
+import { LENS, setLens } from './lens.js';
+export { lensFov, lensNdc } from './lens.js';
 
 const KEY = 'bricksalvage.diorama';
 let on = !/[?&]flat\b/.test(location.search);
@@ -43,8 +45,8 @@ const blurMat = pass({ tex: { value: null }, dir: { value: new THREE.Vector2() }
 // 色調映射：ACES（電影感、高光柔和地壓到白）和 AgX（亮的顏色不會偏色、比較自然）混合 3:1
 //   亮度超過 1 的（火、爆炸、能量武器）不再直接截成死白，而是慢慢飽和；exposure 把中間調拉回原本的亮度
 const mat = pass({ tex: { value: rt.texture }, bloom: { value: bA.texture }, bloomK: { value: BLOOM_K }, px: { value: new THREE.Vector2() }, band: { value: 1.08 }, blur: { value: 3.2 }, dio: { value: 1 },
-  tone: { value: 1 }, exposure: { value: 1.0 } }, `
-  uniform sampler2D tex, bloom; uniform vec2 px; uniform float band, blur, dio, bloomK, tone, exposure;
+  tone: { value: 1 }, exposure: { value: 1.0 }, lens: { value: 0 }, aspect: { value: 1 } }, `
+  uniform sampler2D tex, bloom; uniform vec2 px; uniform float band, blur, dio, bloomK, tone, exposure, lens, aspect;
   varying vec2 vUv;
   // ACES（Stephen Hill 的擬合）
   vec3 aces(vec3 c) {
@@ -66,19 +68,26 @@ const mat = pass({ tex: { value: rt.texture }, bloom: { value: bA.texture }, blo
   }
   void main() {
     // 只有四個角落糊：離中心的距離（邊的中點 = 1、角落 ≈ 1.41）超過 band 才開始糊，正上下左右都清楚
+    // 魚眼（lens > 0，平視追尾）：中間放大、邊緣壓縮 → 鏡頭的視角開大，畫面中間跟原本一樣大，四周塞進更多東西（四個角對到四個角）
+    vec2 uv = vUv;
+    if (lens > 0.0) {
+      vec2 q = (vUv - 0.5) * vec2(aspect, 1.0);
+      float rn2 = dot(q, q) / (0.25 * (aspect * aspect + 1.0));
+      uv = 0.5 + (vUv - 0.5) * (1.0 + lens * rn2) / (1.0 + lens);
+    }
     vec2 e = (vUv - 0.5) * 2.0;
     float k = dio * smoothstep(band, band + 0.3, length(e));
-    vec3 c = texture2D(tex, vUv).rgb;
+    vec3 c = texture2D(tex, uv).rgb;
     if (k > 0.001) {
       // 16 點圓盤取樣（黃金角螺旋）
       vec3 acc = c; float w = 1.0;
       for (int i = 1; i < 16; i++) {
         float fi = float(i), r = sqrt(fi / 15.0), a = fi * 2.39996;
-        acc += texture2D(tex, vUv + vec2(cos(a), sin(a)) * r * k * blur * px).rgb; w += 1.0;
+        acc += texture2D(tex, uv + vec2(cos(a), sin(a)) * r * k * blur * px).rgb; w += 1.0;
       }
       c = acc / w;
     }
-    c += texture2D(bloom, vUv).rgb * bloomK;
+    c += texture2D(bloom, uv).rgb * bloomK;
     if (tone > 0.5) {
       c *= exposure;
       vec3 film = mix(aces(c), agx(c), 0.25);
@@ -115,8 +124,9 @@ export function setDiorama(v) {
   on = v;
   try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* 存不了就算了 */ }
 }
-// 取代 renderer.render(scene, camera)
-export function renderFrame(scene, camera) {
+// 取代 renderer.render(scene, camera)；lens = 這一幀要不要魚眼（main.js：平視追尾的主鏡頭）
+export function renderFrame(scene, camera, lens = false) {
+  setLens(lens);
   flushVoxBodies();   // 這一幀被打掉 / 補回的機體方塊：重建網格
   renderer.getDrawingBufferSize(size);
   if (rt.width !== size.x || rt.height !== size.y) {
@@ -140,6 +150,7 @@ export function renderFrame(scene, camera) {
   // 合成到螢幕（模糊半徑照螢幕高度縮放）
   mat.uniforms.px.value.set(1 / size.x, 1 / size.y).multiplyScalar(size.y / 360);
   mat.uniforms.dio.value = on ? 1 : 0;
+  mat.uniforms.lens.value = lens ? LENS.k : 0; mat.uniforms.aspect.value = size.x / size.y;
   draw(mat, null);
 }
 addEventListener('keydown', e => { if (e.code === 'KeyO' && !e.repeat) setDiorama(!on); });

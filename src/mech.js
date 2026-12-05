@@ -141,7 +141,7 @@ export function muzzleOf(m, slot) {
   const b = m.model.muzzles[slot] ?? [0, 0.5, 0.8], a = armState(m, slot);
   if (a) {   // 會自己瞄準的手臂（armaim.js）：槍口跟著手臂轉
     const p = toWorld(m, armTurn(a, armPivot(m, slot), b)), dx = p.x - m.x, dz = p.z - m.z, l = Math.hypot(dx, dz);
-    const w = l > 0.01 ? rayBlock(m.x, m.z, dx / l, dz / l, l + 0.1) - 0.1 : l;   // rayBlock 每 0.1 格看一次：多看一步、再退一步
+    const w = l > 0.01 ? rayBlock(m.x, m.z, dx / l, dz / l, l + 0.1, 0) - 0.1 : l;   // rayBlock 每 0.1 格看一次：多看一步、再退一步
     if (w < l - 1e-6) { const q = Math.max(0, w) / l; p.x = m.x + dx * q; p.z = m.z + dz * q; }   // 貼著牆、手往旁邊伸：槍口不能穿過牆（不然打得到牆後面）
     return p;
   }
@@ -547,6 +547,7 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   kb *= impulseK(m);
   if (!m.alive || m.hpLock) return null;
   if (CL.who && CL.who !== m) m.lastHitBy = CL.who;   // 最後打中它的（combatlog.js att）
+  if (m.isPlayer && dmg > 0 && (dx || dz)) { const l = Math.hypot(dx, dz); m.hitDir = { x: dx / l, z: dz / l, t: G.now }; }   // 被打中的方向（cockpit.js 畫面邊緣的紅弧）
   if (m.takeK) dmg *= m.takeK;   // 承受傷害倍率（據點戰：甲殼巢的全隊耐久）
   // 蟲群：單發攻擊一次最多打掉一隻；爆風打到一大片
   if (m.swarm) dmg = splash ? dmg * 1.8 : Math.min(dmg, m.swarm.per);

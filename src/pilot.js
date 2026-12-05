@@ -76,7 +76,7 @@ function press(e, f, x, z) {
 // 右手的槍口沿著手臂現在指的方向，會不會在打到目標之前撞牆（內建的 lineClear 看的是軀幹方向）
 function clearLine(e, slot, w, foe) {
   const mz = muzzleOf(e, slot), need = Math.hypot(foe.x - mz.x, foe.z - mz.z) - foe.r;
-  return need <= 0 || rayBlock(mz.x, mz.z, w.x, w.z, need) >= need;
+  return need <= 0 || rayBlock(mz.x, mz.z, w.x, w.z, need, mz.y) >= need;
 }
 // 右手：目標 = AI 現在的目標（看得到才追；看不到 0.6 秒後放開，跟玩家的自動鎖定一樣）
 const ARM_KINDS = new Set(['bullet', 'beam', 'flame', 'stream']);

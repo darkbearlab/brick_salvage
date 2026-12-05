@@ -459,53 +459,73 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 @media (max-width: 900px) { #lobby .mpanel { width: 100vw; padding-left: 20px; } #lbSeats { grid-template-columns: 1fr 1fr; } }
 #lbPw.hidden, #mMain .btn.hidden, #mMain .btn.locked { display: none; }
 
-/* ===== 終端機風 HUD（2026-12-05）：等寬字、磷光綠 / 琥珀、直角細框、四角括號、淡掃描線。只改外觀，蓋在上面那些規則之後 ===== */
-:root { --term: #9df08c; --termDim: rgba(157, 240, 140, .55); --termLine: rgba(157, 240, 140, .32); --termBg: rgba(4, 9, 5, .72); --amber: #ffb840; --termFont: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace; }
-#hud, #toast, #lockWarn, #reticle span { font-family: var(--termFont); }
-#hud { color: var(--term); text-shadow: 0 0 4px rgba(120, 255, 120, .35); }
-#hud::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px); mix-blend-mode: multiply; }
-#help b { color: var(--term); }
-#status, #target, #thWave, #prompt {
-  background: var(--termBg); border: 1px solid var(--termLine); border-radius: 0;
-  box-shadow: inset 0 0 14px rgba(80, 200, 80, .06);
+/* ===== 全景駕駛艙 HUD（2026-12-06，取代前一版的終端機風）=====
+   細、銳利、乾淨：細體字（Bahnschrift Light / 微軟正黑 Light）、冷白青色的 1px 細線、幾乎透明的面板、切角；
+   琥珀 = 注意、紅 = 危險。只改外觀，蓋在上面那些規則之後 */
+:root {
+  --hud: #def6ff; --hudDim: rgba(190, 232, 250, .62); --hudLine: rgba(150, 220, 250, .42); --hudFaint: rgba(150, 220, 250, .16);
+  --hudBg: rgba(4, 12, 18, .34); --amber: #ffc24a; --danger: #ff4a3a;
+  --hudFont: Bahnschrift, "DIN Alternate", "Microsoft JhengHei UI Light", "Microsoft JhengHei Light", "Segoe UI Light", "Segoe UI", sans-serif;
+  --cut: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
-/* 四角括號：用兩層背景畫在框的四個角上 */
-#status, #target, #thWave {
-  background-image:
-    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
-    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
-    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term)),
-    linear-gradient(var(--term), var(--term)), linear-gradient(var(--term), var(--term));
-  background-repeat: no-repeat;
-  background-size: 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px, 10px 2px, 2px 10px;
-  background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
-  background-color: var(--termBg);
-}
-#target { border-color: rgba(255, 184, 64, .4); }
-#target .label { color: var(--amber); }
-#status .col { font-weight: 600; }
-#status .bar, #boss .bbar { border-radius: 0; background: rgba(157, 240, 140, .1); }
-#energy { background: var(--term); }
+#hud, #toast, #lockWarn, #reticle span, #threats { font-family: var(--hudFont); font-weight: 300; font-stretch: semi-condensed; }
+#hud { color: var(--hud); text-shadow: 0 0 2px rgba(0, 0, 0, .9); }
+#help b { color: var(--hud); font-weight: 400; }
+#status, #thWave, #prompt { background: var(--hudBg); border: 1px solid var(--hudLine); border-radius: 0; clip-path: var(--cut); box-shadow: none; backdrop-filter: blur(1.5px); }
+/* 右下的敵人資訊：不顯示（2026-12-06） */
+#target { display: none !important; }
+/* 左下的自機資訊：寬度鎖住，數字位數變了也不會跳 */
+#status { width: 360px; padding: 10px 14px 10px 12px; gap: 14px; }
+#status .col { flex: 1 1 auto; width: auto; min-width: 0; font-weight: 300; gap: 4px; }
+#status .gun { font-size: 12px; letter-spacing: .04em; white-space: nowrap; }
+#status .gun .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#status .gun em { flex: 0 0 9ch; text-align: right; padding-left: 6px; font-variant-numeric: tabular-nums; }
+#status .move { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+#status .move b { display: inline-block; min-width: 4ch; text-align: right; font-weight: 400; }
+#warn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--amber); }
+#status .bar, #boss .bbar { height: 3px; border-radius: 0; background: var(--hudFaint); }
+#energy { background: var(--hud); box-shadow: 0 0 4px rgba(160, 230, 255, .6); }
 #status .bar.low #energy { background: var(--amber); }
-#status .gun kbd { font: 700 10px var(--termFont); border-radius: 0; background: transparent; border: 1px solid var(--termLine); color: var(--term); }
-#status .gun i { border-radius: 0; }
-#status .gun.act kbd { background: rgba(157, 240, 140, .28); color: #eaffe4; }
-#status .bad, #warn { color: var(--amber); }
+#status .gun kbd { font: 400 10px var(--hudFont); border-radius: 0; background: transparent; border: 1px solid var(--hudLine); color: var(--hudDim); min-width: 32px; }
+#status .gun i { border-radius: 0; width: 6px; height: 6px; }
+#status .gun.act kbd { background: rgba(160, 230, 255, .2); color: #fff; border-color: var(--hud); }
+#status .bad { color: var(--danger); }
 #lockInfo { color: var(--amber); }
 .doll [data-p] { border-radius: 0; }
-.tot { border-radius: 0; }
-#minimap { border-radius: 0; border: 1px solid var(--termLine); }
-#thWave { padding: 4px 16px; letter-spacing: .08em; }
-#enTime { color: var(--term); font-weight: 700; }
-#enInfo { color: var(--termDim); }
-#boss b { font-family: var(--termFont); }
-#prompt { color: var(--term); }
-#passive { color: var(--amber); }
-#toast { font-family: var(--termFont); font-weight: 700; letter-spacing: 10px; color: var(--term); text-shadow: 0 0 10px rgba(120, 255, 120, .55), 0 2px 8px rgba(0, 0, 0, .7); }
-#lockWarn { border-radius: 0; font-weight: 700; }
-#lockWarn.lw-locking { color: var(--amber); border-color: rgba(255, 184, 64, .6); }
-#reticle span { color: var(--termDim); }
-#reticle span.act { color: #e6ffe0; }
-#fcsBox { border-color: rgba(157, 240, 140, .12); }
-#fcsBox i { border-color: rgba(157, 240, 140, .7); }
-#lockDot { border-color: rgba(157, 240, 140, .75); }
+.tot { border-radius: 0; background: rgba(0, 0, 0, .3); }
+#minimap { border-radius: 50%; border: 1px solid var(--hudLine); box-shadow: 0 0 0 4px rgba(4, 12, 18, .25), 0 0 0 5px var(--hudFaint); }
+#thWave { padding: 4px 20px; letter-spacing: .14em; font-size: 13px; }
+#enTime { color: var(--hud); font-weight: 300; letter-spacing: .12em; }
+#enInfo { color: var(--hudDim); }
+#boss b { font-family: var(--hudFont); font-weight: 400; letter-spacing: .12em; }
+#prompt { color: var(--hud); letter-spacing: .06em; }
+#passive { color: var(--amber); font-weight: 400; }
+#toast { font-family: var(--hudFont); font-weight: 200; letter-spacing: .5em; color: var(--hud); text-shadow: 0 0 12px rgba(140, 220, 255, .5), 0 1px 4px rgba(0, 0, 0, .8); }
+#lockWarn { border-radius: 0; font-weight: 400; letter-spacing: .3em; clip-path: var(--cut); background: rgba(20, 4, 2, .45) !important; }
+#lockWarn.lw-locking { color: var(--amber); border-color: rgba(255, 194, 74, .6); background: rgba(24, 16, 2, .45) !important; }
+#lockWarn i { height: 2px; }
+#reticle span { color: var(--hudDim); font-weight: 300; }
+#reticle span.act { color: #fff; font-weight: 400; }
+#fcsBox { border-color: var(--hudFaint); }
+#fcsBox i { border-color: rgba(200, 240, 255, .8); border-width: 0; }
+#fcsBox i:nth-child(1) { border-left-width: 1px; border-top-width: 1px; }
+#fcsBox i:nth-child(2) { border-right-width: 1px; border-top-width: 1px; }
+#fcsBox i:nth-child(3) { border-left-width: 1px; border-bottom-width: 1px; }
+#fcsBox i:nth-child(4) { border-right-width: 1px; border-bottom-width: 1px; }
+#fcsBox.locked i { border-color: rgba(255, 90, 70, .9); }
+.ret { border-width: 1px; width: 24px; height: 24px; margin: -12px 0 0 -12px; }
+.ret::after { height: 1px; top: 11px; }
+#lockDot { border-color: rgba(200, 240, 255, .75); }
+
+/* ---- 位置警示（src/cockpit.js）：畫面外的敵人 / 飛彈貼在畫面邊緣、指著方向；被打中時那個方向的邊緣閃一下 ---- */
+#threats { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
+#threats.hidden { display: none; }
+.thr { position: absolute; left: 0; top: 0; width: 0; height: 0; color: var(--amber); }
+.thr i { position: absolute; left: -9px; top: -6px; width: 18px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%, 30% 50%); opacity: .9; }
+.thr b { position: absolute; left: -24px; top: 9px; width: 48px; text-align: center; font: 400 10px var(--hudFont); letter-spacing: .08em; color: currentColor; text-shadow: 0 0 3px #000; }
+.thr.ace { color: var(--danger); }
+.thr.lock { color: var(--danger); animation: lwBlink .25s steps(2) infinite; }
+.thr.msl { color: #ff6a50; }
+.thr.msl i { transform: scale(1.35); animation: lwBlink .12s steps(2) infinite; }
+.dmgArc { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.dmgArc i { position: absolute; left: -90px; top: 0; width: 180px; height: 3px; background: linear-gradient(90deg, transparent, var(--danger), transparent); box-shadow: 0 0 10px var(--danger); }

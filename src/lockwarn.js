@@ -7,6 +7,7 @@
 // 來源：ai.js / brainapi.js 每幀給每台機體的 e.lockOn = { tgt, k 0..1 }；weapons.js 的 shots 裡 target 是玩家的飛彈
 import * as THREE from 'three';
 import { camera } from './core.js';
+import { lensNdc } from './lens.js';
 import { shots } from './weapons.js';
 import { mechs } from './mech.js';
 import { sfx } from './audio.js';
@@ -25,7 +26,7 @@ let beepT = 0, lastState = '';
 
 // 世界方向 (dx, dz) → 螢幕上的角度（從玩家在螢幕上的位置看）
 function screenAngle(p, dx, dz) {
-  v0.set(p.x, 1, p.z).project(camera); v1.set(p.x + dx * 3, 1, p.z + dz * 3).project(camera);
+  lensNdc(v0.set(p.x, 1, p.z).project(camera)); lensNdc(v1.set(p.x + dx * 3, 1, p.z + dz * 3).project(camera));
   return Math.atan2(-(v1.y - v0.y), v1.x - v0.x);
 }
 
@@ -50,7 +51,7 @@ export function updateLockWarn(dt, player, show) {
   }
   lastState = state;
   // 方向箭頭
-  v0.set(player.x, 1, player.z).project(camera);
+  lensNdc(v0.set(player.x, 1, player.z).project(camera));
   const cx = (v0.x + 1) / 2 * innerWidth, cy = (1 - v0.y) / 2 * innerHeight;
   let i = 0;
   const put = (dx, dz, cls, dist) => {

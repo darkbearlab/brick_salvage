@@ -562,7 +562,7 @@ function lineClear(e, slot, d, tgt) {
   const mz = muzzleOf(e, slot), f = facing(e);
   const md = Math.hypot(tgt.x - mz.x, tgt.z - mz.z);
   const need = d.kind === 'missile' || d.kind === 'split' ? Math.min(md - 0.5, 5) : md - tgt.r;
-  return need <= 0 || rayBlock(mz.x, mz.z, f.x, f.z, need) >= need;
+  return need <= 0 || rayBlock(mz.x, mz.z, f.x, f.z, need, mz.y) >= need;   // 槍口的高度：矮房子比槍口低才打得過去
 }
 function backUseful(e, slot, d, dist, canShoot, head, tgt) {
   // 垂直飛彈 + 長距鎖定頭：射程內就架起來（鎖定還是要看得到）

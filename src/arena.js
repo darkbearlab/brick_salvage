@@ -307,10 +307,21 @@ export function collideBlocks(o, rad, e = 0.25, fly = false) {
   return { hit, nx, nz, pit };
 }
 
-// 射線打方塊：回傳距離（小步前進，子彈用）
-export function rayBlock(ox, oz, dx, dz, max) {
+// 射線打方塊：回傳距離（小步前進，子彈、視線用）
+// 2026-12-06 看高度：建築那格只有射線在那裡的高度（y + dy × 距離）低於屋頂才算擋住 → 飛得比矮房子高的子彈、視線會越過去
+//   岩壁、地圖外面不管多高都擋；y 不給 = 視線高度 SIGHT_Y（頭 / 感測器的高度）；y = 0 = 一定擋（手伸出去穿不穿牆之類）
+//   建築的高度由 buildings.js 用 setTopFn 告訴這裡（直接 import 會循環載入）
+export const SIGHT_Y = 1.6;
+let topAt = null;
+export function setTopFn(f) { topAt = f; }
+export function rayBlock(ox, oz, dx, dz, max, y = SIGHT_Y, dy = 0) {
   const step = 0.1;
-  for (let t = 0; t <= max; t += step) if (isBlock(ox + dx * t, oz + dz * t)) return t;
+  for (let t = 0; t <= max; t += step) {
+    const x = ox + dx * t, z = oz + dz * t, c = tileC(x), r = tileR(z);
+    if (tileAt(c, r) !== '#') continue;
+    if (y > 0 && topAt && c >= 0 && r >= 0 && c < W && r < H) { const h = topAt(x, z); if (h > 0 && y + dy * t > h) continue; }
+    return t;
+  }
   return max;
 }
 
