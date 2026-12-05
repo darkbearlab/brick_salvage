@@ -1589,12 +1589,14 @@ function updateAim(raw, dt) {
   if (player.ai) { if (turning()) lookYaw = player.torsoYaw; return; }   // 自動駕駛：右手自己追目標（pilot.js），不吃滑鼠；滑鼠轉向的鏡頭跟著 AI 的上半身
   player.armTrack = autoOn();
   if (player.armTrack && player.alive && !input.freeAim) updateAuto(player, enemies, autoScore, dt); else clearAuto(player);
-  if (turning()) {
+  if (flatView()) { input.mouse.x = innerWidth / 2; input.mouse.y = innerHeight / 2; }   // 平視追尾：彈藥數字固定在畫面中間
+  else if (turning()) {
     // 準星（游標旁的彈藥）畫在瞄準點上
     tmpV.set(aimPoint.x, 1.4, aimPoint.z).project(camera);
     input.mouse.x = (tmpV.x + 1) / 2 * innerWidth; input.mouse.y = (1 - tmpV.y) / 2 * innerHeight;
   }
 }
+const FLAT_AIM = 12;   // 平視追尾：沒有目標時瞄準點在正前方幾格
 const LOOK_SENS = 0.0032, LOOK_LEAD = 1.1;   // 滑鼠轉向：每像素轉幾弧度（× 設定的靈敏度）、瞄準最多領先上半身幾弧度
 function updateLook(raw) {
   // 滑鼠轉向：左右 = 轉鏡頭（上半身跟著轉到鏡頭正前方）、上下 = 瞄準點遠近；手把右搖桿左右轉
@@ -1603,12 +1605,15 @@ function updateLook(raw) {
     if (input.source === 'pad') { if (input.padAim.active) lookYaw -= input.padAim.x * 2.6 * raw; }
     else if (input.locked) {
       lookYaw -= input.look.dx * LOOK_SENS * view.sens;
-      view.aimDist = Math.max(3, Math.min(26, view.aimDist - input.look.dy * 0.035 * view.sens));
+      if (!flatView()) view.aimDist = Math.max(3, Math.min(26, view.aimDist - input.look.dy * 0.035 * view.sens));   // 平視追尾：滑鼠上下不管遠近（見下面）
     }
     const from = autoOn() ? view.yaw - Math.PI : player.torsoYaw, lead = angleDiff(from, lookYaw);   // 自動鎖定時領先的是鏡頭
     if (Math.abs(lead) > LOOK_LEAD) lookYaw = from + Math.sign(lead) * LOOK_LEAD;
     const fx = Math.sin(lookYaw), fz = Math.cos(lookYaw);
-    lookPoint = { x: player.x + fx * view.aimDist, z: player.z + fz * view.aimDist };
+    // 平視追尾（2026-12-05）：瞄準點不給滑鼠調，綁在目標上 → 拋射（燃燒彈、迫擊砲）、沒鎖到的垂直飛彈、子彈的遠近都照它
+    //   鎖定的第一台（最近的）> 右手在追的 > 正前方 FLAT_AIM 格
+    const T = flatView() ? [sensors.locks[0], autoTarget()].find(o => o?.alive && !o.drop) : null;
+    lookPoint = T ? { x: T.x, z: T.z } : { x: player.x + fx * (flatView() ? FLAT_AIM : view.aimDist), z: player.z + fz * (flatView() ? FLAT_AIM : view.aimDist) };
     return;
   }
   if (input.source === 'pad') {
@@ -1684,7 +1689,7 @@ function updateReticle(show) {
   const el = $('reticle');
   el.classList.toggle('hidden', !show);
   if (!show) return;
-  el.style.transform = `translate(${input.mouse.x}px, ${input.mouse.y}px)`;
+  el.style.transform = flatView() ? `translate(${innerWidth / 2}px, ${innerHeight / 2}px)` : `translate(${input.mouse.x}px, ${input.mouse.y}px)`;   // 平視追尾：固定在畫面中間
   const p = player;
   for (const s of SLOTS) {
     const g = p.guns[s], side = s.slice(-1);
@@ -2101,7 +2106,7 @@ function step(t) {
 
   if (playing && !watching) updateHud();
   updateLockWarn(raw, player, playing && !watching && !garage.open && !G.paused && !panelOpen() && MODE.name !== 'menu');   // 被鎖定警示
-  updateAimCursor(shoulder && player.alive && !G.paused && !panelOpen() && !settingsOpen());
+  updateAimCursor(shoulder && !flatView() && player.alive && !G.paused && !panelOpen() && !settingsOpen());
   updateReticle(playing && !watching && player.alive && !garage.open && !G.paused && !panelOpen() && input.source === 'mouse' && MODE.name !== 'menu');
   if (MODE.name === 'endless') updateEndlessHud();
   if (MODE.name === 'theseus' && playing && !garage.open && TH) updateMinimap(raw, player, enemies, []);
