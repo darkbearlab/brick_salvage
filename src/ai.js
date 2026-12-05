@@ -51,6 +51,37 @@ const RING_GEO = HEADLESS ? null : new THREE.RingGeometry(0.8, 0.95, 36);
 const dropRing = () => HEADLESS ? VOID : new THREE.Mesh(RING_GEO, addMat(0xff4030, 0.8));
 
 // player = 要打的對象（觀戰模式是另一台電腦機體）；opts.team / opts.colors 換隊伍
+// AI 的狀態（spawnEnemy 和自動駕駛共用）：亂數的用法跟以前一樣（模擬結果不變）
+const hasW = P => { const ws = SLOTS.map(s => P[s]).filter(Boolean); return k => ws.includes(k) || ws.includes(k + '_l'); };   // 低階版也算
+function aiState(P) {
+  const has = hasW(P);
+  return {
+    strafe: Math.random() < 0.5 ? -1 : 1, t: 1, burst: 0, rest: 1 + Math.random(), reposition: 3 + Math.random() * 3, lockT: 0, snipeT: 0, hold: { L: Math.random(), R: Math.random() },
+    want: has('saber') || has('shotgun') || has('flamer') || has('pile') ? 3 : has('fuel') ? 7.5 : has('lance') ? 7 : has('sniper') ? 13 : has('acid') ? 11 : has('pulse') ? 10 : 8,   // 只會拋酸的投擲蟲站遠一點丟
+  };
+}
+function wantFix(e, P, grunt) {
+  const has = hasW(P);
+  // 紀律（新數值王牌）：霰彈槍配背部火箭 / 飛彈 / 加農砲的，主力是背上那把 → 站中距離打，霰彈槍留給貼上來的（以前當近戰型，每 4～8 秒往目標噴）
+  if (AI_TUNE.discipline && !grunt && e.ai.want === 3 && has('shotgun') && !has('saber') && !has('pile') && !has('flamer') && ['backL', 'backR'].some(s => ['rocket', 'missile', 'split', 'vmissile', 'cannon'].includes(P[s]))) e.ai.want = 8;
+  if (AI_TUNE.wantK !== 1 && e.ai.want >= 6) e.ai.want *= AI_TUNE.wantK;
+  if (AI_TUNE.indirectWant && Object.values(e.guns).some(g => g.def.indirect)) e.ai.want = AI_TUNE.indirectWant;
+}
+// ---- 自動駕駛（拼裝連戰，2026-12-05）：讓內建王牌 AI 開玩家的機體（main.js 每幀照 stepMech 跑，不吃鍵盤滑鼠）----
+// 跟模擬（tools/sim/stagelab.mjs、theseus.mjs）的我方一樣：強敵難度的反應和瞄準 + 會用新規格的駕駛（pilot.js，main.js 掛上）
+let autoLaser = null;   // 瞄準雷射（狙擊槍蓄力時會亮）：只做一條，每一場重用
+export function takeOver(m) {
+  if (m.ai) return;
+  m.diff = DIFFS.hard; m.seed = Math.random() * 10; m.preset = m.loadout;
+  m.laser = autoLaser ??= makeLaser(0x40c0ff);
+  m.ai = aiState(m.loadout); wantFix(m, m.loadout, false);
+  m.drive = { mx: 0, mz: 0 }; m.aimYaw = m.torsoYaw;
+}
+export function release(m) {
+  if (!m.ai) return;
+  if (m.laser) m.laser.g.visible = false;
+  m.ai = null; m.laser = null; m.drive = null; m.pilot = null;
+}
 export function spawnEnemy(player, preset, at = null, opts = {}) {
   const P = preset ?? ENEMY_PRESETS[Math.floor(Math.random() * ENEMY_PRESETS.length)];
   const p = at ?? randomOpenSpot(player.x, player.z, 10);
@@ -63,12 +94,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   e.guns = makeGuns(P);
   e.preset = P;
   e.spawnOpts = { team: opts.team ?? 'enemy', grunt: !!opts.grunt, colors: opts.colors ?? null };
-  const ws = SLOTS.map(s => P[s]).filter(Boolean);
-  const has = k => ws.includes(k) || ws.includes(k + '_l');   // 低階版也算
-  e.ai = {
-    strafe: Math.random() < 0.5 ? -1 : 1, t: 1, burst: 0, rest: 1 + Math.random(), reposition: 3 + Math.random() * 3, lockT: 0, snipeT: 0, hold: { L: Math.random(), R: Math.random() },
-    want: has('saber') || has('shotgun') || has('flamer') || has('pile') ? 3 : has('fuel') ? 7.5 : has('lance') ? 7 : has('sniper') ? 13 : has('acid') ? 11 : has('pulse') ? 10 : 8,   // 只會拋酸的投擲蟲站遠一點丟
-  };
+  e.ai = aiState(P);
   e.laser = makeLaser(0xff3020);
   // 特殊雜魚
   if (P.speedMul) e.spec.vmax *= P.speedMul;
@@ -82,10 +108,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   if (P.bomber || P.charger || P.swarm || P.melee) e.ai.want = 0;
   if (P.fly && !P.swarm) e.ai.want = 9;
   if (P.vehicle) { e.vehicle = true; e.trackHp = e.parts.torso.max * 0.35; }   // 載具：履帶耐久（mech.js hitMech）
-  // 紀律（新數值王牌）：霰彈槍配背部火箭 / 飛彈 / 加農砲的，主力是背上那把 → 站中距離打，霰彈槍留給貼上來的（以前當近戰型，每 4～8 秒往目標噴）
-  if (AI_TUNE.discipline && !opts.grunt && e.ai.want === 3 && has('shotgun') && !has('saber') && !has('pile') && !has('flamer') && ['backL', 'backR'].some(s => ['rocket', 'missile', 'split', 'vmissile', 'cannon'].includes(P[s]))) e.ai.want = 8;
-  if (AI_TUNE.wantK !== 1 && e.ai.want >= 6) e.ai.want *= AI_TUNE.wantK;
-  if (AI_TUNE.indirectWant && Object.values(e.guns).some(g => g.def.indirect)) e.ai.want = AI_TUNE.indirectWant;
+  wantFix(e, P, !!opts.grunt);
   if (P.want) e.ai.want = P.want;   // 定義裡指定的理想距離（射擊型蟲子）
   if (P.scout) e.ai.want = 16;   // 偵察無人機：站遠看著（迫擊砲的觀測者）
   // noDrop：直接站在地上（遠征模式的遭遇小隊），不然從天上降落

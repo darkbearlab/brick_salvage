@@ -9,9 +9,10 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => {
 const { G } = await import('../../src/core.js');
 const { isSolid, loadMap } = await import('../../src/arena.js');
 const { resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
-const { collideMechs, lifeK, mechs, removeMech, setHalfBase } = await import('../../src/mech.js');
+const { collideMechs, lifeK, makeMech, mechs, removeMech, setHalfBase } = await import('../../src/mech.js');
+const { makeGuns } = await import('../../src/weapons.js');
 const { clearShots, updateShots } = await import('../../src/weapons.js');
-const { AI, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
+const { AI, DIFFS, enemies, spawnEnemy, stepMech, takeOver } = await import('../../src/ai.js');
 const { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, HEADS, LEGS, SQUADS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
@@ -41,7 +42,10 @@ function fight(c, lo, seed) {
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true;
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard; AI.onEnemyDeath = null;
   const list = typeof c.waves === 'function' ? c.waves() : c.waves, W = list ? startWaves(list) : null, D = c.diff, dummy = { x: 0, z: 0, alive: true, team: 'none' };
-  const me = spawnEnemy(dummy, lo, { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
+  // --me auto：跟遊戲的自動駕駛一樣（main.js spawnPlayer 做出玩家機體 → ai.js takeOver + pilot.js）；預設 = spawnEnemy 做出來的我方
+  const at = { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 };
+  const me = args.me === 'auto' ? (() => { const m = makeMech({ team: 'player', colors: { accent: 0, glow: 0 }, loadout: lo, ...at, yaw: Math.PI / 2 }); m.isPlayer = true; m.guns = makeGuns(lo); m.dmgMul = 1; m.rateMul = 1; m.lockMul = 1; takeOver(m); return m; })()
+    : spawnEnemy(dummy, lo, at, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
   if (args.ai !== 'default') setPilot(me);
   if (args.olddodge === 'me' || args.olddodge === 'all') me.oldDodge = true;   // --olddodge me / foe / all：哪一邊的內建 AI 用 2026-12-03 以前的閃避

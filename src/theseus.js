@@ -11,7 +11,7 @@
 //   零件沒有老化；每個零件記得自己的耐久、彈藥、裝甲、顏色、是誰身上拆來的（from；原裝的 = null）
 //   過半擊毀固定開，照出擊時的總耐久算（mech.js halfBase）
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
-import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, gunSlot, limbOf, wpnHp } from './parts.js';
+import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
 import { TH_MAPS } from './blockgen.js';
 import { FORCES, makeWaves, waveUnits } from './thwaves.js';
@@ -241,6 +241,38 @@ export function upgradeCap(R) {
   return true;
 }
 // 自動整備：壞掉的腳先修；然後一直補「剩最少」的那一項（部位耐久或彈藥），每次補 10%；都滿了還有剩才修其他壞掉的
+// ---------- 自動駕駛的選擇（tools/sim/theseus.mjs 和遊戲的自動駕駛共用）----------
+// 零件值多少：剩下的耐久（點數）
+export const worthOf = it => it ? it.k * itemMax(it) : 0;
+const overLoad = R => { const s = computeSpec(loadoutOf(R)); return s.loadK > 1.05 || s.armOver || s.backOver; };
+// 三選一：挑比身上同類最差的那個好最多的
+export function bestOffer(R) {
+  const gain = it => isGear(it) ? 0 : worthOf(it) - Math.min(...ALL_SLOTS.filter(q => kindOf(q) === it.kind).map(q => worthOf(R.slots[q])));
+  return R.offer.slice().sort((a, b) => gain(b) - gain(a))[0] ?? null;
+}
+// 下一個要換的：每個部位從收穫裡最好的開始看；差很多（耐久多一成半以上）、或原本的槍沒子彈了才換；換了會超重就不換
+//   回傳 { slot, it, why } 或 null
+export function nextDress(R) {
+  for (const slot of ALL_SLOTS) {
+    const cur = R.slots[slot];
+    for (const cand of R.pool.filter(it => fits(R, slot, it) && it.k > 0).sort((a, b) => (isGear(a) ? 0 : worthOf(b) - worthOf(a)))) {
+      const noAmmo = isWeapon(cand) && cur && cur.a === 0 && (cand.a ?? 1) > 0.3;
+      const dry = isWeapon(cand) && cand.a === 0 && cur && (cur.a ?? 1) > 0;   // 沒子彈的不會比有子彈的好（不然會換來換去）
+      const better = isGear(cand) ? !cur : !cur || !dry && worthOf(cand) > worthOf(cur) + itemMax(cand) * 0.15 || noAmmo;
+      if (!better) continue;
+      const was = overLoad(R);
+      R.slots[slot] = cand; const over = !was && overLoad(R); R.slots[slot] = cur;
+      if (over) continue;
+      return { slot, it: cand, why: !cur ? 'empty' : noAmmo ? 'ammo' : isGear(cand) ? 'gear' : 'hp' };
+    }
+  }
+  return null;
+}
+// 收穫裡還能用的武器：放庫存（好的先放，滿了就算了）
+export function nextStock(R) {
+  if (R.stock.length >= R.cap) return null;
+  return R.pool.filter(stockable).filter(isWeapon).sort((a, b) => worthOf(b) - worthOf(a))[0] ?? null;
+}
 export function autoFix(R) {
   if (R.slots.legs.k <= 0) repair(R, 'legs');
   for (let n = 0; n < 400 && R.scrap > 0.5; n++) {

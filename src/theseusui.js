@@ -11,17 +11,19 @@ import { VIEW_NAMES } from './camview.js';
 import * as T from './theseus.js';
 
 const $ = id => document.getElementById(id);
-const U = { open: false, R: null, phase: 'pick', slot: 'wpnL', got: null, options: [], cb: {} };
+const U = { open: false, R: null, phase: 'pick', slot: 'wpnL', got: null, options: [], cb: {}, auto: false, note: '', timer: 0, fixed: false };
 export const benchOpen = () => U.open;
 export function openBench(R, phase, o = {}) {
   U.open = true; U.R = R; U.phase = phase; U.got = o.got ?? null; U.options = o.options ?? []; U.final = !!o.final; U.cb = o;
+  U.auto = !!o.auto; U.fixed = false; U.note = U.auto ? (phase === 'pick' ? '先看兩條路線' : '先看看撿到什麼') : '';
+  autoSchedule();
   if (phase === 'offer') U.slot = fitSlot(R.offer[0]);
   else if (phase === 'loot') U.slot = T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it) && upgrade(s, it))) ?? T.ALL_SLOTS.find(s => R.pool.some(it => T.fits(R, s, it))) ?? 'wpnL';
   else if (phase === 'prep') U.slot = T.BUILD_SLOTS.filter(s => R.slots[s]).sort((a, b) => R.slots[a].k - R.slots[b].k)[0];
   $('bench').classList.remove('hidden');
   render();
 }
-export function closeBench() { U.open = false; $('bench').classList.add('hidden'); }
+export function closeBench() { U.open = false; clearTimeout(U.timer); $('bench').classList.add('hidden'); }
 
 const fitSlot = it => T.ALL_SLOTS.find(s => T.fits(U.R, s, it)) ?? 'wpnL';
 const pc = v => `${Math.round(100 * v)}%`, n0 = v => Math.round(v);
@@ -151,7 +153,7 @@ function infoHtml() {
 function render() {
   const R = U.R, root = $('bench'), keep = ['bSlots', 'bItems', 'bInfo'].map(id => $(id).scrollTop);
   const steps = [...(U.phase === 'offer' ? [['offer', '選獎勵']] : []), ['loot', '收穫'], ...(U.final ? [] : [['prep', '整備'], ['pick', '選路線']])];
-  root.querySelector('.ghead').innerHTML = `<b>第 ${R.stage} 場 / ${T.RULES.stages}</b><span class="bsteps">${steps.map(([k, l]) => `<u class="${k === U.phase ? 'on' : ''}">${l}</u>`).join(' → ')}</span>`;
+  root.querySelector('.ghead').innerHTML = `<b>第 ${R.stage} 場 / ${T.RULES.stages}</b><span class="bsteps">${steps.map(([k, l]) => `<u class="${k === U.phase ? 'on' : ''}">${l}</u>`).join(' → ')}</span>${U.auto ? `<em class="bauto">自動駕駛：${U.note}</em>` : ''}${btn('autopilot', '', U.auto ? '停止自動駕駛' : '自動駕駛', true, U.auto ? 'on' : '')}`;
   $('bSlots').innerHTML = slotsHtml(); $('bItems').innerHTML = middleHtml(); $('bInfo').innerHTML = infoHtml();
   ['bSlots', 'bItems', 'bInfo'].forEach((id, i) => { $(id).scrollTop = keep[i]; });
 }
@@ -174,6 +176,7 @@ const ACT = {
   next: () => { U.cb.onNext?.(); return null; },
   back: () => { U.cb.onBack?.(); return null; },
   go: a => { U.cb.onGo?.(U.options[+a]); return null; },
+  autopilot: () => { U.auto = !U.auto; U.cb.onAuto?.(U.auto); U.note = U.auto ? '接手' : ''; autoSchedule(); return 'view'; },
 };
 $('bench').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]');
@@ -201,3 +204,39 @@ export function recordHtml(r, title = true) {
   return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;
 }
 export const recordsHtml = L => L.length ? L.map((r, i) => `<details class="brec"><summary>${i + 1}. ${recordTitle(r)}</summary>${recordHtml(r, false)}</details>`).join('') : '<p>還沒有紀錄。打贏最後一關或被擊毀時會存一筆。</p>';
+
+// ---------- 自動駕駛：兩場之間也照電腦的選法一步一步做（每一步停一下、寫出來）----------
+// 選法跟模擬（tools/sim/theseus.mjs）一樣：theseus.js bestOffer / nextDress / nextStock / autoFix；路線選第一組
+const AUTO_WAIT = 1500;
+const WHY = { empty: '原本是空的', ammo: '原本那把沒子彈了', gear: '原本是空的', hp: '剩下的耐久多很多' };
+function autoSchedule() {
+  clearTimeout(U.timer);
+  if (U.open && U.auto) U.timer = setTimeout(autoStep, AUTO_WAIT);
+}
+function autoDo(act, arg, note) {
+  U.note = note;
+  const r = ACT[act](arg);
+  if (r === null || !U.open) return;
+  if (r && r !== 'view') U.cb.onChange?.();
+  render();
+  autoSchedule();
+}
+function autoStep() {
+  if (!U.open || !U.auto) return;
+  const R = U.R, name = it => T.defOf(it).name;
+  if (U.phase === 'offer') { const it = T.bestOffer(R); return it ? autoDo('take', it.uid, `三選一：拿${name(it)}（比身上同類最差的那個好最多）`) : autoDo('skip', '', '三選一：都不拿'); }
+  if (U.phase === 'loot') {
+    const mv = T.nextDress(R);
+    if (mv) { U.slot = mv.slot; const cur = R.slots[mv.slot]; return autoDo('equip', `${mv.slot}:${mv.it.uid}`, `${T.SLOT_LABEL[mv.slot]}換上${name(mv.it)}（${WHY[mv.why]}${cur && !T.isGear(cur) ? `：${Math.round(T.worthOf(cur))} → ${Math.round(T.worthOf(mv.it))}` : ''}）`); }
+    const st = T.nextStock(R);
+    if (st) return autoDo('stock', st.uid, `${name(st)}放進庫存，之後可能用得到`);
+    if (U.final) return autoDo('finish', '', '換好了，看結果');
+    return autoDo('close', '', `其他的拆成廢料（＋${Math.round(T.poolScrap(R))}）`);
+  }
+  if (U.phase === 'prep') {
+    if (T.needBackup(R).length) return autoDo('backup', '', '沒有能用的腳或武器，又付不起修理：領備用零件');
+    if (!U.fixed) { U.fixed = true; const before = R.scrap; T.autoFix(R); U.note = `自動整備：修理、補彈藥，用掉 ${Math.round(before - R.scrap)} 廢料`; U.cb.onChange?.(); render(); return autoSchedule(); }
+    return autoDo('next', '', '選下一場');
+  }
+  if (U.phase === 'pick') { const c = U.options[0]; return c ? autoDo('go', 0, '選第一條路線（電腦不會挑路線，跟模擬一樣一律選第一條）') : null; }
+}

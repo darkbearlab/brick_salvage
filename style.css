@@ -185,6 +185,7 @@ html, body {
 .ghead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 12px; }
 .ghead b { font-size: 20px; letter-spacing: 6px; color: #7ff0ff; }
 .ghead span { font-size: 12px; opacity: .6; }
+.ghead .bauto { font-style: normal; font-size: 13px; color: #ffd27a; flex: 1; min-width: 0; }   /* 拼裝連戰的自動駕駛：這一步在做什麼 */
 .ghead button { margin-left: auto; padding: 8px 18px; border-radius: 8px; border: 1px solid #7ff0ff; background: rgba(127,240,255,.12); color: #e8ecf2; font-weight: 800; cursor: pointer; }
 .gbody { flex: 1; display: grid; grid-template-columns: 170px 1fr 220px; gap: 12px; min-height: 0; }
 #gCats, #gOpts { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }

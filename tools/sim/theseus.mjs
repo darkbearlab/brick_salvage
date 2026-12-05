@@ -196,6 +196,12 @@ async function rulesTest() {
     check('三選一：選之前拿不到；選 1 個，其他消失，不會變成廢料', before === Math.round(88 * RULES.scrapK) && wrong === null && still === 3 && it === r3.parts[1] && R3.pool.length === 1 && !R3.offer.length && R3.scrap === before);
     check('　選過就不能再選', T.takeOffer(R3, r3.parts[0].uid) === null && R3.pool.length === 1);
     const [R4, r4] = mk('pick'); T.harvest(R4, [], 0, r4); const none4 = T.takeOffer(R4, null); check('　可以都不拿', none4 === null && !R4.pool.length && !R4.offer.length && T.closePool(R4) === 0);
+    { // 自動駕駛的換裝（nextDress）：會停下來，不會換來換去；沒子彈的槍換成有子彈的
+      const R6 = T.newRun(); R6.open = true; R6.slots.wpnL.a = 0; R6.slots.armR.k = 0.3;
+      R6.pool.push(T.makeItem('wpn', 'mg', { k: 0.8, a: 1 }), T.makeItem('arm', 'std', { k: 0.95 }), T.makeItem('wpn', 'mg', { k: 1, a: 0 }));
+      let n = 0; const seen = []; for (let mv; n < 30 && (mv = T.nextDress(R6)); n++) { seen.push(mv.slot + ':' + mv.why); T.equip(R6, mv.slot, mv.it); }
+      check('自動駕駛換裝：幾步就停、沒子彈的換掉、受損的手臂換掉', n <= 3 && R6.slots.wpnL.a === 1 && R6.slots.armR.k === 0.95, `${n} 步：${seen.join('、')}`);
+    }
     const R5 = T.newRun(); R5.stage = 3; const r5 = T.makeReward(R5, T.STAGES[2], 'sure'), e = ace('前線修理機'); e.halfBase = 1; const I5 = info(e), g5 = T.harvest(R5, [I5], 2, r5);
     check('王牌戰：關卡獎勵 + 王牌沒壞的零件 + 雜魚的廢料', R5.pool.includes(r5.parts[0]) && R5.pool.length > 5 && g5.reward === Math.round(60 * RULES.scrapK) && g5.grunts === 2 * RULES.grunt && g5.junk > 0 && near(R5.scrap, g5.reward + g5.grunts + g5.junk));
     const R6 = T.newRun(); T.choose(R6, T.choices(R6)[0]); check('沒過關什麼都沒有；紀錄的路線不存獎勵', R6.scrap === 0 && !R6.pool.length && !R6.offer.length && !('reward' in T.recordOf(R6).route[0]));
@@ -406,20 +412,11 @@ function fight(R, c) {
   if (win) T.readBack(R, me);
   return { win, timeout: me.alive && !win, t, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
 }
-// ---------- 換裝策略：差很多（耐久多一成半以上）就換；不要超重；剩下的好武器放庫存 ----------
-const worth = it => it ? it.k * T.itemMax(it) : 0;
-const over = R => { const s = computeSpec(T.loadoutOf(R)); return s.loadK > 1.05 || s.armOver || s.backOver; };
+// ---------- 換裝策略（src/theseus.js nextDress / nextStock / bestOffer，遊戲的自動駕駛用同一套）：差很多（耐久多一成半以上）就換；不要超重；剩下的好武器放庫存 ----------
+const worth = T.worthOf;
 function dress(R) {
-  for (const slot of T.ALL_SLOTS) {
-    const cur = R.slots[slot], cand = R.pool.filter(it => T.fits(R, slot, it)).sort((a, b) => (T.isGear(a) ? 0 : worth(b) - worth(a)))[0];
-    if (!cand) continue;
-    const better = T.isGear(cand) ? !cur : !cur || worth(cand) > worth(cur) + T.itemMax(cand) * 0.15 || T.isWeapon(cand) && cur.a === 0 && (cand.a ?? 1) > 0.3;
-    if (!better || cand.k <= 0) continue;
-    const was = over(R);
-    T.equip(R, slot, cand);
-    if (!was && over(R)) { if (cur) T.equip(R, slot, cur); else T.unequip(R, slot); R.swaps -= cur ? 2 : 1; }
-  }
-  for (const it of R.pool.filter(T.stockable).filter(T.isWeapon).sort((a, b) => worth(b) - worth(a))) T.toStock(R, it);
+  for (let mv, n = 0; n < 40 && (mv = T.nextDress(R)); n++) T.equip(R, mv.slot, mv.it);
+  for (let it, n = 0; n < 10 && (it = T.nextStock(R)); n++) T.toStock(R, it);
 }
 const total = R => { let a = 0, b = 0; for (const s of T.PART_SLOTS) if (R.slots[s]) { a += worth(R.slots[s]); b += T.itemMax(R.slots[s]); } return a / b; };
 
@@ -440,10 +437,7 @@ for (let run = 0; run < RUNS; run++) {
     for (const I of f.infos) { s.aces++; s.kills[I.cause] = (s.kills[I.cause] ?? 0) + 1; if (I.parts.some(p => p.slot === 'torso')) s.torso++; }
     s.broke += T.PART_SLOTS.filter(k => R.slots[k]?.k === 0).length;
     const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts, c.reward);
-    if (R.offer.length) {   // 三選一：挑比身上最差的那個好最多的
-      const gain = it => T.isGear(it) ? 0 : worth(it) - Math.min(...T.ALL_SLOTS.filter(q => T.kindOf(q) === it.kind).map(q => worth(R.slots[q])));
-      T.takeOffer(R, R.offer.slice().sort((a, b) => gain(b) - gain(a))[0].uid);
-    }
+    if (R.offer.length) T.takeOffer(R, T.bestOffer(R).uid);   // 三選一：挑比身上最差的那個好最多的
     s.loot += g.items;
     dress(R);
     T.closePool(R);

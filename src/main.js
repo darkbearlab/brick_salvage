@@ -26,7 +26,7 @@ import { SLOW_K, clearHusks, clearWrecks, killCam, setHuskLayer, updateWrecks } 
 import { autoCfg, autoTarget, clearAuto, updateAuto } from './autolock.js';
 import { armState } from './armaim.js';
 import { aimLine, clearShots, makeGuns, updateGuns, updateShots } from './weapons.js';
-import { dropIn, updateDrop, AI, DIFFS, clearEnemies, enemies, keepEnemies, parkEnemy, removeEnemy, spawnEnemy, stepMech, unparkEnemy, updateEnemy } from './ai.js';
+import { dropIn, updateDrop, AI, DIFFS, clearEnemies, enemies, keepEnemies, parkEnemy, release, removeEnemy, spawnEnemy, stepMech, takeOver, unparkEnemy, updateEnemy } from './ai.js';
 import { applyFrame, pushFrame, setCtrl } from './control.js';
 import { connectOnline, disconnectOnline, loginOnline, online, onlineInfo, onlineSpecTarget, onlineStep, reconnectOnline, sendPick, sitOnline, standOnline } from './online.js';
 import { burst, clearCasings, clearRubble, makeLaser, repairFx, setLaser, setRubbleLayer, smoke, updateParticles } from './fx.js';
@@ -176,10 +176,11 @@ onAceDestroyed(i => { if (TH && MODE.name === 'theseus' && i.team === 'enemy') T
 function startTheseus() {
   showMenu();
   $('menu').classList.add('hidden');
-  const go = v => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false }; TH.R.view = v; thBench('pick'); };
+  const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
   const pick = ['fixed', 'turn'].map(v => ({ label: VIEW_NAMES[v], primary: v === prefView(), run: () => go(v) }));
-  showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p>', [
+  showPanel('拼裝連戰・選擇視角', '<p><b>固定俯視</b>：鏡頭固定朝北，游標指哪打哪。<br><b>越肩</b>：鏡頭在機體後面跟著滑鼠轉，看得到前方比較遠的地方。</p><p>選好之後這一輪不能換，最後的結果會列出來。</p><p><b>自動駕駛示範</b>：電腦開你的機體打一輪，兩場之間的換裝、修理、選路線也是它選，每一步都會寫出來。隨時可以按 Esc 接手，或在整備畫面關掉。</p>', [
     ...pick,
+    { label: '自動駕駛示範（固定俯視）', run: () => go('fixed', true) },
     { label: '過去紀錄', run: () => showPanel('拼裝連戰・過去紀錄', recordsHtml(loadRecords()), [{ label: '返回', primary: true, run: startTheseus }]) },
     { label: '回主選單', run: () => { hidePanel(); showMenu(); } },
   ]);
@@ -202,7 +203,7 @@ function thBench(phase, got = null, final = false) {
   setSensorsVisible(false);
   garage.open = true;
   if (phase === 'pick') TH.options ??= TR.choices(R);   // 返回整備再回來還是同樣兩組
-  openBench(R, phase, { got, final, options: TH.options ?? [], onChange: show,
+  openBench(R, phase, { got, final, options: TH.options ?? [], onChange: show, auto: TH.auto, onAuto: on => { TH.auto = on; },
     onFinish: () => thResult(true, true),
     onNext: () => { if (!TH.moved) { R.stage++; TH.moved = true; } thBench('pick'); },
     onBack: () => thBench('prep'),
@@ -217,6 +218,7 @@ function thFight(c) {
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   spawnPlayer(waves ? 0 : SIDE_A.x, 0, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
   setHalfBase(player); dropIn(player);
+  thAuto(TH.auto);
   c.aces.forEach((P, i) => {
     const e = spawnEnemy(player, P, { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { colors: TH_COLORS[(R.kills + i) % TH_COLORS.length] });
     setHalfBase(e);
@@ -225,6 +227,20 @@ function thFight(c) {
   showHud();
   initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
   toast(waves ? `第 ${R.stage} 場` : `第 ${R.stage} 場・${c.aces.map(p => p.name).join(' ＋ ')}`);
+}
+// 自動駕駛（2026-12-05）：內建王牌 AI（ai.js takeOver）+ 會用新規格的駕駛（pilot.js）開玩家的機體；兩場之間的選擇在 theseusui.js
+function thAuto(on) {
+  TH.auto = on;
+  if (!player) return;
+  if (on) { takeOver(player); setPilot(player); }
+  else { release(player); player.armTrack = false; }
+}
+// 自動駕駛這一幀：打最近的敵人；沒有敵人（等下一波）就站著
+function thAutoStep(dt) {
+  let near = null, bd = Infinity;
+  for (const o of enemies) if (o.alive && !o.drop && o.team !== player.team) { const d = Math.hypot(o.x - player.x, o.z - player.z); if (d < bd) { bd = d; near = o; } }
+  if (near) { player.foe = near; stepMech(player, dt, near); }
+  else applyFrame(player, { mx: 0, mz: 0, aimYaw: player.torsoYaw, aim: null, fire: {}, ready: {}, boost: null, hold: false }, dt);
 }
 // 小兵戰：每幀看要不要進下一波；一批 = 一個小隊，落地就知道玩家在哪（hunt，跟遠征的增援一樣）
 function updateThWaves(dt) {
@@ -239,9 +255,9 @@ function updateThWaves(dt) {
     if (n) toast(`第 ${n} / ${W.waves.length} 波`);
     thCheckWin();
   }
-  const show = !!W && !MODE.result;
+  const show = (!!W || TH?.auto) && !MODE.result;
   $('thWave').classList.toggle('hidden', !show);
-  if (show) $('thWave').textContent = `第 ${W.i} / ${W.waves.length} 波・敵人 ${enemies.filter(e => e.alive).length}`;
+  if (show) $('thWave').textContent = [W && `第 ${W.i} / ${W.waves.length} 波・敵人 ${enemies.filter(e => e.alive).length}`, TH.auto && '自動駕駛中・Esc 可以接手'].filter(Boolean).join('　');
 }
 // 全部波次都投入、場上沒有敵人 = 過關
 function thCheckWin() {
@@ -1420,6 +1436,7 @@ function pause() {
   showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}・視角 ${VIEW_NAMES[TH.R.view]}<br>重新開始會從第 1 場重來（可以重選視角）` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
     { label: '繼續', primary: true, run: () => { hidePanel(); G.paused = false; } },
     { label: MODE.name === 'watch' ? '下一場' : '重新開始', run: restart },
+    ...(MODE.name === 'theseus' && TH && !garage.open ? [{ label: TH.auto ? '關掉自動駕駛（自己開）' : '開自動駕駛', run: () => { thAuto(!TH.auto); hidePanel(); G.paused = false; toast(TH.auto ? '自動駕駛：電腦接手' : '自動駕駛關掉了：換你開'); } }] : []),
     ...(MODE.name === 'duel' ? [{ label: '換對手', run: openDuelSetup }] : []),
     ...(MODE.name === 'online' ? [{ label: '換座位', run: openLobby }, { label: '離開座位（觀戰）', run: () => { standOnline(); hidePanel(); G.paused = false; } }] : []),
     { label: '設定', run: () => openSettings() },
@@ -1569,6 +1586,7 @@ function autoScore(e) {
 function updateAim(raw, dt) {
   updateLook(raw);
   aimYaw = lookYaw; aimPoint = lookPoint;
+  if (player.ai) return;   // 自動駕駛：右手自己追目標（pilot.js），不吃滑鼠
   player.armTrack = autoOn();
   if (player.armTrack && player.alive && !input.freeAim) updateAuto(player, enemies, autoScore, dt); else clearAuto(player);
   if (turning()) {
@@ -1845,6 +1863,7 @@ function step(t) {
     if (TH?.sweep) { TH.sweep = false; clearShots(); clearStatus(player); }
     if (watching) { /* 沒有玩家 */ }
     else if (player.alive && player.drop) updateDrop(player, dt, { x: player.x, z: player.z, alive: false });   // 空投中（拼裝連戰）
+    else if (player.alive && player.ai && MODE.name === 'theseus') thAutoStep(dt);   // 自動駕駛（拼裝連戰）
     else if (player.alive) applyFrame(player, localFrame(), dt);   // 本地玩家的控制器：鍵盤 / 手把 → 操作幀 → 執行器（control.js）
     else if (MODE.name === 'sandbox' && (respawnT -= dt) <= 0) { spawnPlayer(); toast('重新出擊'); }
     if (MODE.name === 'endless') updateEndless(dt);
