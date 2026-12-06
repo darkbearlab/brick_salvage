@@ -349,7 +349,7 @@ async function rulesTest() {
     check('　不能放庫存、不能拆下來空著', !T.stockable(got('gen')) && !T.toStock(R, got('jet')) && !T.unequip(R, 'gen'));
     const b0 = build(R); T.equip(R, 'gen', got('gen')); T.equip(R, 'jet', got('jet'));
     const m = build(R);
-    check('　裝上就有效：儲備、回復、重量、滑行、耗能', b0.energy === 100 && b0.spec.total === 26 && m.energy === 140 && m.spec.energyRegen === 22 && m.spec.total === 28 && m.spec.drain === 56 && m.spec.glide.speed > b0.spec.glide.speed * 1.2, `總重 ${b0.spec.total} → ${m.spec.total}`);
+    check('　裝上就有效：儲備、回復、重量、滑行、耗能', b0.energy === GENERATORS.std.cap && b0.spec.total === 26 && m.energy === GENERATORS.large.cap && m.spec.energyRegen === 22 && m.spec.total === 28 && m.spec.drain === 56 && m.spec.glide.speed > b0.spec.glide.speed * 1.2, `總重 ${b0.spec.total} → ${m.spec.total}`);
     check('　換下來的回到收穫區，不再是原裝', R.pool.filter(T.isPower).length === 2 && T.originalsLeft(R) === 8);
     const before = all(); damagePart(m, 'legs', 20); damagePart(m, 'torso', 50); T.readBack(R, m);
     check('　打完不會受損、不是受擊部位', all() === before && !m.parts.gen && !m.parts.jet);
@@ -361,7 +361,7 @@ async function rulesTest() {
     const cost = 60 + 0;
     check('　修復要 60、廢料不夠不能修', T.repairQuote(R, 'gen').cost === cost && !T.repair(R, 'gen') && R.slots.gen.k === 0);
     R.scrap = 30; check('　沒錢修、沒有別的武器：可以領備用武器（不會卡關）', T.needBackup(R).includes('gun') && (T.giveBackup(R), T.canLaunch(R)));
-    R.scrap = 130; check('　付錢就直接修到滿、恢復正常', T.repair(R, 'gen') && T.repair(R, 'jet') && near(R.scrap, 10) && R.slots.gen.k === 1 && build(R).energy === 140 && build(R).spec.boost === 1 && T.usable(R, 'wpnL'));
+    R.scrap = 130; check('　付錢就直接修到滿、恢復正常', T.repair(R, 'gen') && T.repair(R, 'jet') && near(R.scrap, 10) && R.slots.gen.k === 1 && build(R).energy === GENERATORS.large.cap && build(R).spec.boost === 1 && T.usable(R, 'wpnL'));
     check('每台王牌的發電機、噴射器都存在，最小儲備高過騎槍一次的耗能', CQ_ACES.every(p => GENERATORS[p.gen] && BOOSTERS[p.jet]) && Math.min(...Object.values(GENERATORS).map(g => g.cap)) > WEAPONS.lance.energy);
     const J = Object.values(BOOSTERS).sort((a, b) => a.thrust - b.thrust);
     check('噴射器：推力越大，每點能量滑得越短', J.every((j, i) => !i || j.drain > J[i - 1].drain && j.thrust / j.drain < J[i - 1].thrust / J[i - 1].drain));

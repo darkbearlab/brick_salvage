@@ -4,7 +4,7 @@
 // 不套用：無盡、對戰、試玩場（還是舊數值）；無頭模擬預設也是舊的，加 --patch tools/sim/patches/heavy.mjs 才是新的
 // 做法：applyHeavy() 直接改 WEAPONS / HEADS / GRUNTS_LOW / SQUADS / SHOT_TUNE / AI_TUNE 的欄位並記下原值；clearHeavy() 一個一個放回去
 //   任何模式重設場地（resetWorld）都先 clearHeavy() → 離開後完全還原
-import { BAL, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
+import { BAL, GENERATORS, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
 import { SWARM_DENSE, WAVE } from './thwaves.js';
@@ -46,6 +46,7 @@ export const HEAVY = {
     rangeK: { vmissile: 2, napalm: 1.6, acid_l: 1.6, glauncher: 1.8, demo: 1.3, mortar: 2, mortar_l: 2, howitzer: 2, pulse: 2.5 },   // 有 range 欄位的（拋射、垂直飛彈、脈衝）
     lockK: 3,     // 頭部鎖定距離（取代 lockRangeK）：16～34 格 → 48～102 格；一樣要看得到（長距鎖定頭照舊）
     wantK: 2.4,   // 射擊型的理想交戰距離（取代 wantK 1.6）
+    capK: 1.5,    // 2026-12-06 玩家提案：所有發電機的電容量 ×1.5（回復不動）→ 交戰距離拉長、地圖變大，噴射能撐久一點（標準 100 → 150：標準噴射器連噴約 3.1 → 4.7 秒）
   },
 };
 
@@ -172,6 +173,7 @@ function applyLong() {
   set(SHOT_TUNE, 'speedK', SHOT_TUNE.speedK * L.shotK);   // AI 認狙擊槍用原本的速度
   for (const h of Object.values(HEADS)) if (h.lockRange) set(h, 'lockRange', h.lockRange * L.lockK / HEAVY.lockRangeK);
   set(AI_TUNE, 'wantK', L.wantK);
+  for (const g of Object.values(GENERATORS)) set(g, 'cap', Math.round(g.cap * L.capK));
 }
 let swarmOn = false;
 export function clearHeavy() {
