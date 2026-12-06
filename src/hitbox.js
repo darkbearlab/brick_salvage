@@ -1,6 +1,6 @@
 // ---------- 命中判定照模型（BAL.geoHit，2026-12-01）----------
 // 每台機體的判定 = 零件外型的方塊（shapes.js / parts.js 的資料，跟畫出來的模型同一份；無頭模式也有）
-//   上半身（軀幹、頭、手臂、手上的武器、背部）跟著 torsoYaw、腳跟著 legYaw；架起來的背部武器會往上往前移；走路 / 揮手的動作不算
+//   上半身（軀幹、頭、手臂、手上的武器、背部）跟著 torsoYaw、腳跟著 legYaw；背部武器照肩後的鉸鏈收起 / 架起（backPose）；走路 / 揮手的動作不算
 //   會自己瞄準的手臂（armaim.js）和手上的武器跟著瞄準的方向轉
 //   部位被打掉 → 那些方塊就沒有了（子彈穿過去）；腳打壞了還拖著 → 照樣擋子彈，傷害算在軀幹（mech.js hitMech）
 // 蟲子、蟲群、旋停機的模型是另外做的 → hasBoxes = false，照舊用圓和機率表
@@ -12,7 +12,15 @@ import { CORES } from './parts.js';
 
 const F = V / 2;   // 外型方塊的單位（1/32）
 const SLOTS = ['armL', 'armR', 'backL', 'backR'];
-const READY = [0, 3 / 16, 7 / 16];   // 背部武器架起來往上、往前多少（跟 mech.js 的 READY_OFF 一樣）
+// ---------- 背部武器的鉸鏈（2026-12-06）----------
+// 以前：架起來只是整把往上 3/16、往前 7/16 格平移，收著 / 架著都卡在軀幹裡
+// 現在：每把背部武器（模組除外）有一個鉸鏈 H，在軀幹背面、軀幹頂往下 HINGE_DROP 的地方
+//   架著（readyK = 1）：原本的外型平移 D —— 往外移到頭的外側、底面坐在軀幹頂上、往前 7/16 格（跟以前一樣）
+//   收著（readyK = 0）：架著的樣子繞 H 往後翻 90°（炮口朝上、立在背後）
+//   中間：角度照 readyK 走（先快後慢、最後稍微回彈）
+// 模型（mech.js poseMech）、槍口（mech.js muzzleOf）、被打判定（rayParts）都用同一個 backPose
+const READY_DZ = 7 / 16, HINGE_DROP = 0.2, GAP = 0.02;
+const easeBack = k => { const s = 1.2, t = k - 1; return 1 + (s + 1) * t * t * t + s * t * t; };   // 0 → 1，最後超過一點點再回來
 const PAD = 0.05;                    // 子彈有粗細：每個方塊往外多算一點
 const MID_S = 0.45;                  // 上下散布的標準差 = 軀幹高度 × 0.45（標準雙足：腳 15%、軀幹 / 手臂 73%、頭 11%）
 
@@ -38,6 +46,7 @@ function build(m) {
     if (!m.parts[slot]) continue;
     const L = slotLayout(lo, slot, torsoS, armS), at = [L.mount[0] * V, hip + L.mount[1] * V, L.mount[2] * V];
     if (L.arm) add(out.torso, slot, armS.boxes, at, L.R);
+    if (!L.arm && L.W?.kind === 'module') (out.module ??= {})[slot[4]] = true;   // 背部模組不架起來：不裝鉸鏈
     if (L.WS) add(out.torso, L.arm && m.parts['wpn' + slot[3]] ? 'wpn' + slot[3] : slot, L.WS.boxes.map(([x, y, z, w, h, d]) => [x + L.off[0] * 2, y + L.off[1] * 2, z + L.off[2] * 2, w, h, d]), at, L.R);
   }
   if (pelvis) add(out.legs, 'legs', pelvis.boxes, [0, 0, 0]);
@@ -54,7 +63,14 @@ function build(m) {
     const x = Math.max(Math.abs(q.a[0]), Math.abs(q.b[0])), z = Math.max(Math.abs(q.a[2]), Math.abs(q.b[2]));
     R2 = Math.max(R2, x * x + z * z);
   }
-  out.R = Math.sqrt(R2) + READY[2] + PAD * 2;
+  out.rig = { L: rigOf(out, 'L'), R: rigOf(out, 'R') };
+  for (const side of ['L', 'R']) {   // 背部武器收著 / 架著時伸到多遠也算進粗篩半徑
+    const r = out.rig[side];
+    if (r) for (const q of out.torso) if (q.p === 'back' + side) for (const th of [0, -Math.PI / 2]) for (const y of [q.a[1], q.b[1]]) for (const z of [q.a[2], q.b[2]]) for (const x of [q.a[0], q.b[0]]) {
+      const p = poseP(r, th, x, y, z); R2 = Math.max(R2, p[0] * p[0] + p[2] * p[2]);
+    }
+  }
+  out.R = Math.sqrt(R2) + PAD * 2;
   // 手臂轉到哪都包得住的半徑（粗篩用，只有會自己瞄準的機體用）
   out.RA = out.R;
   for (const slot of ['armL', 'armR']) {
@@ -66,6 +82,33 @@ function build(m) {
   }
   return out;
 }
+// 一邊背部武器的鉸鏈：H = 鉸鏈（y、z）、D = 架著時相對原本外型的平移；沒有背部武器 / 是模組 → null
+function rigOf(B, side) {
+  const W = B.torso.filter(q => q.p === 'back' + side);
+  if (!W.length || B.module?.[side]) return null;
+  const T = B.torso.filter(q => q.p === 'torso'), Hd = B.torso.filter(q => q.p === 'head');
+  if (!T.length) return null;
+  const mn = (L, i) => Math.min(...L.map(q => q.a[i])), mx = (L, i) => Math.max(...L.map(q => q.b[i]));
+  const top = mx(T, 1), back = mn(T, 2);
+  const sx = side === 'L' ? 1 : -1, headX = Hd.length ? Math.max(Math.abs(mn(Hd, 0)), Math.abs(mx(Hd, 0))) : 0.15;
+  const inner = sx > 0 ? mn(W, 0) : -mx(W, 0);   // 武器靠中間那一邊離中線多遠
+  const dx = sx * Math.max(0, headX + GAP - inner), dy = top + GAP - mn(W, 1);
+  return { H: [0, top - HINGE_DROP, back], D: [dx, dy, READY_DZ] };
+}
+// 原本外型上的一點 → 角度 th 時的位置（架著 th = 0、收著 th = -90°）
+function poseP(r, th, x, y, z) {
+  const c = Math.cos(th), s = Math.sin(th), Y = y + r.D[1] - r.H[1], Z = z + r.D[2] - r.H[2];
+  return [x + r.D[0], r.H[1] + Y * c - Z * s, r.H[2] + Y * s + Z * c];
+}
+export const backTheta = k => -Math.PI / 2 * (1 - easeBack(Math.min(1, Math.max(0, k))));
+// 給模型 / 槍口用：這台這一邊的鉸鏈和現在的角度（座標跟判定一樣：y 從腳底算、還沒乘體型）；沒有 → null
+export function backPose(m, side) {
+  if (!hasBoxes(m) || !m.loadout) return null;
+  const r = boxesOf(m).rig?.[side];
+  return r ? { H: r.H, D: r.D, th: backTheta(m.readyK?.[side] ?? 0) } : null;
+}
+// 原本外型上的一點（y 從腳底算）→ 現在的位置
+export function backPoint(P, x, y, z) { return poseP(P, P.th, x, y, z); }
 export const boxesOf = m => m.hitB ??= build(m);
 export const hitR = m => (m.armAim ? boxesOf(m).RA : boxesOf(m).R) * (m.k ?? 1);
 
@@ -93,15 +136,21 @@ export function rayParts(m, x, y, z, dx, dy, dz, t0, t1, pad = PAD) {
         }
       }
       if (!P || P.broken && q.p !== 'legs' || q.p.startsWith('wpn') && m.parts['arm' + q.p[3]]?.broken) continue;   // 手臂沒了，手上的武器也不在那裡了
-      let sy = 0, sz = 0;
-      if (q.p === 'backL' || q.p === 'backR') { const r = m.readyK?.[q.p[4]] ?? 0; sy = READY[1] * r; sz = READY[2] * r; }
+      let X = ox, Y = oy, Z = oz, UX = ux, UY = uy, UZ = uz;
+      if ((q.p === 'backL' || q.p === 'backR') && B.rig?.[q.p[4]]) {
+        // 背部武器：把射線轉回這把武器原本外型的座標（繞鉸鏈轉回 -th、再扣掉平移 D）；平移、旋轉不改 t
+        const r = B.rig[q.p[4]], th = backTheta(m.readyK?.[q.p[4]] ?? 0), c = Math.cos(th), s = Math.sin(th);
+        const y0 = oy - r.H[1], z0 = oz - r.H[2];
+        X = ox - r.D[0]; Y = r.H[1] + y0 * c + z0 * s - r.D[1]; Z = r.H[2] - y0 * s + z0 * c - r.D[2];
+        UY = uy * c + uz * s; UZ = -uy * s + uz * c;
+      }
       let lo = t0, hi = bt;
-      if (Math.abs(ux) < 1e-9) { if (ox < q.a[0] - pad || ox > q.b[0] + pad) continue; }
-      else { const a = (q.a[0] - pad - ox) / ux, b = (q.b[0] + pad - ox) / ux; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
-      if (Math.abs(uy) < 1e-9) { if (oy < q.a[1] + sy - pad || oy > q.b[1] + sy + pad) continue; }
-      else { const a = (q.a[1] + sy - pad - oy) / uy, b = (q.b[1] + sy + pad - oy) / uy; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
-      if (Math.abs(uz) < 1e-9) { if (oz < q.a[2] + sz - pad || oz > q.b[2] + sz + pad) continue; }
-      else { const a = (q.a[2] + sz - pad - oz) / uz, b = (q.b[2] + sz + pad - oz) / uz; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
+      if (Math.abs(UX) < 1e-9) { if (X < q.a[0] - pad || X > q.b[0] + pad) continue; }
+      else { const a = (q.a[0] - pad - X) / UX, b = (q.b[0] + pad - X) / UX; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
+      if (Math.abs(UY) < 1e-9) { if (Y < q.a[1] - pad || Y > q.b[1] + pad) continue; }
+      else { const a = (q.a[1] - pad - Y) / UY, b = (q.b[1] + pad - Y) / UY; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
+      if (Math.abs(UZ) < 1e-9) { if (Z < q.a[2] - pad || Z > q.b[2] + pad) continue; }
+      else { const a = (q.a[2] - pad - Z) / UZ, b = (q.b[2] + pad - Z) / UZ; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (lo > hi) continue; }
       if (!best || lo < best.t) { bt = lo; best = { t: lo, part: q.p }; }
     }
   }

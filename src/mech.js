@@ -8,7 +8,7 @@
 // 推進衝刺：直接給一段速度，不受抓地力限制
 // 部位：頭、軀幹、左臂、右臂、左背、右背、腳，各自有血量和裝甲種類
 import * as THREE from 'three';
-import { hasBoxes, samplePart } from './hitbox.js';
+import { backPoint, backPose, hasBoxes, samplePart } from './hitbox.js';
 import { G, HEADLESS, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
 import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
 import { armPivot, armState, armTurn } from './armaim.js';
@@ -145,7 +145,10 @@ export function muzzleOf(m, slot) {
     if (w < l - 1e-6) { const q = Math.max(0, w) / l; p.x = m.x + dx * q; p.z = m.z + dz * q; }   // 貼著牆、手往旁邊伸：槍口不能穿過牆（不然打得到牆後面）
     return p;
   }
-  const k = slot.startsWith('back') ? m.readyK?.[slot[4]] ?? 0 : 0;
+  // 背部武器：槍口跟著鉸鏈轉（hitbox.js backPose；架好 = 往外、往上、往前平移後的位置）
+  const P = slot.startsWith('back') ? backPose(m, slot[4]) : null;
+  if (P) { const h = m.model.hipY, q = backPoint(P, b[0], b[1] + h, b[2]); return toWorld(m, [q[0], q[1] - h, q[2]]); }
+  const k = slot.startsWith('back') ? m.readyK?.[slot[4]] ?? 0 : 0;   // 沒有方塊外型的（蟲子之類）：照舊平移
   return toWorld(m, k ? [b[0], b[1] + READY_OFF[1] * k, b[2] + READY_OFF[2] * k] : b);
 }
 
@@ -1047,14 +1050,21 @@ export function poseMech(m, dt) {
     p.g.rotation.x = 0.85 * e;
     p.g.rotation.z = (slot === 'armL' ? 1 : -1) * 0.12 * e;
   }
-  // 背部武器架上肩膀：往上、往前移，炮口從朝後上方轉成朝前
+  // 背部武器：繞肩後的鉸鏈翻起來（2026-12-06，hitbox.js backPose）：收著 = 炮口朝上立在背後、架著 = 翻過肩膀橫在肩上朝前
+  //   群組的原點 = 掛載點 M：位置 = H + R(th)·(M + D − H)、轉角 th（three 的 rotation.x 跟 backPoint 同一個方向）
   for (const side of ['L', 'R']) {
     const p = m.parts['back' + side];
     if (!p) continue;
     p.base0 ??= p.g.position.clone();
+    const P = backPose(m, side);
+    if (P) {
+      const h = M.hipY, q = backPoint(P, p.base0.x, p.base0.y + h, p.base0.z);
+      p.g.position.set(q[0], q[1] - h, q[2]); p.g.rotation.x = P.th;
+      continue;
+    }
     const e = ease(m.readyK[side]);
     p.g.position.set(p.base0.x, p.base0.y + READY_OFF[1] * e, p.base0.z + READY_OFF[2] * e);
-    p.g.rotation.x = -0.5 * Math.sin(e * Math.PI);   // 架上去的途中炮口先翹起來
+    p.g.rotation.x = -0.5 * Math.sin(e * Math.PI);
   }
   for (const s in M.weapons) if (M.weapons[s].blade) M.weapons[s].blade.visible = !m.parts[wpnPart(s)]?.broken;   // 光束劍：劍壞了刀身就沒了（修好會回來）
   for (const k in m.parts) {
