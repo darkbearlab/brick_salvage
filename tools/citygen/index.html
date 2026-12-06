@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>都市地圖產生器（試作）</title>
 <style>
-  body { margin: 0; background: #0b0d12; color: #cfd6e0; font: 13px/1.5 system-ui, "Microsoft JhengHei", sans-serif; display: flex; height: 100vh; }
+  :root { --threat: #ff4fd8; --amber: #ffb547; }
+  body { margin: 0; background: #0b0d12; color: #cfd6e0; font: 13px/1.5 system-ui, "Microsoft JhengHei", sans-serif; display: flex; height: 100vh; overflow: hidden; }
   #side { width: 250px; padding: 14px; box-sizing: border-box; border-right: 1px solid #222a36; overflow: auto; flex: none; }
   #side h1 { font-size: 15px; margin: 0 0 10px; }
   #side label { display: block; margin: 8px 0 2px; color: #8b96a8; }
@@ -14,15 +15,24 @@
   #stats { margin-top: 12px; white-space: pre-line; color: #aab4c4; }
   #hover { margin-top: 10px; min-height: 40px; color: #ffd27a; }
   .key { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
-  .key i { width: 12px; height: 12px; display: inline-block; }
-  #wrap { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; }
-  canvas { image-rendering: pixelated; max-width: 100%; max-height: 100vh; }
+  .key i { width: 12px; height: 12px; display: inline-block; flex: none; }
+  #wrap { flex: 1; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* 作戰區域警示：跟遊戲 HUD 一樣細、乾淨的英文字 */
+  #zoneWarn { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; font-family: "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; }
+  #zoneWarn .t { font-size: 15px; font-weight: 600; padding: 5px 18px; border: 1px solid currentColor; background: rgba(10, 12, 18, .55); }
+  #zoneWarn .s { font-size: 11px; margin-top: 4px; letter-spacing: .3em; opacity: .85; }
+  #zoneWarn.near { color: var(--amber); }
+  #zoneWarn.wall { color: var(--threat); }
+  #zoneWarn.wall .t { animation: blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .35; } }
+  #driveHelp { position: absolute; left: 12px; bottom: 10px; color: #8b96a8; font-size: 12px; display: none; }
 </style>
 </head>
 <body>
 <div id="side">
   <h1>都市地圖產生器（試作）</h1>
-  <div>144 × 108，跟拼裝連戰同一個大小。還沒接進遊戲。一格 ≈ 一個車道。</div>
+  <div>地圖 288 × 216；虛線框是作戰區域（約 144 × 108，跟拼裝連戰差不多），邊界是空氣牆。還沒接進遊戲。一格 ≈ 一個車道。</div>
   <label>種子</label>
   <input id="seed" type="number" value="1">
   <div>
@@ -32,9 +42,11 @@
     <button id="v2d">俯視</button><button id="v3d" class="on">斜視</button>
   </div>
   <div><button id="dead">標出死角</button><button id="wreck">打斷高架</button></div>
+  <div><button id="drive">試走（WASD）</button></div>
   <div id="stats"></div>
   <div id="hover"></div>
   <div style="margin-top:12px">
+    <div class="key"><i style="border:1px dashed #ffb547"></i>作戰區域（空氣牆）</div>
     <div class="key"><i style="background:#33373e"></i>道路（白虛線 = 車道、黃線 = 對向）</div>
     <div class="key"><i style="background:#3d5434"></i>分隔島 / 圓環的島</div>
     <div class="key"><i style="background:#8d939c"></i>高架道路（打掉前過不去）</div>
@@ -50,91 +62,197 @@
     <div class="key"><i style="background:#7f8a78"></i>工業</div>
   </div>
 </div>
-<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="zoneWarn"><div class="t"></div><div class="s"></div></div>
+  <div id="driveHelp">WASD / 方向鍵移動・Shift 衝刺・Esc 結束試走</div>
+</div>
 <script type="module">
 import { GROUND, cityMap } from './citygen.js';
 const $ = id => document.getElementById(id), cv = $('cv'), x = cv.getContext('2d');
+const base = document.createElement('canvas'), bx = base.getContext('2d');
 const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434' };
 const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156] };
 const ZN = { downtown: '市中心', midtown: '市區', residential: '住宅', industrial: '工業', monument: '圓環的紀念碑', highway: '高架道路（一段）' };
-let M = null, mode3d = true, showDead = false, wrecked = new Set();
-const S = 7, FH = 4;
-const topPad = () => mode3d ? 15 * FH + 10 : 0;
-function draw() {
-  const { W, H } = M, top = topPad();
-  cv.width = W * S; cv.height = H * S + top;
-  x.fillStyle = '#0b0d12'; x.fillRect(0, 0, cv.width, cv.height);
-  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
-    x.fillStyle = M.grid[r][c] === '#' ? '#20242c' : GC[M.ground[r][c]]; x.fillRect(c * S, r * S + top, S, S);
-  }
-  // 車道線：只畫在只屬於一條路、不在圓環裡、也不是分隔島的格子（路口不畫）
+let M = null, mode3d = true, showDead = false, wrecked = new Set(), blocked = null;
+const S = 6, FH = 3.5;   // 一格幾像素、一層樓往上幾像素（斜視）
+const topPad = () => mode3d ? Math.ceil(15 * FH + 8) : 0;
+
+// ---------- 整張地圖畫到 base（只在產生 / 換模式 / 打斷高架時重畫）----------
+function render() {
+  const { W, H } = M, top = topPad(), g = bx;
+  base.width = W * S; base.height = H * S + top;
+  g.fillStyle = '#0b0d12'; g.fillRect(0, 0, base.width, base.height);
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { g.fillStyle = M.grid[r][c] === '#' ? '#20242c' : GC[M.ground[r][c]]; g.fillRect(c * S, r * S + top, S, S); }
   const cover = new Uint8Array(W * H);
   for (const o of M.roads) for (let r = o.y; r < o.y + o.h; r++) for (let c = o.x; c < o.x + o.w; c++) if (r >= 0 && c >= 0 && r < H && c < W) cover[r * W + c]++;
   const inRound = (c, r) => M.roundabouts.some(o => Math.hypot(c + 0.5 - o.x, r + 0.5 - o.y) < o.R + 0.5);
   const lineAt = (o, off, color, dash) => {
-    x.fillStyle = color;
+    g.fillStyle = color;
     const n = o.dir === 'v' ? H : W;
     for (let i = 0; i < n; i++) {
       if (dash && i % 2) continue;
       const c = o.dir === 'v' ? o.x + Math.floor(off) : i, r = o.dir === 'v' ? i : o.y + Math.floor(off);
       if (r < 0 || c < 0 || r >= H || c >= W || M.ground[r][c] !== GROUND.road || cover[r * W + c] !== 1 || inRound(c, r)) continue;
-      if (o.dir === 'v') x.fillRect((o.x + off) * S - 0.5, i * S + top + 1, 1.2, dash ? S * 0.7 : S); else x.fillRect(i * S + 1, (o.y + off) * S - 0.5 + top, dash ? S * 0.7 : S, 1.2);
+      if (o.dir === 'v') g.fillRect((o.x + off) * S - 0.5, i * S + top + 1, 1, dash ? S * 0.7 : S); else g.fillRect(i * S + 1, (o.y + off) * S - 0.5 + top, dash ? S * 0.7 : S, 1);
     }
   };
-  const WH = 'rgba(230,230,230,.45)', YE = 'rgba(230,190,70,.7)';
+  const WH = 'rgba(230,230,230,.4)', YE = 'rgba(230,190,70,.65)';
   for (const o of M.roads) {
     if (o.type === 'blvd') { for (const k of [1, 2, 3, 7, 8, 9]) lineAt(o, k, WH, true); }
     else if (o.type === 'hwy') { for (const k of [1, 2, 3, 8, 9, 10]) lineAt(o, k, WH, true); }
     else if (o.type === 'avenue') { lineAt(o, 1, WH, true); lineAt(o, 2.4, YE, false); lineAt(o, 2.6, YE, false); lineAt(o, 4, WH, true); }
     else lineAt(o, 2, YE, false);
   }
-  // 圓環：繞一圈的車道線
-  for (const o of M.roundabouts) { x.strokeStyle = WH; x.setLineDash([4, 4]); x.beginPath(); x.arc(o.x * S, o.y * S + top, (o.island + (o.R - o.island) / 2) * S, 0, 7); x.stroke(); x.setLineDash([]); }
-  if (showDead) { x.fillStyle = 'rgba(255,60,60,.8)'; for (const i of M.deadCells) x.fillRect((i % W) * S, Math.floor(i / W) * S + top, S, S); }
+  for (const o of M.roundabouts) { g.strokeStyle = WH; g.setLineDash([4, 4]); g.beginPath(); g.arc(o.x * S, o.y * S + top, (o.island + (o.R - o.island) / 2) * S, 0, 7); g.stroke(); g.setLineDash([]); }
+  if (showDead) { g.fillStyle = 'rgba(255,60,60,.8)'; for (const i of M.deadCells) g.fillRect((i % W) * S, Math.floor(i / W) * S + top, S, S); }
   for (const p of M.props) {
-    if (p.type === 'tree') { x.fillStyle = '#2c4a26'; x.beginPath(); x.arc(p.c * S + S / 2, p.r * S + S / 2 + top - (mode3d ? 3 : 0), S * 0.55, 0, 7); x.fill(); }
-    else { x.fillStyle = ['#6b3a30', '#3a4a5c', '#55504a'][(p.c + p.r) % 3]; x.fillRect(p.c * S + 1, p.r * S + 2 + top, S - 2, S - 4); }
+    if (p.type === 'tree') { g.fillStyle = '#2c4a26'; g.beginPath(); g.arc(p.c * S + S / 2, p.r * S + S / 2 + top - (mode3d ? 2 : 0), S * 0.55, 0, 7); g.fill(); }
+    else { g.fillStyle = ['#6b3a30', '#3a4a5c', '#55504a'][(p.c + p.r) % 3]; g.fillRect(p.c * S + 1, p.r * S + 1.5 + top, S - 2, S - 3); }
   }
-  // 建築：從後面往前畫；斜視 = 屋頂往上抬樓層數，補一面朝南的牆
   const order = M.buildings.map((b, i) => i).sort((a, b) => (M.buildings[a][1] + M.buildings[a][3]) - (M.buildings[b][1] + M.buildings[b][3]));
   for (const i of order) {
     const [c, r, w, h, f] = M.buildings[i], kind = M.kinds[i], X = c * S, Y = r * S + top;
-    if (wrecked.has(i)) {   // 打斷的高架：一堆瓦礫
-      x.fillStyle = '#6a6660'; x.fillRect(X, Y, w * S, h * S);
-      x.fillStyle = '#4c4945'; for (let q = 0; q < w * h; q++) x.fillRect(X + ((q * 37) % (w * S - 3)), Y + ((q * 53) % (h * S - 3)), 3, 3);
+    if (wrecked.has(i)) {
+      g.fillStyle = '#6a6660'; g.fillRect(X, Y, w * S, h * S);
+      g.fillStyle = '#4c4945'; for (let q = 0; q < w * h; q++) g.fillRect(X + ((q * 37) % (w * S - 3)), Y + ((q * 53) % (h * S - 3)), 3, 3);
       continue;
     }
     const [R, G, B] = ZC[kind], lift = mode3d ? f * FH : 0, k = 0.75 + Math.min(1, f / 12) * 0.35;
     if (kind === 'highway') {
-      if (mode3d) {   // 高架：先畫地上的影子和柱子，再畫抬高的橋面
-        x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(X, Y, w * S, h * S);
-        x.fillStyle = '#5c6068'; for (let q = 1; q < w; q += 3) x.fillRect(X + q * S, Y + h * S - lift, S * 0.8, lift);
-      }
-      x.fillStyle = `rgb(${R},${G},${B})`; x.fillRect(X, Y - lift, w * S, h * S);
-      x.fillStyle = 'rgba(240,240,240,.5)'; x.fillRect(X, Y - lift + h * S / 2 - 0.5, w * S, 1);
-      x.fillStyle = '#b4b9c0'; x.fillRect(X, Y - lift, w * S, 1); x.fillRect(X, Y - lift + h * S - 1, w * S, 1);
+      if (mode3d) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, Y, w * S, h * S); g.fillStyle = '#5c6068'; for (let q = 1; q < w; q += 3) g.fillRect(X + q * S, Y + h * S - lift, S * 0.8, lift); }
+      g.fillStyle = `rgb(${R},${G},${B})`; g.fillRect(X, Y - lift, w * S, h * S);
+      g.fillStyle = 'rgba(240,240,240,.5)'; g.fillRect(X, Y - lift + h * S / 2 - 0.5, w * S, 1);
+      g.fillStyle = '#b4b9c0'; g.fillRect(X, Y - lift, w * S, 1); g.fillRect(X, Y - lift + h * S - 1, w * S, 1);
       continue;
     }
     if (mode3d) {
-      x.fillStyle = `rgb(${R * 0.45 | 0},${G * 0.45 | 0},${B * 0.45 | 0})`; x.fillRect(X, Y + h * S - lift, w * S, lift);
-      if (kind !== 'monument') { x.fillStyle = 'rgba(255,230,150,.25)'; for (let fl = 0; fl < f; fl++) for (let q = 0; q < w * 2; q++) if ((q + fl * 3 + c) % 3) x.fillRect(X + q * S / 2 + 1, Y + h * S - (fl + 1) * FH + 1, S / 2 - 2, FH - 2); }
+      g.fillStyle = `rgb(${R * 0.45 | 0},${G * 0.45 | 0},${B * 0.45 | 0})`; g.fillRect(X, Y + h * S - lift, w * S, lift);
+      if (kind !== 'monument') { g.fillStyle = 'rgba(255,230,150,.25)'; for (let fl = 0; fl < f; fl++) for (let q = 0; q < w * 2; q++) if ((q + fl * 3 + c) % 3) g.fillRect(X + q * S / 2 + 1, Y + h * S - (fl + 1) * FH + 1, S / 2 - 2, FH - 1.5); }
     }
-    x.fillStyle = `rgb(${R * k | 0},${G * k | 0},${B * k | 0})`; x.fillRect(X, Y - lift, w * S, h * S);
-    x.strokeStyle = 'rgba(0,0,0,.45)'; x.strokeRect(X + 0.5, Y - lift + 0.5, w * S - 1, h * S - 1);
+    g.fillStyle = `rgb(${R * k | 0},${G * k | 0},${B * k | 0})`; g.fillRect(X, Y - lift, w * S, h * S);
+    g.strokeStyle = 'rgba(0,0,0,.45)'; g.strokeRect(X + 0.5, Y - lift + 0.5, w * S - 1, h * S - 1);
   }
+  // 作戰區域外面壓暗、邊界畫虛線
+  const Z = M.combat;
+  g.fillStyle = 'rgba(5,6,10,.5)';
+  g.fillRect(0, 0, base.width, Z.y * S + top); g.fillRect(0, (Z.y + Z.h) * S + top, base.width, base.height);
+  g.fillRect(0, Z.y * S + top, Z.x * S, Z.h * S); g.fillRect((Z.x + Z.w) * S, Z.y * S + top, base.width, Z.h * S);
+  g.strokeStyle = 'rgba(255,181,71,.8)'; g.lineWidth = 2; g.setLineDash([8, 6]); g.strokeRect(Z.x * S, Z.y * S + top, Z.w * S, Z.h * S); g.setLineDash([]); g.lineWidth = 1;
+  // 擋路的格子（試走用）：沒打斷的建築、高架
+  blocked = new Uint8Array(W * H);
+  M.buildings.forEach(([c, r, w, h], i) => { if (wrecked.has(i)) return; for (let y = r; y < r + h; y++) for (let xx = c; xx < c + w; xx++) blocked[y * W + xx] = 1; });
   const s = M.stats;
-  $('stats').textContent = `種子 ${s.seed}\n建築 ${s.buildings} 棟（佔地 ${s.builtPct}%）\n  市中心 ${s.zones.downtown}・市區 ${s.zones.midtown}\n  住宅 ${s.zones.residential}・工業 ${s.zones.industrial}\n道路佔 ${s.roadPct}%（含分隔島）\n圓環 ${s.roundabouts}・高架 ${s.highway} 段\n街區 ${s.blocks}・公園 ${s.parks}・廣場 ${s.plazas}\n最高 ${s.tallest} 層\n機體走得到的格子 ${s.reachCells}（${s.connected ? '全部連通' : '有走不到的地方'}）\n死角（碰不到的空地）${s.deadPct}%`;
+  $('stats').textContent = `種子 ${s.seed}・地圖 ${s.size}\n作戰區域 ${s.combat}（以下都只算區域裡面）\n建築 ${s.buildings} 棟（佔地 ${s.builtPct}%）\n  市中心 ${s.zones.downtown}・市區 ${s.zones.midtown}\n  住宅 ${s.zones.residential}・工業 ${s.zones.industrial}\n道路佔 ${s.roadPct}%（含分隔島）\n最高 ${s.tallest} 層\n機體走得到的格子 ${s.reachCells}\n  ${s.connected ? '全部連通' : `被圍住走不到的 ${s.strandedPct}%`}\n死角（碰不到的空地）${s.deadPct}%\n整張地圖：建築 ${s.buildingsAll} 棟・高架 ${s.highwayAll} 段・圓環 ${s.roundabouts}・公園 ${s.parks}`;
 }
-function gen(seed) { M = cityMap(seed); wrecked = new Set(); $('seed').value = seed; draw(); }
+
+// ---------- 畫面：一般 = 整張縮到畫面裡；試走 = 跟著機體放大 ----------
+let view = { k: 1, ox: 0, oy: 0 };
+function frame() {
+  const wr = $('wrap').getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(wr.width * dpr) || cv.height !== Math.round(wr.height * dpr)) { cv.width = Math.round(wr.width * dpr); cv.height = Math.round(wr.height * dpr); }
+  const top = topPad();
+  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#0b0d12'; x.fillRect(0, 0, cv.width, cv.height);
+  if (drive.on) { view.k = 2.2 * dpr; view.ox = cv.width / 2 - drive.x * S * view.k; view.oy = cv.height / 2 - (drive.z * S + top) * view.k; }
+  else { view.k = Math.min(cv.width / base.width, cv.height / base.height); view.ox = (cv.width - base.width * view.k) / 2; view.oy = (cv.height - base.height * view.k) / 2; }
+  x.imageSmoothingEnabled = !drive.on;
+  x.setTransform(view.k, 0, 0, view.k, view.ox, view.oy);
+  x.drawImage(base, 0, 0);
+  if (drive.on) drawDrive(top);
+}
+
+// ---------- 試走：空氣牆（撞到不扣血、沿著牆滑）+ 作戰區域警示 ----------
+const drive = { on: false, x: 0, z: 0, vx: 0, vz: 0, r: 0.85 }, keys = new Set();
+const NEAR = 12;   // 離邊界幾格開始警示
+function solid(px, pz, r) {
+  for (let c = Math.floor(px - r); c <= Math.floor(px + r); c++) for (let rr = Math.floor(pz - r); rr <= Math.floor(pz + r); rr++) {
+    if (c < 0 || rr < 0 || c >= M.W || rr >= M.H || blocked[rr * M.W + c]) {
+      const nx = Math.max(c, Math.min(px, c + 1)), nz = Math.max(rr, Math.min(pz, rr + 1));
+      if ((nx - px) ** 2 + (nz - pz) ** 2 < r * r) return true;
+    }
+  }
+  return false;
+}
+function step(dt) {
+  const D = drive, Z = M.combat;
+  let ax = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+  let az = (keys.has('s') || keys.has('arrowdown') ? 1 : 0) - (keys.has('w') || keys.has('arrowup') ? 1 : 0);
+  const l = Math.hypot(ax, az) || 1, top = keys.has('shift') ? 13 : 7, acc = 40;
+  D.vx += (ax / l * top - D.vx) * Math.min(1, acc / top * dt); D.vz += (az / l * top - D.vz) * Math.min(1, acc / top * dt);
+  // 建築：撞到就停在那個方向（沿牆滑）
+  const nx = D.x + D.vx * dt; if (!solid(nx, D.z, D.r)) D.x = nx; else D.vx = 0;
+  const nz = D.z + D.vz * dt; if (!solid(D.x, nz, D.r)) D.z = nz; else D.vz = 0;
+  // 空氣牆：夾在作戰區域裡，那個方向的速度歸零；不扣血
+  D.wall = false;
+  if (D.x < Z.x + D.r) { D.x = Z.x + D.r; D.vx = Math.max(0, D.vx); D.wall = true; }
+  if (D.x > Z.x + Z.w - D.r) { D.x = Z.x + Z.w - D.r; D.vx = Math.min(0, D.vx); D.wall = true; }
+  if (D.z < Z.y + D.r) { D.z = Z.y + D.r; D.vz = Math.max(0, D.vz); D.wall = true; }
+  if (D.z > Z.y + Z.h - D.r) { D.z = Z.y + Z.h - D.r; D.vz = Math.min(0, D.vz); D.wall = true; }
+  const d = Math.min(D.x - Z.x, Z.x + Z.w - D.x, D.z - Z.y, Z.y + Z.h - D.z) - D.r;
+  D.edgeD = d;
+  const w = $('zoneWarn');
+  if (D.wall || d < 0.3) {
+    w.className = 'wall'; w.style.opacity = 1;
+    w.querySelector('.t').textContent = 'COMBAT AREA LIMIT';
+    w.querySelector('.s').textContent = 'RETURN TO THE OPERATION AREA';
+  } else if (d < NEAR) {
+    w.className = 'near'; w.style.opacity = 0.55 + 0.45 * (1 - d / NEAR);
+    w.querySelector('.t').textContent = 'WARNING  ·  LEAVING COMBAT AREA';
+    w.querySelector('.s').textContent = `BOUNDARY ${Math.round(d * 3.5)} M`;
+  } else w.style.opacity = 0;
+}
+// 空氣牆「浮出來」：機體附近那段邊界畫一片半透明的格子牆，越近越清楚
+function drawDrive(top) {
+  const D = drive, Z = M.combat, a = Math.max(0, 1 - D.edgeD / NEAR);
+  if (a > 0) {
+    const segs = [['v', Z.x, D.x - Z.x], ['v', Z.x + Z.w, Z.x + Z.w - D.x], ['h', Z.y, D.z - Z.y], ['h', Z.y + Z.h, Z.y + Z.h - D.z]];
+    for (const [dir, at, dist] of segs) {
+      const k = Math.max(0, 1 - (dist - D.r) / NEAR);
+      if (k <= 0) continue;
+      const span = 14, wallH = 14 * FH, col = D.wall ? '255,79,216' : '255,181,71';
+      for (let i = -span; i <= span; i++) {
+        const fade = k * (1 - Math.abs(i) / span) * 0.9;
+        if (fade <= 0) continue;
+        x.fillStyle = `rgba(${col},${fade * 0.18})`; x.strokeStyle = `rgba(${col},${fade * 0.8})`; x.lineWidth = 0.6;
+        if (dir === 'v') { const zc = Math.floor(D.z) + i, X = at * S, Y = zc * S + top; x.fillRect(X - 1, Y - wallH, 2, wallH + S); x.strokeRect(X - 1, Y - wallH, 2, wallH + S); }
+        else { const xc = Math.floor(D.x) + i, X = xc * S, Y = at * S + top; x.fillRect(X, Y - wallH, S, wallH); x.strokeRect(X, Y - wallH, S, wallH); }
+      }
+    }
+  }
+  // 機體（俯視的一個方塊 + 朝向）
+  const px = D.x * S, pz = D.z * S + top, sp = Math.hypot(D.vx, D.vz);
+  x.fillStyle = '#7fe0a0'; x.beginPath(); x.arc(px, pz - (mode3d ? 4 : 0), D.r * S, 0, 7); x.fill();
+  if (sp > 0.3) { x.strokeStyle = '#7fe0a0'; x.lineWidth = 1; x.beginPath(); x.moveTo(px, pz - (mode3d ? 4 : 0)); x.lineTo(px + D.vx / sp * S * 2, pz - (mode3d ? 4 : 0) + D.vz / sp * S * 2); x.stroke(); }
+}
+let last = performance.now();
+function loop(t) {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  if (drive.on) step(dt);
+  frame();
+  requestAnimationFrame(loop);
+}
+function startDrive() {
+  // 起點：市中心旁邊（圓環南邊的路上）找一個站得下的位置
+  const [cx, cy] = M.center;
+  for (let d = 14; d < 60; d += 0.5) for (const [sx, sz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const px = cx + sx * d, pz = cy + sz * d; if (!solid(px, pz, 0.9)) { Object.assign(drive, { x: px, z: pz, vx: 0, vz: 0, on: true }); $('drive').classList.add('on'); $('driveHelp').style.display = 'block'; return; } }
+}
+function stopDrive() { drive.on = false; $('drive').classList.remove('on'); $('driveHelp').style.display = 'none'; $('zoneWarn').style.opacity = 0; }
+addEventListener('keydown', e => { if (!drive.on) return; if (e.key === 'Escape') { stopDrive(); return; } keys.add(e.key.toLowerCase()); if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault(); });
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+function gen(seed) { M = cityMap(seed); wrecked = new Set(); $('seed').value = seed; render(); if (drive.on) startDrive(); }
 $('go').onclick = () => gen(+$('seed').value || 1);
 $('rnd').onclick = () => gen(Math.floor(Math.random() * 1e6));
-$('v2d').onclick = () => { mode3d = false; $('v2d').classList.add('on'); $('v3d').classList.remove('on'); draw(); };
-$('v3d').onclick = () => { mode3d = true; $('v3d').classList.add('on'); $('v2d').classList.remove('on'); draw(); };
-$('dead').onclick = () => { showDead = !showDead; $('dead').classList.toggle('on', showDead); draw(); };
-// 示意：隨機打斷兩段高架（變成瓦礫 → 那裡就走得過去）
-$('wreck').onclick = () => { const hw = M.kinds.map((k, i) => k === 'highway' ? i : -1).filter(i => i >= 0 && !wrecked.has(i)); for (let n = 0; n < 2 && hw.length; n++) wrecked.add(hw.splice(Math.floor(Math.random() * hw.length), 1)[0]); draw(); };
+$('v2d').onclick = () => { mode3d = false; $('v2d').classList.add('on'); $('v3d').classList.remove('on'); render(); };
+$('v3d').onclick = () => { mode3d = true; $('v3d').classList.add('on'); $('v2d').classList.remove('on'); render(); };
+$('dead').onclick = () => { showDead = !showDead; $('dead').classList.toggle('on', showDead); render(); };
+$('wreck').onclick = () => { const hw = M.kinds.map((k, i) => k === 'highway' ? i : -1).filter(i => i >= 0 && !wrecked.has(i)); for (let n = 0; n < 2 && hw.length; n++) wrecked.add(hw.splice(Math.floor(Math.random() * hw.length), 1)[0]); render(); };
+$('drive').onclick = () => { drive.on ? stopDrive() : startDrive(); $('drive').blur(); };
 cv.onmousemove = e => {
-  const top = topPad(), rc = cv.getBoundingClientRect(), mx = (e.clientX - rc.left) * cv.width / rc.width, my = (e.clientY - rc.top) * cv.height / rc.height;
+  if (drive.on) return;
+  const top = topPad(), rc = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const mx = ((e.clientX - rc.left) * dpr - view.ox) / view.k, my = ((e.clientY - rc.top) * dpr - view.oy) / view.k;
   let hit = -1;
   for (let i = M.buildings.length - 1; i >= 0; i--) {
     const [c, r, w, h, f] = M.buildings[i], lift = mode3d ? f * FH : 0;
@@ -142,7 +260,10 @@ cv.onmousemove = e => {
   }
   $('hover').textContent = hit < 0 ? '' : `${ZN[M.kinds[hit]]}・${M.buildings[hit][2]} × ${M.buildings[hit][3]} 格・${M.buildings[hit][4]} 層${wrecked.has(hit) ? '（已打斷）' : ''}`;
 };
+// 給自動測試用
+window.__city = { get M() { return M; }, drive, keys, startDrive, stopDrive, step };
 gen(+new URLSearchParams(location.search).get('seed') || 1);
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>

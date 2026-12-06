@@ -11,7 +11,11 @@
 // 高架道路：照建築的規則 → 被打掉之前過不去，打掉了留瓦礫；每 6～9 格一段（打斷一段就開一個缺口）
 //   跟其他路交叉的地方、圓環那一段不蓋（路從底下過 → 地圖一定走得通）
 // 其他照第一版：分區（市中心、市區、住宅、工業）、街區一圈人行道、一塊地一棟、大街區中間開巷子、空地 / 停車場
-export const CITY = { W: 144, H: 108, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10 };
+// 第三版：地圖放大到 288 × 216（長寬各 2 倍），作戰區域（combat）維持 144 × 108、以市中心為中心
+//   作戰區域的邊界是空氣牆（還沒接進遊戲；預覽頁可以試走）：外面的城市看得到、進不去；撞到不扣血
+//   主要道路的數量照地圖大小加：直的約每 42 格一條（正中間和兩旁隔一條是大道），橫的正中間是高架大道
+//   分區照離市中心的距離（以作戰區域的半寬、半高為 1）；連通、死角只檢查作戰區域裡面
+export const CITY = { W: 288, H: 216, zoneW: 144, zoneH: 108, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10 };
 
 export const GROUND = { road: 0, walk: 1, park: 2, plaza: 3, lot: 4, vacant: 5, yard: 6, median: 7, island: 8 };
 const ZONES = ['downtown', 'midtown', 'residential', 'industrial'];
@@ -36,11 +40,14 @@ export function cityMap(seed = 1, opt = {}) {
     types.forEach((t, i) => { p += gap + (i ? 0 : 0); const at = Math.round(p + ri(-4, 4)); out.push({ t, at, w: width(t) }); p = at + width(t); });
     return out;
   };
-  const vTypes = ['avenue', 'blvd', 'avenue'], hTypes = R() < 0.5 ? ['hwy', 'avenue'] : ['avenue', 'hwy'];
+  const nV = Math.max(3, Math.round((W - 2 * C.edge) / 42)) | 1, nH = Math.max(2, Math.round((H - 2 * C.edge) / 42));
+  const midV = nV >> 1, midH = nH >> 1;
+  const vTypes = Array.from({ length: nV }, (_, i) => i === midV || (nV >= 7 && Math.abs(i - midV) === 2) ? 'blvd' : 'avenue');
+  const hTypes = Array.from({ length: nH }, (_, i) => i === midH ? 'hwy' : 'avenue');
   const vs = place(W, vTypes), hs = place(H, hTypes);
   for (const v of vs) roads.push({ x: v.at, y: 0, w: v.w, h: H, dir: 'v', type: v.t });
   for (const h of hs) roads.push({ x: 0, y: h.at, w: W, h: h.w, dir: 'h', type: h.t });
-  const mainV = vs.find(v => v.t === 'blvd'), mainH = hs.find(h => h.t === 'hwy');
+  const mainV = vs[midV], mainH = hs[midH];
   const cx = mainV.at + mainV.w / 2, cy = mainH.at + mainH.w / 2;   // 市中心 = 兩條大道的路口
   const cutsX = [C.edge, ...vs.flatMap(v => [v.at, v.at + v.w]), W - C.edge];
   const cutsY = [C.edge, ...hs.flatMap(h => [h.at, h.at + h.w]), H - C.edge];
@@ -59,13 +66,15 @@ export function cityMap(seed = 1, opt = {}) {
 
   // 圓環：主路口一定有；大道和幹道的路口 50% 再一個小的
   const rounds = [{ x: cx, y: cy, R: 12, island: 4.5 }];
-  const aveH = hs.find(h => h.t === 'avenue');
-  if (R() < 0.5) rounds.push({ x: cx, y: aveH.at + aveH.w / 2, R: 8, island: 2.5 });
+  const aveH = hs[midH + (R() < 0.5 && midH > 0 ? -1 : 1)] ?? hs[midH - 1];
+  if (aveH && R() < 0.5) rounds.push({ x: cx, y: aveH.at + aveH.w / 2, R: 8, island: 2.5 });
+  // 大地圖：其他大道和高架大道的路口，各 50% 一個中的
+  for (const v of vs) if (v !== mainV && v.t === 'blvd' && R() < 0.5) rounds.push({ x: v.at + v.w / 2, y: cy, R: 10, island: 3.5 });
   const nearRound = (c, r, pad) => rounds.some(o => Math.hypot(c + 0.5 - o.x, r + 0.5 - o.y) < o.R + pad);
 
   // 3. 分區
   const zoneOf = b => {
-    const d = Math.hypot((b[0] + b[2] / 2 - cx) / (W / 2), (b[1] + b[3] / 2 - cy) / (H / 2)) + (R() - 0.5) * 0.15;
+    const d = Math.hypot((b[0] + b[2] / 2 - cx) / (C.zoneW / 2), (b[1] + b[3] / 2 - cy) / (C.zoneH / 2)) + (R() - 0.5) * 0.15;
     if (d < 0.48) return 'downtown';
     if (d < 0.78) return 'midtown';
     return R() < 0.4 ? 'industrial' : 'residential';
@@ -80,7 +89,7 @@ export function cityMap(seed = 1, opt = {}) {
     setG(x, y, w, h, GROUND.walk, z);
     const area = w * h;
     if (z === 'downtown' && !plazas && area >= 100 && R() < 0.5) { plazas++; b.kind = 'plaza'; setG(x + 1, y + 1, w - 2, h - 2, GROUND.plaza); continue; }
-    if ((z === 'residential' || z === 'midtown') && parks < 3 && R() < 0.14) {
+    if ((z === 'residential' || z === 'midtown') && parks < 3 * W * H / (144 * 108) && R() < 0.14) {
       parks++; b.kind = 'park'; setG(x + 1, y + 1, w - 2, h - 2, GROUND.park);
       for (let i = 0; i < area / 9; i++) props.push({ type: 'tree', c: ri(x + 2, x + w - 3), r: ri(y + 2, y + h - 3) });
       continue;
@@ -156,16 +165,33 @@ export function cityMap(seed = 1, opt = {}) {
   }
 
   // 路上的廢車（照車道擺，預覽用）
-  for (let i = 0; i < 90; i++) { const cc = ri(C.edge, W - C.edge - 1), r = ri(C.edge, H - C.edge - 1); if (ground[r][cc] === GROUND.road && !nearRound(cc, r, 0)) props.push({ type: 'car', c: cc, r }); }
+  for (let i = 0; i < 90 * W * H / (144 * 108); i++) { const cc = ri(C.edge, W - C.edge - 1), r = ri(C.edge, H - C.edge - 1); if (ground[r][cc] === GROUND.road && !nearRound(cc, r, 0)) props.push({ type: 'car', c: cc, r }); }
 
   // 輸出成遊戲的格子
   const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : [GROUND.park, GROUND.median, GROUND.island].includes(ground[r][c]) ? 'd' : ground[r][c] === GROUND.vacant ? 'r' : '.'));
 
-  // 5. 走得到嗎：3 × 3 都空的格子從市中心附近開始走；機體碰不到的空地算死角
+  // 作戰區域：以市中心為中心的 zoneW × zoneH（不超出地圖）
+  //   四個邊對齊到最近的一條路的中線（±14 格內）→ 空氣牆沿著馬路走，不會切過建築、圍出小死角；大小還是差不多
+  const snap = (want, dir) => {
+    let best = want, bd = 15;
+    for (const o of roads) { const m = dir === 'v' ? o.x + o.w / 2 : o.y + o.h / 2; if (rounds.some(q => Math.abs(m - (dir === 'v' ? q.x : q.y)) < q.R + 2)) continue;   // 不要從圓環中間切過去
+      if (o.dir === dir && Math.abs(m - want) < bd) { bd = Math.abs(m - want); best = Math.round(m); } }
+    // 還是會切過圓環（附近沒有合適的路）→ 往外推，整個圓環包進作戰區域
+    for (const q of rounds) {
+      const at = dir === 'v' ? q.x : q.y, other = dir === 'v' ? q.y - cy : q.x - cx, half = dir === 'v' ? C.zoneH / 2 : C.zoneW / 2;
+      if (Math.abs(other) < half && Math.abs(best - at) < q.R + 2) best = Math.round(at + (best < (dir === 'v' ? cx : cy) ? -(q.R + 2) : q.R + 2));
+    }
+    return best;
+  };
+  const x0 = Math.max(C.edge, snap(cx - C.zoneW / 2, 'v')), x1 = Math.min(W - C.edge, snap(cx + C.zoneW / 2, 'v'));
+  const y0 = Math.max(C.edge, snap(cy - C.zoneH / 2, 'h')), y1 = Math.min(H - C.edge, snap(cy + C.zoneH / 2, 'h'));
+  const combat = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  const inZ = (c, r) => c >= combat.x && r >= combat.y && c < combat.x + combat.w && r < combat.y + combat.h;
+  // 5. 走得到嗎（只看作戰區域；空氣牆外面當作擋住）：3 × 3 都空的格子從市中心附近開始走；機體碰不到的空地算死角
   const blocked = new Uint8Array(W * H);
   for (const [x, y, w, h] of buildings) for (let r = y; r < y + h; r++) for (let c2 = x; c2 < x + w; c2++) blocked[r * W + c2] = 1;
   for (let r = 0; r < H; r++) for (let c2 = 0; c2 < W; c2++) if (grid[r][c2] === '#') blocked[r * W + c2] = 1;
-  const ok = (c2, r) => { if (c2 < 1 || r < 1 || c2 >= W - 1 || r >= H - 1) return false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (blocked[(r + y) * W + c2 + x]) return false; return true; };
+  const ok = (c2, r) => { if (!inZ(c2 - 1, r - 1) || !inZ(c2 + 1, r + 1)) return false; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (blocked[(r + y) * W + c2 + x]) return false; return true; };
   const seen = new Uint8Array(W * H);
   let start = -1, best = 1e9;
   for (let r = 0; r < H; r++) for (let c2 = 0; c2 < W; c2++) if (ok(c2, r)) { const d = Math.hypot(c2 - cx, r - cy - 8); if (d < best) { best = d; start = r * W + c2; } }
@@ -179,16 +205,20 @@ export function cityMap(seed = 1, opt = {}) {
   for (let i = 0; i < W * H; i++) if (seen[i]) { const c2 = i % W, r = (i - c2) / W; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) touch[(r + y) * W + c2 + x] = 1; }
   let dead = 0;
   const deadCells = [];
-  for (let r = 1; r < H - 1; r++) for (let c2 = 1; c2 < W - 1; c2++) if (!blocked[r * W + c2]) { open++; if (!touch[r * W + c2]) { dead++; deadCells.push(r * W + c2); } }
+  for (let r = 1; r < H - 1; r++) for (let c2 = 1; c2 < W - 1; c2++) if (inZ(c2, r) && !blocked[r * W + c2]) { open++; if (!touch[r * W + c2]) { dead++; deadCells.push(r * W + c2); } }
   let roadCells = 0;
-  for (let r = C.edge; r < H - C.edge; r++) for (let c2 = C.edge; c2 < W - C.edge; c2++) if (ground[r][c2] === GROUND.road || ground[r][c2] === GROUND.median) roadCells++;
-  const zoneCount = Object.fromEntries(ZONES.map(z => [z, kinds.filter(k => k === z).length]));
+  for (let r = combat.y; r < combat.y + combat.h; r++) for (let c2 = combat.x; c2 < combat.x + combat.w; c2++) if (ground[r][c2] === GROUND.road || ground[r][c2] === GROUND.median) roadCells++;
+  const inZb = b => inZ(b[0] + (b[2] >> 1), b[1] + (b[3] >> 1));
+  let zoneBuilt = 0;
+  for (const [x, y, w, h] of buildings) for (let r = y; r < y + h; r++) for (let c2 = x; c2 < x + w; c2++) if (inZ(c2, r)) zoneBuilt++;
+  const zoneCount = Object.fromEntries(ZONES.map(z => [z, kinds.filter((k, i) => k === z && inZb(buildings[i])).length]));
   const stats = {
-    seed, buildings: kinds.filter(k => ZONES.includes(k)).length, blocks: blocks.length, parks, plazas, roundabouts: rounds.length, highway: hwyN,
-    builtPct: +(100 * buildings.reduce((a, b) => a + b[2] * b[3], 0) / (W * H)).toFixed(1),
-    roadPct: +(100 * roadCells / ((W - 2 * C.edge) * (H - 2 * C.edge))).toFixed(1),
-    tallest: Math.max(...buildings.map(b => b[4])), zones: zoneCount,
-    reachCells: reach, connected: reach === okCells, deadPct: +(100 * dead / Math.max(1, open)).toFixed(1),
+    seed, size: `${W} × ${H}`, combat: `${combat.w} × ${combat.h}`, buildingsAll: kinds.filter(k => ZONES.includes(k)).length,
+    buildings: kinds.filter((k, i) => ZONES.includes(k) && inZb(buildings[i])).length, highwayAll: hwyN, blocks: blocks.length, parks, plazas, roundabouts: rounds.length,
+    builtPct: +(100 * zoneBuilt / (combat.w * combat.h)).toFixed(1),
+    roadPct: +(100 * roadCells / (combat.w * combat.h)).toFixed(1),
+    tallest: Math.max(...buildings.filter(inZb).map(b => b[4])), zones: zoneCount,
+    reachCells: reach, connected: reach === okCells, strandedPct: +(100 * (okCells - reach) / Math.max(1, okCells)).toFixed(1), deadPct: +(100 * dead / Math.max(1, open)).toFixed(1),
   };
-  return { id: `city#${seed}`, W, H, grid, ground, zone, buildings, kinds, blocks, props, roads, roundabouts: rounds, deadCells, center: [cx, cy], stats };
+  return { id: `city#${seed}`, W, H, combat, grid, ground, zone, buildings, kinds, blocks, props, roads, roundabouts: rounds, deadCells, center: [cx, cy], stats };
 }
