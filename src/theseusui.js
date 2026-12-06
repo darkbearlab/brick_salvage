@@ -94,7 +94,7 @@ const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑�
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
   return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.waves.length} 波共 ${waveUnits(c.waves)} 台</span></div>
-    <small>${F.desc}<br>${TERRAIN_DESC[TH_MAPS[c.map].terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}</small>${rewardHtml(c.reward)}
+    <small>${F.desc}<br>${TERRAIN_DESC[thMapDef(c.map).terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
 function middleHtml() {
