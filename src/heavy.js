@@ -46,6 +46,8 @@ export const HEAVY = {
     rangeK: { vmissile: 2, napalm: 1.6, acid_l: 1.6, glauncher: 1.8, demo: 1.3, mortar: 2, mortar_l: 2, howitzer: 2, pulse: 2.5 },   // 有 range 欄位的（拋射、垂直飛彈、脈衝）
     lockK: 3,     // 頭部鎖定距離（取代 lockRangeK）：16～34 格 → 48～102 格；一樣要看得到（長距鎖定頭照舊）
     wantK: 2.4,   // 射擊型的理想交戰距離（取代 wantK 1.6）
+    missileG: 0.65,     // 直射 / 分裂飛彈固定過載：最高速時轉向 ×0.65（weapons.js；玩家提案 2026-12-06：對一群敵人、威力不變 → 加速後要比較難轉）
+    missileTurnK: 1.5,  // 末段 8 格內的轉向加強（火控）：2.5 → 1.5
     capK: 1.5,    // 2026-12-06 玩家提案：所有發電機的電容量 ×1.5（回復不動）→ 交戰距離拉長、地圖變大，噴射能撐久一點（標準 100 → 150：標準噴射器連噴約 3.1 → 4.7 秒）
   },
 };
@@ -174,6 +176,8 @@ function applyLong() {
   for (const h of Object.values(HEADS)) if (h.lockRange) set(h, 'lockRange', h.lockRange * L.lockK / HEAVY.lockRangeK);
   set(AI_TUNE, 'wantK', L.wantK);
   for (const g of Object.values(GENERATORS)) set(g, 'cap', Math.round(g.cap * L.capK));
+  set(BAL, 'missileG', L.missileG);
+  set(BAL, 'missileTurnK', L.missileTurnK);
 }
 let swarmOn = false;
 export function clearHeavy() {

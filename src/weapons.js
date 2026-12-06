@@ -871,7 +871,9 @@ function stepMissile(s, i, dt) {
       const want = Math.atan2(tgt.x - s.x, tgt.z - s.z);
       const diff = Math.atan2(Math.sin(want - dir), Math.cos(want - dir));
       const tk = d.id === 'missile' && BAL.missileTurnK !== 1 && fcsOn(s.owner) && Math.hypot(tgt.x - s.x, tgt.z - s.z) < 8 ? BAL.missileTurnK : 1;   // 末段轉向加強（BAL.missileTurnK）
-      dir += Math.max(-d.turn * tk * dt, Math.min(d.turn * tk * dt, diff));
+      // 固定過載（BAL.missileG，2026-12-06）：能拉的側向加速度有上限 → 轉向率 = 加速度 ÷ 速度；最高速時是原本的 missileG 倍，剛射出（慢）轉得比原本快一點（最多 ×1.25）
+      const mx = (d.maxSpeed ?? 20) * (s.vk ?? 1), gk = BAL.missileG ? Math.min(1.25, BAL.missileG * mx / Math.max(1, s.speed)) : 1;
+      dir += Math.max(-d.turn * tk * gk * dt, Math.min(d.turn * tk * gk * dt, diff));
     }
     s.speed = Math.min((d.maxSpeed ?? 20) * (s.vk ?? 1), s.speed + (d.accel ?? 10) * (s.vk ?? 1) * dt);
     s.vx = Math.sin(dir) * s.speed; s.vz = Math.cos(dir) * s.speed;
