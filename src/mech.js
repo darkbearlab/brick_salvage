@@ -14,7 +14,7 @@ import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
 import { armPivot, armState, armTurn } from './armaim.js';
 import { OLD_BOOST } from './legacy.js';
 import { animMech } from './anim.js';
-import { RAMP, burnAt, burst, chipDebris, explosion, fire, flame, hitSparks, smoke, sparks, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
+import { RAMP, burnAt, burst, chipDebris, explosion, fire, flame, groundDust, hitSparks, smoke, sparks, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
 import { feelStep } from './feel.js';
 import { footprint } from './clutter.js';
@@ -461,6 +461,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   if (!m.glide && !m.sliding && Math.floor(prev / Math.PI) !== Math.floor(m.walk / Math.PI)) {
     if (m.isPlayer) feelStep(m);   // 鏡頭下沉 + 腳步聲（feel.js）
     footprint(m, Math.floor(m.walk / Math.PI) & 1);   // 腳印（clutter.js，只有畫面）
+    if (!m.fly && !m.flyH) { const f = facing(m), sd = (Math.floor(m.walk / Math.PI) & 1) ? 1 : -1, k = m.k ?? 1; groundDust(m.x + f.z * sd * 0.25 * k, m.z - f.x * sd * 0.25 * k, m.grunt ? 2 : 3, 0.7 * k); }   // 踩下去的那隻腳揚起一點土
   }
 
   const ax = (m.vx - m.lastV.x) / Math.max(dt, 1e-3), az = (m.vz - m.lastV.z) / Math.max(dt, 1e-3);
@@ -552,6 +553,7 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   if (CL.who && CL.who !== m) m.lastHitBy = CL.who;   // 最後打中它的（combatlog.js att）
   if (m.isPlayer && dmg > 0 && (dx || dz)) { const l = Math.hypot(dx, dz); m.hitDir = { x: dx / l, z: dz / l, t: G.now }; }   // 被打中的方向（cockpit.js 畫面邊緣的紅弧）
   if (m.takeK) dmg *= m.takeK;   // 承受傷害倍率（據點戰：甲殼巢的全隊耐久）
+  if (dmg > 0 && !m.fly && !m.flyH && !m.swarm && G.now - (m.dustHitT ?? -9) > 0.12) { m.dustHitT = G.now; const l = Math.hypot(dx, dz) || 1, k = m.k ?? 1; groundDust(m.x, m.z, splash ? 6 : 3, (splash ? 1.2 : 0.8) * k, dx / l, dz / l); }   // 被打中：腳邊的土被震起來、往被推的方向吹（只有畫面）
   // 蟲群：單發攻擊一次最多打掉一隻；爆風打到一大片
   if (m.swarm) dmg = splash ? dmg * 1.8 : Math.min(dmg, m.swarm.per);
   // 護盾發生器：正面 ±70° 的子彈 / 光束整個擋下（爆風擋不住）

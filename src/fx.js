@@ -468,6 +468,15 @@ function updateCasings(dt) {
 // 推進器 / 火箭的尾焰（2026-12-06 仿真實）
 //   jet（機體的推進器，預設）：藍白色、細一點、很快散掉；離地近的時候把地上的灰塵往外吹（氣流）
 //   rocket（飛彈、火箭彈）：白黃的核心 + 一小截橘焰（煙另外由 weapons.js trail 噴）
+// 地上的煙塵（2026-12-06，只有畫面）：踩步、開火、被打中時腳下揚起一圈灰土；(dx, dz) = 往哪邊吹（0 = 四散）
+export function groundDust(x, z, n = 4, s = 1, dx = 0, dz = 0) {
+  if (HEADLESS) return;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = R(0.8, 2.2) * s;
+    spawnPuff({ x: x + Math.cos(a) * 0.25 * s, y: 0.1, z: z + Math.sin(a) * 0.25 * s, vx: Math.cos(a) * sp + dx * 2.5 * s, vy: R(0.2, 0.7) * s, vz: Math.sin(a) * sp + dz * 2.5 * s,
+      life: R(0.5, 0.95), s: R(0.16, 0.3) * s, c0: 0x9a9284, c1: 0x6a655c, drag: 2.6 });
+  }
+}
 export function flame(x, y, z, dx, dz, kind = 'jet', k = 1) {   // k：大小倍率（飛彈尾焰 0.7）
   if (HEADLESS) return;
   const p = R(5, 9) * k, rocket = kind === 'rocket';

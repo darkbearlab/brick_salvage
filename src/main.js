@@ -1739,7 +1739,7 @@ function updateReticle(show) {
     let txt = '', bad = false;   // 沒裝武器的槽：不顯示（原本寫 'NaN'，會在準星旁邊跑出來）
     if (g) {
       if (slotBroken(p, s)) { txt = '×'; bad = true; }
-      else if (g.def.kind === 'shield') txt = p.shield ? `盾${Math.ceil(p.shield.hp)}` : '';
+      else if (g.def.kind === 'shield') txt = p.shield ? String(Math.ceil(p.shield.hp)) : '';   // 2026-12-06：不寫「盾」字，只留數字
       else if (g.max === Infinity) txt = '∞';
       else { txt = String(g.ammo); bad = g.ammo <= 0; }
     }

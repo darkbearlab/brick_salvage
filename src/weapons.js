@@ -23,7 +23,7 @@ import { ARM_AIM, armFacing, armState, stepArm } from './armaim.js';
 import { isBlock, rayBlock, tileAt, tileC, tileR, wallFace } from './arena.js';
 import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './buildings.js';
 import { activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
-import { RAMP, burnAt, casing, explosion, flame, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
+import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { aimHeight, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
 import { sfx } from './audio.js';
@@ -217,6 +217,7 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
     if (gun && gun.fxT !== G.now) {
       gun.fxT = G.now;
       muzzleFx(mz.x, mz.y, mz.z, f.x, f.z, st, d.shotHex ?? (d.kind === 'beam' ? DMG_TYPES.energy.hex : d.heavy ? 0xffc060 : enemy ? 0xff6040 : 0xffd070));
+      fireDust(m, f, d.heavy || d === WEAPONS.sniper ? 1.3 : 0.7);
     }
     if (gun && st !== 'beam' && !d.organic && G.now - (gun.caseT ?? -9) >= CASE_GAP) {
       gun.caseT = G.now;
@@ -247,12 +248,20 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
         const a = Math.atan2(ff.x, ff.z) + (d.kind === 'rocket' ? R(-1, 1) * d.spread : side);
         spawnMissile(m, d, p.x, p.y, p.z, { vx: Math.sin(a) * d.speed, vy: 0, vz: Math.cos(a) * d.speed }, target, null);
       }
-      muzzleFx(p.x, p.y, p.z, ff.x, ff.z, d.kind === 'rocket' ? 'rocket' : d.kind === 'vmissile' ? 'vlaunch' : 'missile', enemy ? 0xff7040 : 0xffc070, i === 0);   // 發射：前面小閃光 + 後面尾焰、煙（只有第一發打燈）
+      muzzleFx(p.x, p.y, p.z, ff.x, ff.z, d.kind === 'rocket' ? 'rocket' : d.kind === 'vmissile' ? 'vlaunch' : 'missile', enemy ? 0xff7040 : 0xffc070, i === 0);
+      if (i === 0) fireDust(m, ff, 1.1);   // 發射：前面小閃光 + 後面尾焰、煙（只有第一發打燈）
     } });
   }
 }
 
 // thin（2026-12-06）：一般子彈的曳光縮細（發光殼 1.6 → 0.9 倍、芯 0.7 → 0.4 倍）：平視追尾離得近，不用那麼粗；光束、狙擊照舊顯眼。只是外觀，判定不變
+// 開火時腳下的煙塵（2026-12-06，只有畫面）：往後吹；同一台 0.12 秒內只揚一次（機槍連射不會冒成一團）
+function fireDust(m, f, s) {
+  if (HEADLESS || m.fly || m.flyH || G.now - (m.dustFireT ?? -9) < 0.12) return;
+  m.dustFireT = G.now;
+  const k = m.k ?? 1;
+  groundDust(m.x, m.z, s > 1 ? 5 : 2, s * k, -f.x, -f.z);
+}
 function shotMesh(color, w, len, thin = false) {
   if (HEADLESS) return VOID;
   const g = new THREE.Group();
@@ -432,7 +441,8 @@ function lobNapalm(m, d, mz, aim, f, slot) {
   if (d.mark) { mark = HEADLESS ? VOID : new THREE.Mesh(ZONE_GEO, addMat(0xff3020, 0.12)); mark.rotation.x = -Math.PI / 2; mark.position.set(tx, 0.07, tz); mark.scale.setScalar(d.splash); scene.add(mark); }
   shots.push({ kind: 'napalm', g, wid: d.id, mark, t: 0, T, owner: m, team: m.team, x: mz.x, y: mz.y, z: mz.z, vx: (tx - mz.x) / T, vz: (tz - mz.z) / T,
     vy: (0.2 - mz.y + 0.5 * LOB_G * T * T) / T, d, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m), power: d.dmg, kb: 0.6, type: 'chemical', splash: d.splash });
-  muzzleFx(mz.x, mz.y, mz.z, f.x, f.z, 'lob', acid ? 0xb8ff58 : 0xffb050);   // 拋射：往上竄的火 + 煙
+  muzzleFx(mz.x, mz.y, mz.z, f.x, f.z, 'lob', acid ? 0xb8ff58 : 0xffb050);
+  fireDust(m, f, 1);   // 拋射：往上竄的火 + 煙
   acid ? sfx.stow() : sfx.missile();
 }
 function stepNapalm(s, i, dt) {
