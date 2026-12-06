@@ -13,7 +13,7 @@
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
 import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
-import { TH_MAPS, mapKey, thMapId } from './blockgen.js';
+import { TH_MAPS, TH_WAVE_MAPS, mapKey, thMapId } from './blockgen.js';
 import { OBJ_KINDS } from './objectives.js';
 import { FORCES, makeWaves, waveUnits } from './thwaves.js';
 
@@ -398,11 +398,11 @@ export function choices(R, rand = Math.random) {
   const draw = list => list[Math.floor(rand() * list.length)];
   const rewards = makeRewards(R, S, rand);
   if (S.kind === 'waves') {
-    const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== mapKey(last ?? '')), rand);
-    const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain);
-    // 市區（2026-12-06）：每一場有一個目標（objectives.js OBJ_KINDS），達成就過關；舊地圖照樣清完每一波
-    const objOf = key => TH_MAPS[key].city ? (() => { const K = Object.keys(OBJ_KINDS); return K[Math.floor(rand() * K.length)]; })() : null;
-    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), obj: objOf(key), reward: rewards[i] }));
+    const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, fresh = TH_WAVE_MAPS.filter(id => id !== mapKey(last ?? '')), ids = shuffle(fresh.length ? fresh : [...TH_WAVE_MAPS], rand);
+    const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain) ?? a;   // 只剩一種地形（舊地圖封存了）就兩邊都用它，靠部隊和目標分開
+    // 市區（2026-12-06）：每一場有一個目標（objectives.js OBJ_KINDS），達成就過關；舊地圖照樣清完每一波；兩邊都是市區時目標不重複
+    const kinds = shuffle(Object.keys(OBJ_KINDS), rand), objOf = (key, i) => TH_MAPS[key].city ? kinds[i % kinds.length] : null;
+    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), obj: objOf(key, i), reward: rewards[i] }));
   }
   for (let n = 0; n < 2; n++) {
     const aces = [];

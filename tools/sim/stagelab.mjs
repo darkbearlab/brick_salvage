@@ -19,7 +19,7 @@ const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy, packUnits } = await import('../../src/heavy.js');
-const { TH_MAPS, TH_TERRAINS, thMapId, theseusMap } = await import('../../src/blockgen.js');
+const { TH_MAPS, TH_TERRAINS, TH_WAVE_MAPS, thMapId, theseusMap } = await import('../../src/blockgen.js');
 // 2026-12-06 起每一關的地圖是隨機種子產生的：這裡每個地形輪流用 8 個固定種子（k % 8），結果可以重現
 const mapOf = (key, k) => thMapId(key, 100 + (k % 8));
 const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
@@ -93,7 +93,7 @@ function fight(c, lo, seed) {
   const ammo = Object.values(me.guns).filter(g => Number.isFinite(g.max) && g.max > 0).map(g => 1 - g.ammo / g.max);
   return { win: win ? 1 : 0, loss: Math.min(1, 1 - hp / base), t, broke, timeout: me.alive && !win ? 1 : 0, n: list && !O ? waveUnits(list) : reds.length, ammo: ammo.length ? ammo.reduce((a, b) => a + b, 0) / ammo.length : 0, peak, kills: reds.filter(e => !e.alive).length };
 }
-const WMAPS = Object.keys(TH_MAPS).filter(id => id !== 'ace'), FKEYS = Object.keys(FORCES);
+const WMAPS = TH_WAVE_MAPS, FKEYS = Object.keys(FORCES);
 const rows = [];
 // 一組設定打 N 場（每一場換地圖和部隊：make(k) 給這一場的設定）
 function run(group, label, make, lo = BASE) {

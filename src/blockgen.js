@@ -115,12 +115,14 @@ const TH_WAVE = { ...TH_ARENA, center: 9 };
 export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形', city: '市區' };
 export const TH_MAPS = {
   ace: { ...TH_ARENA, terrain: 'ace' },
-  cover: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
-  chasm: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
-  mixed: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
+  cover: { ...TH_WAVE, terrain: 'cover', archived: true, fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
+  chasm: { ...TH_WAVE, terrain: 'chasm', archived: true, fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
+  mixed: { ...TH_WAVE, terrain: 'mixed', archived: true, fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
   // 2026-12-06 都市地圖（citygen.js / cityart.js）：整張 288 × 216，打的地方是中間約 144 × 108 的作戰區域（空氣牆，combatzone.js）；不是點對稱、沒有坑洞
   city: { terrain: 'city', city: true, seed: 1 },
 };
+// 2026-12-06 舊的三張（建築群、坑洞群、交錯地形）先封存試試：定義留著（舊紀錄的 id 還對得回去、模擬可以指定），選關只出沒封存的（目前只有市區）
+export const TH_WAVE_MAPS = Object.keys(TH_MAPS).filter(k => k !== 'ace' && !TH_MAPS[k].archived);
 // 'cover#12345' → { ...TH_MAPS.cover, seed: 12345 }；舊的 id（cover1、chasm2…）照地形對回去
 export const mapKey = id => { const k = String(id).split('#')[0]; return TH_MAPS[k] ? k : TH_MAPS[k.replace(/\d+$/, '')] ? k.replace(/\d+$/, '') : 'ace'; };
 export function thMapDef(id) {

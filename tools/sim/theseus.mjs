@@ -18,7 +18,7 @@ const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
-const { TH_ARENA, TH_MAPS, TH_TERRAINS, mapKey, thMapDef, theseusArena, theseusMap } = await import('../../src/blockgen.js');
+const { TH_ARENA, TH_MAPS, TH_TERRAINS, TH_WAVE_MAPS, mapKey, thMapDef, theseusArena, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const T = await import('../../src/theseus.js');
@@ -150,14 +150,14 @@ async function rulesTest() {
       if (c.length !== 2 || c.some(x => !(x.kind === 'ace' ? DIFFS[x.diff] : waveDiff(DIFFS, x.power).dmg > 0) || !TH_MAPS[mapKey(x.map)] || !String(x.map).includes('#'))) okAce = okWave = false;
       if (S.kind === 'ace') { const names = c.flatMap(x => x.aces.map(q => q.name)); if (new Set(names).size !== names.length || c.some(x => !x.aces.length)) okAce = false; }
       else {
-        if (c[0].force === c[1].force || thMapDef(c[0].map).terrain === thMapDef(c[1].map).terrain || c.some(x => x.aces.length || x.waves.length !== S.waves)) okWave = false;
-        if (c.some(x => mapKey(x.map) === mapKey(lastMap ?? ''))) same++;
+        if (c[0].force === c[1].force || (thMapDef(c[0].map).terrain === thMapDef(c[1].map).terrain && !(thMapDef(c[0].map).city && c[0].obj && c[1].obj && c[0].obj !== c[1].obj)) || c.some(x => TH_MAPS[mapKey(x.map)].archived) || c.some(x => x.aces.length || x.waves.length !== S.waves)) okWave = false;
+        if (TH_WAVE_MAPS.length > 1 ? c.some(x => mapKey(x.map) === mapKey(lastMap ?? '')) : c.some(x => x.map === lastMap)) same++;   // 只剩一種地形時：至少種子要換
       }
       T.choose(R, c[0]); lastMap = c[0].map;
     }
     check('王牌戰是少數，每 3 場一場（第 3、6、9 場）', kinds === 'wwAwwAwwA' && T.STAGES.length === RULES.stages, kinds);
     check('王牌戰：兩組不同的王牌', okAce, R.used.join('、'));
-    check('小兵戰：兩組的部隊類型和地形都不同、沒有王牌、不會連續同一張地圖', okWave && !same);
+    check('小兵戰：兩組的部隊類型不同、地形（只剩市區時是目標）不同、不出封存地圖、沒有王牌、不會連續同一張地圖', okWave && !same);
     check('路線記得小兵戰的部隊、地圖、波數、台數', R.route.length === 9 && R.route[0].force in FORCES && R.route[0].waves === T.STAGES[0].waves && R.route[0].grunts >= 6 && R.route[2].aces.length === 1);
   }
   { // 關卡獎勵：每一關、兩條路線都有；取得方式不同；零件照規則
