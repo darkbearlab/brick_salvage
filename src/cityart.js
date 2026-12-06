@@ -14,7 +14,9 @@ import { fogMaterial } from './fog.js';
 const hash = (c, r, s = 0) => { const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
 const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0, container: () => 0,
   // 第二批地圖（wildgen.js）：3 砂岩、4 玻璃帷幕、5 木造
-  shack: u => (u < 0.5 ? 3 : 0), cabin: () => 5, hall: () => 5, sawmill: () => 0, logs: () => 5, casino: () => 4, resort: () => 4, motel: () => 2, garage: () => 0, chapel: () => 3, gas: () => 1 };
+  shack: u => (u < 0.5 ? 3 : 0), cabin: () => 5, hall: () => 5, sawmill: () => 0, logs: () => 5, casino: () => 4, resort: () => 4, motel: () => 2, garage: () => 0, chapel: () => 3, gas: () => 1,
+  // 地圖第二版（評審後）：瓦礫堆、倒下的高樓、霓虹塔、售票亭 / 公車亭、河堤矮牆、碼頭吊車
+  rubble: () => 3, wreck: () => 3, pylon: () => 4, kiosk: () => 1, barrier: () => 0, crane: () => 0 };
 
 const START_IN = 16;   // 出發點離作戰區域邊界幾格
 export function cityGameMap(seed = 1) {
@@ -26,14 +28,15 @@ export function cityGameMap(seed = 1) {
     let E;
     if (kind === 'highway') E = Object.assign([c, r, w, h, 2, 0], { hwy: true });
     else if (kind === 'monument') E = Object.assign([c, r, w, h, 4, 0], { monument: true });
-    else if (kind === 'boulder' || kind === 'dune') E = Object.assign([c, r, w, h, 0, 0], { rock: true, sand: kind === 'dune' });   // 打得碎的大石頭、沙丘
+    else if (kind === 'boulder' || kind === 'dune') E = Object.assign([c, r, w, h, 0, 0], { rock: true, sand: kind === 'dune' }, b.hk ? { hk: b.hk } : {});   // 打得碎的大石頭、沙丘
+    else if (kind === 'thicket') E = Object.assign([c, r, w, h, 0, 0], { rock: true, leaf: true, hk: b.hk ?? 0.7 });   // 灌木叢（林道第二版）
     else E = [c, r, w, h, f, b.style ?? STYLE[kind](hash(c, r, 9))];
     if (b.sink) E.sink = Math.min(b.sink, Math.max(0, E[4] - 1));   // 沙埋廢城：半埋、傾斜
     if (b.lean) E.lean = b.lean;
     (overlap(b) ? inside : outside).push({ E, kind });
   });
   const map = {
-    id: M.id, city: true, terrain: 'city', W, H, grid: M.grid, combat: Z, ground: M.ground, roads: M.roads, roundabouts: M.roundabouts, center: M.center,
+    id: M.id, city: true, terrain: 'city', layout: M.layout, W, H, grid: M.grid, combat: Z, ground: M.ground, roads: M.roads, roundabouts: M.roundabouts, center: M.center,
     buildings: inside.map(o => o.E), scenery: outside,
     clutter: cityClutter(M),
   };
@@ -42,7 +45,10 @@ export function cityGameMap(seed = 1) {
   map.decor = () => decor(M, outside);
   // 出發點（2026-12-06 玩家提案）：作戰區域的某一個角落、離空氣牆 START_IN 格左右的路上 → 從邊邊攻進市區；哪個角落照種子
   //   找離那一點最近的車道（不是建築、不是分隔島）；面向市中心（map.startYaw）
-  const [cx, cy] = M.center, k = Math.floor(hash(seed, 7, 3) * 4), sx = k & 1 ? Z.x + Z.w - START_IN : Z.x + START_IN, sy = k & 2 ? Z.y + Z.h - START_IN : Z.y + START_IN;
+  //   地圖第二版：M.startAt = [c, r] 指定出發點附近（峽谷的谷口）；M.startOK(c, r) 這個角落能不能用（河岸：跟市中心同一岸、港區：不在海上）→ 換下一個角落
+  const [cx, cy] = M.center, k0 = Math.floor(hash(seed, 7, 3) * 4), corner = k => [k & 1 ? Z.x + Z.w - START_IN : Z.x + START_IN, k & 2 ? Z.y + Z.h - START_IN : Z.y + START_IN];
+  let [sx, sy] = M.startAt ?? corner(k0);
+  if (!M.startAt && M.startOK) for (const x of [0, 1, 2, 3]) { const p = corner(k0 ^ x); if (M.startOK(p[0], p[1])) { [sx, sy] = p; break; } }
   let best = null, bd = Infinity;
   for (let r = Z.y + 6; r <= Z.y + Z.h - 7; r++) for (let c = Z.x + 6; c <= Z.x + Z.w - 7; c++) {   // 整個作戰區域找最近的（港區的角落可能在海上）
     if (M.grid[r][c] !== '.' || (M.ground[r][c] !== GROUND.road && M.ground[r][c] !== GROUND.track)) continue;   // 野外：土路也算
@@ -240,7 +246,8 @@ function cityClutter(M) {
 
 // ---------- 作戰區域外面：便宜的方塊城市 ----------
 const ZC = { container: 0x7a5a48, downtown: 0x9a8a6a, midtown: 0x7c8590, residential: 0x8e7462, industrial: 0x7a8072, monument: 0xc9c3b4,
-  shack: 0x9a8264, boulder: 0x7a5c46, dune: 0xc4a878, cabin: 0x7a5636, hall: 0x7a5636, sawmill: 0x7a8072, logs: 0x6a4a2e, casino: 0x3a3450, resort: 0x4a6a8a, motel: 0xa47a5c, garage: 0x8a8a8a, chapel: 0xd8ccb8, gas: 0xb85a40 };
+  shack: 0x9a8264, boulder: 0x7a5c46, dune: 0xc4a878, cabin: 0x7a5636, hall: 0x7a5636, sawmill: 0x7a8072, logs: 0x6a4a2e, casino: 0x3a3450, resort: 0x4a6a8a, motel: 0xa47a5c, garage: 0x8a8a8a, chapel: 0xd8ccb8, gas: 0xb85a40,
+  thicket: 0x34502a, rubble: 0x8a7a62, wreck: 0x8a7a62, pylon: 0x6a4a9a, kiosk: 0x9a9a8a, barrier: 0x9a968c, crane: 0xc08a30 };
 function decor(M, outside) {
   if (HEADLESS) return [];
   const { W, H } = M, boxes = [];
@@ -257,7 +264,7 @@ function decor(M, outside) {
       }
       continue;
     }
-    if (E.rock) { const hh = E.sand ? 1.2 : 2.6; box(x, hh / 2, z, w, hh, h, ZC[kind] ?? 0x7a5c46); continue; }
+    if (E.rock) { const hh = 2.6 * (E.hk ?? (E.sand ? 0.5 : 1)); box(x, hh / 2, z, w, hh, h, ZC[kind] ?? 0x7a5c46); continue; }
     const f2 = Math.max(1, f - (E.sink ?? 0)), hgt = f2 + 0.25, col = ZC[kind] ?? 0x888888;
     box(x, hgt / 2, z, w, hgt, h, col);
     box(x, hgt + 0.04, z, w - 0.3, 0.08, h - 0.3, 0x4a4844);                          // 屋頂

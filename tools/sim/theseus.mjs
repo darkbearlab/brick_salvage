@@ -1,7 +1,7 @@
 // ---------- 拼裝連戰模擬（無頭）：電腦開玩家機體，用簡單的策略打完整輪 ----------
 // 用真的規則（src/theseus.js）和真的戰鬥；看每一場的勝率、出擊時的狀態、廢料、換了幾個零件、原裝剩幾個
 // 只是參考：電腦不會為了想要的零件改變打法，也沒有自動鎖定
-// 用法：node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless [--runs 40] [--seed 1] [--keep 0.15] [--revive 2] [--junk 0.04] [--grunt 8] [--test]
+// 用法：node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless [--runs 40] [--seed 1] [--keep 0.15] [--revive 2] [--junk 0.04] [--grunt 8] [--mapver 2] [--test]
 //   --test：只跑規則測試（換裝、庫存、廢料、修理、備用零件…），不打
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => { if (v.startsWith('--')) a.push([v.slice(2), all[i + 1]?.startsWith('--') || all[i + 1] == null ? true : all[i + 1]]); return a; }, []));
 const RUNS = +(args.runs ?? 40), SEED = +(args.seed ?? 1), DT = 1 / 60, MAX_T = 180;
@@ -21,13 +21,14 @@ const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
 const { TH_ARENA, TH_MAPS, TH_TERRAINS, TH_WAVE_MAPS, mapKey, thMapDef, thMapId, theseusArena, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
-const { LAYOUT_NAMES, layoutOf } = await import('../../src/citygen.js');
+const { LAYOUT_NAMES, MAPGEN, layoutOf } = await import('../../src/citygen.js');
 const T = await import('../../src/theseus.js');
 const { combatZone, inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
 const { OBJ, OBJ_KINDS, objEnemyPost, objOpen, objPost, startObjective, stepObjective } = await import('../../src/objectives.js');
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
+if (args.mapver) MAPGEN.ver = +args.mapver;   // --mapver 1/2/3：地圖版本（citygen.js MAPGEN）
 if (args.sense) AI_TUNE.sense = 'player';   // --sense：測試駕駛會躲照射 / 鎖定（ai.js sensePick、laseDodge）
 if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;

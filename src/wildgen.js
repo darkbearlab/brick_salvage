@@ -9,7 +9,7 @@
 //   outskirts 城郊：照「市中心」蓋好之後，往一邊（左或右，照種子）越來越矮、越來越疏，過了邊界變成沙漠，只剩主要道路通出去（公路），
 //     沙漠裡有加油站、汽車旅館、沙丘
 //   buried 沙埋廢城：照「新市鎮」蓋好之後，沙子一片一片蓋住街道，三成的建築塌成瓦礫，其他的半埋（下面 0～2 層在沙裡）、
-//     斷頂、三成多往一邊傾斜（只是外觀：碰撞還是原本那幾格）；街上堆著沙丘（可以打掉）
+//     斷頂（2026-12-07 傾斜拿掉了：只有外觀、判定不變，玩家覺得沒意思；buildings.js 的 E.lean 還留著）；街上堆著沙丘（可以打掉）
 // 建築的風格：3 砂岩、4 玻璃帷幕（賭場）、5 木造（buildings.js STYLES）
 import { GROUND, finishMap, rng } from './citygen.js';
 
@@ -83,11 +83,11 @@ export function wildMap(seed, layout, C) {
 // ---------- 峽谷 ----------
 function canyon(seed, C) {
   const K = kit(seed, C, GROUND.cliff), { W, H, R, ri, ground, Z, cx, cy, disc, addB, fits, props } = K;
-  const N = vnoise(seed), N2 = vnoise(seed + 17), TAU = Math.PI * 2;
+  const N = vnoise(seed), N2 = vnoise(seed + 17), TAU = Math.PI * 2, V2 = C.ver >= 2, R2 = rng(seed * 101 + 7), V3 = C.ver >= 3, R3 = rng(seed * 131 + 7);
   const A1 = 12 + R() * 10, L1 = 150 + R() * 80, p1 = R() * 7, A2 = 4 + R() * 5, L2 = 55 + R() * 30, p2 = R() * 7;
   const yc = c => cy + A1 * Math.sin(c / L1 * TAU + p1) + A2 * Math.sin(c / L2 * TAU + p2);
   const hw = c => 26 + 14 * N(c / 45, 3.3);   // 主谷半寬 26～40（寬 52～80）
-  const nS = 3 + (R() < 0.5 ? 1 : 0), sides = [];
+  const nS = V2 ? 2 + Math.floor(R2() * 3) : 3 + (R() < 0.5 ? 1 : 0), sides = [];   // 第二版：支谷 2～4 條
   for (let k = 0; k < nS; k++) {
     const x0 = Z.x0 + (k + 0.5 + (R() - 0.5) * 0.5) * C.zoneW / nS, dir = (k % 2 ? 1 : -1) * (seed % 2 ? 1 : -1);
     const A = 6 + R() * 8, L = 60 + R() * 40, p = R() * 7, w = 9 + R() * 4;
@@ -106,16 +106,72 @@ function canyon(seed, C) {
   // 孤峰 / 方山：谷中間的懸崖島，彼此、跟谷壁都至少留 10 格
   const buttes = [];
   const clearFor = (x, y, rm) => { for (let a = 0; a < 16; a++) for (const d of [rm + 10, rm + 5]) { const c = Math.round(x + Math.sin(a / 16 * TAU) * d), r = Math.round(y + Math.cos(a / 16 * TAU) * d); if (!K.inMap(c, r) || ground[r][c] !== GROUND.rock) return false; } return buttes.every(o => Math.hypot(o.x - x, o.y - y) > o.rm + rm + 10); };
-  for (let k = 0, tries = 0; k < 9 && tries < 400; tries++) {
-    const x = Z.x0 + 10 + R() * (C.zoneW - 20), y = Z.y0 + 10 + R() * (C.zoneH - 20), rm = 3 + R() * 6;
+  const nB = V2 ? 4 + Math.floor(R2() * 6) : 9;   // 第二版：孤峰 4～9 座，第一座是大方山（半徑 12～16）
+  for (let k = 0, tries = 0; k < nB && tries < 400; tries++) {
+    const x = Z.x0 + 10 + R() * (C.zoneW - 20), y = Z.y0 + 10 + R() * (C.zoneH - 20), rm = V2 && !k && tries < 200 ? 12 + R() * 4 : 3 + R() * 6;
     if (!clearFor(x, y, rm)) continue;
     buttes.push({ x, y, rm }); k++;
   }
   for (const o of buttes) disc(o.x, o.y, o.rm, GROUND.cliff, ROCKY, (a, b) => (N2(a / 4, b / 4) - 0.5) * 3);
   // 乾河床（沙）、土路
   const ROCKSAND = new Set([GROUND.rock, GROUND.sand]);
+  // 第二版（評審：谷太直，200 格的射線、整條谷一覽無遺）：
+  //   橫嶺：作戰區域 1/3、2/3 的地方，從兩邊谷壁輪流伸出一道 8～12 厚的懸崖，只留 14～20 格的缺口 → 谷變成之字形的三間「房間」
+  //   岩鰭：谷中間 10～14 片斜的懸崖片（2.5 × 6～12，跟谷的方向差 ±30°）→ 打不壞的掩護
+  //   土路從缺口穿過去（下面的 trackY）
+  const ridges = [];
+  if (V2) {
+    for (const f of [0.33, 0.66]) {
+      let xr = Z.x0 + C.zoneW * (f + (R2() - 0.5) * 0.1);
+      const t = 8 + R2() * 4, g = 14 + R2() * 6;
+      for (let n = 0; n < 6 && sides.some(s => Math.abs(xr - s.xc(yc(xr) + s.dir * hw(xr))) < t / 2 + s.w + 5); n++) xr += 9 * (f < 0.5 ? -1 : 1);
+      const sd = (ridges.length ? -ridges[0].sd : (R2() < 0.5 ? -1 : 1));
+      // 第三版（評審：缺口是唯一的路）：靠另一邊的谷壁再開第二個缺口（10～14 格），兩個缺口中間至少留 20 格的岩柱
+      let g2 = V3 ? Math.min(10 + R3() * 4, 2 * hw(xr) - g - 20) : 0;
+      if (g2 < 8) g2 = 0;
+      ridges.push({ x: xr, t, g, sd, g2 });
+    }
+    for (const q of ridges) for (let r = 1; r < H - 1; r++) for (let c = Math.floor(q.x - q.t / 2 - 3); c <= q.x + q.t / 2 + 3; c++) {
+      if (!K.inMap(c, r) || Math.abs(c + 0.5 - q.x) > q.t / 2 + (N2(c / 3, r / 3) - 0.5) * 3) continue;
+      const d = r + 0.5 - yc(c), w = hw(c);
+      if (Math.abs(d) > w + 14) continue;
+      if (q.g2 && (q.sd > 0 ? d >= w - q.g2 : d <= -w + q.g2)) continue;   // 第三版的第二個缺口
+      if (q.sd > 0 ? d > -w + q.g : d < w - q.g) ground[r][c] = GROUND.cliff;   // 缺口在另一邊的谷壁旁
+    }
+  }
+  // 土路：第一版靠谷的一邊；第二版跟著橫嶺的缺口左右換邊
+  const gapY = q => -q.sd * (hw(q.x) - q.g / 2);
+  const trackOff = c => {
+    if (!ridges.length) return -hw(c) * 0.4;
+    if (c <= ridges[0].x) return gapY(ridges[0]);
+    if (c >= ridges[1].x) return gapY(ridges[1]);
+    const u = (c - ridges[0].x) / (ridges[1].x - ridges[0].x), e = u * u * (3 - 2 * u);
+    return gapY(ridges[0]) * (1 - e) + gapY(ridges[1]) * e;
+  };
+  const trackY = c => yc(c) + trackOff(c) + 2 * Math.sin(c / 23 + p1);
+  if (V2) {
+    const fins = [];
+    for (let i = 0, n = 10 + Math.floor(R2() * 5), tries = 0; i < n && tries < 600; tries++) {
+      const x = Z.x0 + 12 + R2() * (C.zoneW - 24), y = yc(x) + (R2() - 0.5) * 1.2 * hw(x), len = 6 + R2() * 6, a = (R2() - 0.5) * 2 * Math.PI / 6;
+      const dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
+      if (fins.some(o => Math.hypot(o.x - x, o.y - y) < (V3 ? 12 : 18)) || ridges.some(q => Math.abs(q.x - x) < q.t / 2 + len / 2 + 8) || buttes.some(o => Math.hypot(o.x - x, o.y - y) < o.rm + len / 2 + 9)) continue;
+      if (Math.abs(trackY(x) - y) < 7 || Math.abs(trackY(x + dx) - (y + dy)) < 6 || Math.abs(trackY(x - dx) - (y - dy)) < 6) continue;
+      let ok = true;
+      for (let k = 0; k < 16 && ok; k++) { const cc = Math.round(x + Math.sin(k / 16 * TAU) * (len / 2 + (V3 ? 4 : 6))), rr = Math.round(y + Math.cos(k / 16 * TAU) * (len / 2 + (V3 ? 4 : 6))); if (!K.inMap(cc, rr) || ground[rr][cc] !== GROUND.rock) ok = false; }
+      if (!ok) continue;
+      fins.push({ x, y }); i++;
+      K.line(x - dx, y - dy, x + dx, y + dy, 2.5, GROUND.cliff, ROCKY);
+    }
+  }
+  // 第三版：同一邊相鄰的兩條支谷，用一條 9 格寬的山徑接起來（谷壁外面 16 格）→ 死路變成繞側翼的路
+  if (V3) for (let k = 0; k + 2 < sides.length; k++) {
+    const a = sides[k], b = sides[k + 2], xm = (a.xc(yc(cx)) + b.xc(yc(cx))) / 2;
+    let ry = yc(xm) + a.dir * (hw(xm) + 16);
+    ry = Math.max(Z.y0 + 8, Math.min(Z.y1 - 8, ry));
+    K.line(a.xc(ry), ry, b.xc(ry), ry, 9, GROUND.rock, new Set([GROUND.cliff]));
+  }
   for (let c = 1; c < W - 1; c++) {
-    const y = yc(c), w = hw(c), sy = y + w * 0.3 * Math.sin(c / 70 + p2), ty = y - w * 0.4 + 2 * Math.sin(c / 23 + p1);
+    const y = yc(c), w = hw(c), sy = y + w * 0.3 * Math.sin(c / 70 + p2), ty = V2 ? trackY(c) : y - w * 0.4 + 2 * Math.sin(c / 23 + p1);
     for (let r = Math.floor(sy - 3); r <= sy + 3; r++) if (K.inMap(c, r) && ground[r][c] === GROUND.rock) ground[r][c] = GROUND.sand;
     for (let r = Math.floor(ty - 2.5); r < ty + 2.5; r++) if (K.inMap(c, r) && ROCKSAND.has(ground[r][c])) ground[r][c] = GROUND.track;
   }
@@ -144,23 +200,54 @@ function canyon(seed, C) {
     addB([x, y, w, h, 0, 0], 'boulder'); i++;
   }
   for (let i = 0; i < 14; i++) { const c = ri(Z.x0, Z.x1), r = ri(Z.y0, Z.y1); if (ground[r][c] === GROUND.track) props.push({ type: 'car', c, r }); }
+  // 第二版：盆地中間、支谷谷口各一塊平地（據點 / 目標的候選；第一版只有兩個營地）；出發點在主谷的一頭（土路上）
+  let startAt;
+  if (V2) {
+    const FLAT = new Set([GROUND.rock, GROUND.sand, GROUND.track]);
+    const flat = (x, y, rad) => { const c = Math.round(x), r = Math.round(y); if (!K.inMap(c, r) || !FLAT.has(ground[r][c]) || K.occ[r * W + c]) return; K.clearOn((a, b) => Math.hypot(a + 0.5 - x, b + 0.5 - y) < rad + 1.5); disc(x, y, rad, GROUND.plaza, FLAT); plazas++; };
+    for (const b of basins) flat(b.x, b.y, 5.5);
+    for (const s of sides) { const x0 = s.xc(yc(cx)), y = yc(x0) + s.dir * (V3 ? hw(x0) - 12 : hw(x0) + 6); flat(V3 ? x0 : s.xc(y), y, 4.5); }   // 第三版：往主谷裡面移 12 格（不是死路的盡頭）
+    const x = R2() < 0.5 ? Z.x0 + 16 : Z.x1 - 16;
+    startAt = [Math.round(x), Math.round(trackY(x))];
+  }
+  // 第三版（評審：一半以上的空地 8 格內沒有掩護）：據點和橫嶺缺口附近 10 群大石頭（每群 3～5 塊）
+  if (V3) {
+    const anchors = [];
+    for (let r = Z.y0; r < Z.y1; r += 3) for (let c = Z.x0; c < Z.x1; c += 3) if (ground[r][c] === GROUND.plaza) anchors.push([c, r]);
+    for (const q of ridges) { anchors.push([q.x, yc(q.x) + gapY(q)]); if (q.g2) anchors.push([q.x, yc(q.x) + q.sd * (hw(q.x) - q.g2 / 2)]); }
+    for (let n = 0, t = 0; n < 10 && t < 200 && anchors.length; t++) {
+      const [ax, ay] = anchors[Math.floor(R3() * anchors.length)], a = R3() * TAU, d = 8 + R3() * 12, x = ax + Math.cos(a) * d, y = ay + Math.sin(a) * d;
+      let got = 0;
+      for (let k = 0, m = 3 + Math.floor(R3() * 3); k < 30 && got < m; k++) {
+        const w = 2 + Math.floor(R3() * 2), h = 2 + Math.floor(R3() * 2), bx = Math.round(x + (R3() - 0.5) * 10), by = Math.round(y + (R3() - 0.5) * 10);
+        if (bx < Z.x0 + 2 || by < Z.y0 + 2 || bx > Z.x1 - 4 || by > Z.y1 - 4 || !fits(bx, by, w, h, ROCKSAND, 1) || nearCliff(bx, by, w, h, 2)) continue;
+        addB([bx, by, w, h, 0, 0], 'boulder'); got++;
+      }
+      if (got) n++;
+    }
+  }
   // 入口記號：主谷的土路兩頭、支谷的土路
   for (const x of [Z.x0, Z.x1]) stubH(K, x, yc(x), 16);   // 寬 8 以上：入口照兩線道算兩個（主谷寬，兩個入口隔 8 格）
   for (const s of sides) { const r = s.dir > 0 ? Z.y1 : Z.y0; stubV(K, r, s.xc(r), 8); }
-  return done(K, 'canyon', { plazas });
+  return done(K, 'canyon', { plazas, ...(startAt ? { startAt } : {}) });
 }
 
 // ---------- 林道 ----------
 function forest(seed, C) {
   const K = kit(seed, C, GROUND.woods), { W, H, R, ri, pick, ground, Z, cx, cy, disc, line, addB, fits, props } = K;
-  const N = vnoise(seed + 3), TAU = Math.PI * 2;
-  const A = 10 + R() * 12, L = 140 + R() * 80, p = R() * 7;
+  const N = vnoise(seed + 3), TAU = Math.PI * 2, V2 = C.ver >= 2, R2 = rng(seed * 101 + 11), V3 = C.ver >= 3, R3 = rng(seed * 131 + 11);
+  // 第三版（評審：疏林占一半的地，敵人隔著疏林看得到 75～80 格；據點只有一個入口；林道是又直又長的線；種子還是很像）：
+  //   疏林那圈變窄（3～10 → 2～5 格）、空地都接到最近的兩塊（林道拐一個彎）、角落的空地接到兩條路、支路的位置隨機、灌木叢間隔大一點
+  // 第二版（評審：路太直，整條路是一條射擊走廊；空地都是死路；角落是密林，出發點跑掉）：路彎一點、空地之間有林道連起來、
+  //   四個角落各挖一塊集結空地、一塊大草原（刻意的長距離戰場）、疏林裡有灌木叢（打得掉的掩護）
+  const A = V2 ? 18 + R() * 14 : 10 + R() * 12, L = V2 ? 90 + R() * 50 : 140 + R() * 80, p = R() * 7;
   const yr = c => cy + (R0 - 0.5) * 30 + A * Math.sin(c / L * TAU + p) + 5 * Math.sin(c / 37 + p * 2);
   const R0 = R();
   // 支路：兩條直的貫穿（六個路口通到作戰區域外面 = 六個入口）
   const vx = [Z.x0 + C.zoneW * (0.25 + R() * 0.15), Z.x0 + C.zoneW * (0.6 + R() * 0.15)];
+  if (V3) { vx[0] = Z.x0 + C.zoneW * (0.18 + R3() * 0.27); vx[1] = Z.x0 + C.zoneW * (0.55 + R3() * 0.27); }
   const vdir = R() < 0.5 ? -1 : 1, vp = [R() * 7, R() * 7];
-  const xr = (k, r) => vx[k] + (8 + k * 3) * Math.sin(r / (70 + k * 25) * TAU + vp[k]);
+  const xr = (k, r) => vx[k] + (V2 ? 12 + k * 4 : 8 + k * 3) * Math.sin(r / (V2 ? 45 + k * 20 : 70 + k * 25) * TAU + vp[k]);
   const ROAD_W = 3;
   for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) {
     let on = Math.abs(r - yr(c)) < ROAD_W;
@@ -170,10 +257,37 @@ function forest(seed, C) {
   }
   // 空地：7～10 塊草地，用林道（土路）接到最近的路
   const OPEN = new Set([GROUND.woods]);
-  const clear = [];
+  const clear = [], keepOut = [];
+  const nearest = (x, y) => [[x, yr(x)], [xr(0, y), y], [xr(1, y), y]].reduce((a, b) => Math.hypot(a[0] - x, a[1] - y) < Math.hypot(b[0] - x, b[1] - y) ? a : b);
+  let meadow = null;
+  const dog = (x0, y0, x1, y1, w) => {   // 第三版：林道中間拐一個彎（中點往旁邊偏 ±10 格）
+    if (!V3) return line(x0, y0, x1, y1, w, GROUND.track, OPEN);
+    const L = Math.hypot(x1 - x0, y1 - y0) || 1, k = (R3() - 0.5) * 20, mx = (x0 + x1) / 2 - (y1 - y0) / L * k, my = (y0 + y1) / 2 + (x1 - x0) / L * k;
+    line(x0, y0, mx, my, w, GROUND.track, OPEN); line(mx, my, x1, y1, w, GROUND.track, OPEN);
+  };
+  const near2 = (x, y) => [[x, yr(x)], [xr(0, y), y], [xr(1, y), y]].sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y));
+  if (V2) {
+    // 四個角落的集結空地（半徑 9，離空氣牆 16 格；出發點就在這裡）+ 一條林道接到最近的路
+    for (const [x, y] of [[Z.x0 + 16, Z.y0 + 16], [Z.x1 - 16, Z.y0 + 16], [Z.x0 + 16, Z.y1 - 16], [Z.x1 - 16, Z.y1 - 16]]) {
+      disc(x, y, 9, GROUND.park, OPEN, (a, b) => (N(a / 5, b / 5) - 0.5) * 3);
+      if (V3) for (const [tx, ty] of near2(x, y).slice(0, 2)) dog(x, y, tx, ty, 5);
+      else { const [tx, ty] = nearest(x, y); line(x, y, tx, ty, 5, GROUND.track, OPEN); }
+      keepOut.push({ x, y, rad: 9 });
+    }
+    // 大草原：30 × 20 的橢圓，離村子 35 格以上
+    const vx0 = xr(0, yr(vx[0])), vy0 = yr(vx0);
+    for (let t = 0; t < 200 && !meadow; t++) {
+      const x = Z.x0 + 30 + R2() * (C.zoneW - 60), y = Z.y0 + 25 + R2() * (C.zoneH - 50);
+      if (Math.hypot(x - vx0, y - vy0) < 45 || keepOut.some(o => Math.hypot(o.x - x, o.y - y) < 32)) continue;
+      meadow = { x, y, rad: 15 };
+      for (let r = Math.floor(y - 14); r <= y + 14; r++) for (let c = Math.floor(x - 20); c <= x + 20; c++) if (K.inMap(c, r) && OPEN.has(ground[r][c]) && ((c + 0.5 - x) / 15) ** 2 + ((r + 0.5 - y) / 10) ** 2 < 1 + (N(c / 6, r / 6) - 0.5) * 0.5) ground[r][c] = GROUND.park;
+      const [tx, ty] = nearest(x, y); line(x, y, tx, ty, 5, GROUND.track, OPEN);
+      keepOut.push(meadow);
+    }
+  }
   for (let i = 0, n = ri(11, 15), tries = 0; i < n && tries < 600; tries++) {
-    const x = Z.x0 + 12 + R() * (C.zoneW - 24), y = Z.y0 + 12 + R() * (C.zoneH - 24), rad = 9 + R() * 10;
-    if (clear.some(o => Math.hypot(o.x - x, o.y - y) < o.rad + rad + 6)) continue;
+    const x = Z.x0 + 12 + R() * (C.zoneW - 24), y = Z.y0 + 12 + R() * (C.zoneH - 24), rad = V2 && i < 3 ? 6 + R() * 2 : 9 + R() * 10;   // 第二版：前 3 塊是小林間空地
+    if (clear.some(o => Math.hypot(o.x - x, o.y - y) < o.rad + rad + 6) || keepOut.some(o => Math.hypot(o.x - x, o.y - y) < o.rad + rad + 6)) continue;
     clear.push({ x, y, rad }); i++;
     disc(x, y, rad, GROUND.park, OPEN, (a, b) => (N(a / 5, b / 5) - 0.5) * rad * 0.5);
     // 最近的路：主路上同一個 x、兩條支路上同一個 y
@@ -181,8 +295,16 @@ function forest(seed, C) {
     const [tx, ty] = opts.reduce((a, b) => Math.hypot(a[0] - x, a[1] - y) < Math.hypot(b[0] - x, b[1] - y) ? a : b);
     line(x, y, tx, ty, 5, GROUND.track, OPEN);
   }
-  // 湖：最大的那塊空地中間
-  const lake = clear.slice().sort((a, b) => b.rad - a.rad)[0];
+  // 第二版：空地之間的林道（第二近的空地在 45 格以內，60% 接起來）→ 繞路、據點有兩個方向進得去
+  if (V3) for (const o of clear) {
+    const nbs = clear.filter(q => q !== o).sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y)).slice(0, 2);
+    for (const nb of nbs) if (Math.hypot(nb.x - o.x, nb.y - o.y) < 60) dog(o.x, o.y, nb.x, nb.y, 4);
+  } else if (V2) for (const o of clear) {
+    const nb = clear.filter(q => q !== o).sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[1];
+    if (nb && Math.hypot(nb.x - o.x, nb.y - o.y) < 45 && R2() < 0.6) line(o.x, o.y, nb.x, nb.y, 4, GROUND.track, OPEN);
+  }
+  // 湖：最大的那塊空地中間（第二版：中等大小的那塊）
+  const bySize = clear.slice().sort((a, b) => b.rad - a.rad), lake = V2 ? bySize[Math.floor(bySize.length / 2)] : bySize[0];
   if (lake) disc(lake.x + lake.rad * 0.2, lake.y, lake.rad * 0.55, GROUND.water, new Set([GROUND.park]), (a, b) => (N(a / 3, b / 3) - 0.5) * 2);
   // 疏林：密林靠路、空地 2～5 格的那圈變成走得過去的林地（樹踩得扁）
   const dist = new Uint8Array(W * H).fill(255), q = [];
@@ -194,7 +316,7 @@ function forest(seed, C) {
   }
   for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) {
     const d = dist[r * W + c];
-    if (ground[r][c] === GROUND.woods && d <= 3 + N(c / 11, r / 11) * 7) { ground[r][c] = GROUND.forest; if (R() < 0.33) props.push({ type: 'tree', c, r }); }
+    if (ground[r][c] === GROUND.woods && d <= (V3 ? 2 + N(c / 11, r / 11) * 3 : 3 + N(c / 11, r / 11) * 7)) { ground[r][c] = GROUND.forest; if (R() < (V2 ? 0.15 : 0.33)) props.push({ type: 'tree', c, r }); }
     else if (ground[r][c] === GROUND.park && R() < 0.03) props.push({ type: 'tree', c, r });
   }
   // 小村：主路和貫穿支路的路口旁邊，廣場 + 8～14 間木屋、一間大廳
@@ -222,6 +344,18 @@ function forest(seed, C) {
   // 另外兩塊空地中間一塊平地（直升機坪 / 營地；據點的候選）
   for (const o of clear.filter(o => o !== lake && o !== far).slice(0, 2)) { disc(o.x, o.y, 5.5, GROUND.plaza, new Set([GROUND.park, GROUND.forest])); plazas++; }
   for (let i = 0; i < 18; i++) { const c = ri(Z.x0, Z.x1), r = ri(Z.y0, Z.y1); if (ground[r][c] === GROUND.road) props.push({ type: 'car', c, r }); }
+  // 第二版：疏林裡的灌木叢（2～3 格、比機體矮一點、打得掉）：疏林每 50 格一叢，離路、空地 4 格以上（疏林裡樹擋鏡頭、不擋 AI → 給玩家真的掩護）
+  if (V2) {
+    const FOR = new Set([GROUND.forest]);
+    let nF = 0; for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) if (ground[r][c] === GROUND.forest) nF++;
+    for (let i = 0, n = Math.round(nF / 50), tries = 0; i < n && tries < n * 30; tries++) {
+      const w = 2 + Math.floor(R2() * 2), h = 2 + Math.floor(R2() * 2), x = Math.round(Z.x0 + R2() * (C.zoneW - 3)), y = Math.round(Z.y0 + R2() * (C.zoneH - 3));
+      if (dist[y * W + x] < (V3 ? 2 : 4) || dist[(y + h - 1) * W + x + w - 1] < (V3 ? 2 : 4) || !fits(x, y, w, h, FOR, V3 ? 3 : 2)) continue;
+      addB(Object.assign([x, y, w, h, 0, 0], { hk: 0.6 + R2() * 0.2 }), 'thicket'); i++;
+    }
+    const bl = new Set(); for (let i = 0; i < K.buildings.length; i++) if (K.kinds[i] === 'thicket') { const [x, y, w, h] = K.buildings[i]; for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) bl.add(r * W + c); }
+    props.splice(0, props.length, ...props.filter(o => !bl.has(o.r * W + o.c)));
+  }
   for (const x of [Z.x0, Z.x1]) stubH(K, x, yr(x), 8);
   for (const r of [Z.y0, Z.y1]) stubV(K, r, xr(0, r), 8);
   for (const r of [Z.y0, Z.y1]) stubV(K, r, xr(1, r), 8);
@@ -231,6 +365,13 @@ function forest(seed, C) {
 // ---------- 賭城大道 ----------
 function strip(seed, C) {
   const K = kit(seed, C, GROUND.sand), { W, H, R, ri, pick, ground, setG, Z, cx, cy, addB, fits, props, roads } = K;
+  const V2 = C.ver >= 2, R2 = rng(seed * 101 + 13), V3 = C.ver >= 3, R3 = rng(seed * 131 + 13);
+  // 第三版（評審：車道上還是有 200 格的直線、路障 1 層看得過去、服務巷正對噴水池、空地一多峽谷更寬、據點全在大道上、路網每個種子都一樣）：
+  //   兩邊車道靠人行道那側每 40～55 格輪流一座 6～10 層的招牌塔（3 × 4，留 2 格車道 + 分隔島）、服務巷避開噴水池（20 格寬就切）、
+  //   每邊最多一塊空地、兩邊後排各一塊 10 × 7 的廣場（大道外面的據點）、直的路間隔 30～60 隨機
+  // 第二版（評審：大道兩側 36 格寬的峽谷、200 格以上的射線、裙樓一整排只能從幹道離開、每個種子都一樣）：
+  //   分隔島上每 30～36 格一座霓虹塔（6～8 層）、兩邊車道交錯一道路障；廣場上 2～3 間售票亭；寬的裙樓中間切一條 3 格的服務巷；
+  //   廣場深度 4～14 隨機、空地機率 0.12 → 0.2
   const SW = 16, BACK = 34, AV = 5;   // BACK：大道到後街的街區深度（最外面那條後街剛好在作戰區域邊上）
   const y0 = cy - SW / 2;
   // 大道（橫的）、中央分隔島種棕櫚
@@ -243,7 +384,7 @@ function strip(seed, C) {
   for (const y of backs) { setG(0, y, W, AV, GROUND.road); roads.push({ x: 0, y, w: W, h: AV, dir: 'h', type: 'avenue' }); }
   // 直的路：每 44～56 格一條，接在最外面兩條後街之間；中間那條通到地圖邊（公路）
   const top = backs[2], bot = backs[3] + AV, xs = [];
-  for (let x = 6 + ri(0, 10); x < W - 30; x += ri(44, 56)) xs.push(x);
+  for (let x = 6 + ri(0, 10); x < W - 30; x += V3 ? 30 + Math.floor(R3() * 31) : ri(44, 56)) xs.push(x);
   const mid = xs.reduce((a, x) => Math.abs(x - cx) < Math.abs(a - cx) ? x : a, xs[0]);
   for (const x of xs) {
     const full = x === mid, ya = full ? 0 : top, yb = full ? H : bot;
@@ -254,6 +395,7 @@ function strip(seed, C) {
   const cutsX = [2, ...xs.flatMap(x => [x, x + AV]), W - 2];
   const rows = [[backs[2] + AV, backs[0], 'back'], [backs[0] + AV, y0, 'front'], [y0 + SW, backs[1], 'front'], [backs[1] + AV, backs[3], 'back']];
   let plazas = 0;
+  const empty = [0, 0];
   const LAND = new Set([GROUND.walk, GROUND.lot, GROUND.sand, GROUND.plaza, GROUND.yard]);
   for (const [ya, yb, kind] of rows) for (let i = 0; i < cutsX.length; i += 2) {
     const x = cutsX[i], w = cutsX[i + 1] - x, y = ya, h = yb - ya;
@@ -265,12 +407,16 @@ function strip(seed, C) {
       const north = y < cy, face = north ? y + h : y;   // 靠大道那一邊
       const dir = north ? -1 : 1;                        // 往裡面
       const u = R();
-      if (u < 0.12) { setG(ix, y + 2, iw, h - 4, GROUND.sand); continue; }   // 還沒蓋的空地
+      if (u < (V2 ? 0.2 : 0.12) && (!V3 || !empty[north ? 0 : 1]++)) { setG(ix, y + 2, iw, h - 4, GROUND.sand); continue; }   // 還沒蓋的空地
       // 前面的噴水池廣場（8 格深），水池在中間
-      const PZ = 8, pz0 = north ? face - 2 - PZ : face + 2;
+      const PZ = V2 ? 4 + Math.floor(R2() * 11) : 8, pz0 = north ? face - 2 - PZ : face + 2;
       setG(ix, pz0, iw, PZ, GROUND.plaza); plazas++;
       const pw = Math.max(4, Math.round(iw * 0.4)), pxs = ix + Math.round((iw - pw) / 2);
-      setG(pxs, pz0 + 3, pw, 3, GROUND.water);
+      if (!V2 || PZ >= 7) setG(pxs, pz0 + Math.floor(PZ / 2) - 1, pw, 3, GROUND.water);
+      if (V2) for (let k = 0, n = 2 + Math.floor(R2() * 2), t = 0; k < n && t < 40; t++) {   // 售票亭 / 計程車亭
+        const kx = ix + 1 + Math.floor(R2() * (iw - 4)), ky = pz0 + (PZ >= 6 ? 1 + Math.floor(R2() * (PZ - 3)) : 1);
+        if (PZ >= 4 && fits(kx, ky, 3, 2, new Set([GROUND.plaza]), 1)) { addB([kx, ky, 3, 2, 1, 1], 'kiosk'); k++; }
+      }
       // 裙樓（3～5 層）+ 高塔（10～16 層），後面停車場
       const podD = 10, towD = ri(8, 10);
       const pod0 = north ? pz0 - podD : pz0 + PZ, tow0 = north ? pod0 - towD : pod0 + podD;
@@ -288,6 +434,20 @@ function strip(seed, C) {
         c = tx + tw;
       }
       if (ix + iw - c >= 3) addB([c, tow0, ix + iw - c, towD, ri(4, 6), 4], 'casino');
+      if (V2 && iw >= (V3 ? 20 : 30)) {   // 服務巷：切開裙樓和高塔那一排（3 格寬，接到後面的停車場）
+        let ax = ix + Math.floor(iw / 2) - 1 + Math.floor((R2() - 0.5) * 8);
+        if (V3) { const fx = pxs + pw / 2, sd = R3() < 0.5 ? -1 : 1; ax = Math.round(fx + sd * (pw / 2 + 3 + R3() * 4)) - (sd < 0 ? 3 : 0); ax = Math.max(ix + 2, Math.min(ix + iw - 5, ax)); }   // 第三版：避開噴水池
+        const ya = Math.min(pod0, tow0), yb = Math.max(pod0 + podD, tow0 + towD);
+        for (let i = K.buildings.length - 1; i >= 0; i--) {
+          const b = K.buildings[i];
+          if (b[1] >= yb || b[1] + b[3] <= ya || b[0] >= ax + 3 || b[0] + b[2] <= ax) continue;
+          const kind = K.kinds[i]; K.buildings.splice(i, 1); K.kinds.splice(i, 1);
+          for (let r = b[1]; r < b[1] + b[3]; r++) for (let c2 = b[0]; c2 < b[0] + b[2]; c2++) K.occ[r * W + c2] = 0;
+          if (ax - b[0] >= 2) addB([b[0], b[1], ax - b[0], b[3], b[4], b[5]], kind);
+          if (b[0] + b[2] - ax - 3 >= 2) addB([ax + 3, b[1], b[0] + b[2] - ax - 3, b[3], b[4], b[5]], kind);
+        }
+        setG(ax, ya, 3, yb - ya, GROUND.walk);
+      }
       const lotA = north ? y + 2 : tow0 + towD, lotB = north ? tow0 : y + h - 2;
       if (lotB - lotA >= 3) { setG(ix, lotA, iw, lotB - lotA, GROUND.lot); for (let k = 0; k < iw * (lotB - lotA) / 7; k++) props.push({ type: 'car', c: ri(ix, ix + iw - 1), r: ri(lotA, lotB - 1) }); }
     } else {
@@ -305,6 +465,33 @@ function strip(seed, C) {
         yy += d + 2;
       }
     }
+  }
+  // 第二版：分隔島的霓虹塔、車道上的路障（兩邊車道交錯）
+  if (V2) {
+    const nearAv = x => xs.some(a => x + 4 > a - 4 && x < a + AV + 4);
+    let lane = R2() < 0.5 ? 0 : 1;
+    for (let x = 4 + Math.floor(R2() * 20); x < W - 8; x += 30 + Math.floor(R2() * 7)) {
+      if (!nearAv(x)) addB([x, cy - 2, 3, 4, 6 + Math.floor(R2() * 3), 4], 'pylon');
+      const bx = x + 13 + Math.floor(R2() * 6);
+      if (!nearAv(bx) && bx < W - 8) { addB([bx, lane ? cy + 4 : y0 + 2, 5, 2, 1, 0], 'barrier'); lane ^= 1; }
+    }
+    if (V3) {   // 第三版：車道靠人行道那側的招牌塔（擋住沿著車道的長射線）
+      let sd = R3() < 0.5 ? 0 : 1;
+      for (let x = 10 + Math.floor(R3() * 20); x < W - 10; x += 40 + Math.floor(R3() * 16)) {
+        const r = sd ? cy + 4 : y0, free = () => { for (let rr = r; rr < r + 4; rr++) for (let c = x; c < x + 3; c++) if (K.occ[rr * W + c]) return false; return true; };
+        if (!nearAv(x) && free()) { addB([x, r, 3, 4, 6 + Math.floor(R3() * 5), 4], 'pylon'); sd ^= 1; }
+      }
+    }
+    const bl = new Set(); for (let i = 0; i < K.buildings.length; i++) if (K.kinds[i] === 'pylon' || K.kinds[i] === 'barrier') { const [x, y, w, h] = K.buildings[i]; for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) bl.add(r * W + c); }
+    props.splice(0, props.length, ...props.filter(o => !bl.has(o.r * W + o.c)));
+  }
+  // 第三版：兩邊後排各一塊 10 × 7 的廣場（離中間最近的那個街區）
+  if (V3) for (const by of [backs[2] + AV, backs[1] + AV]) {
+    const b = K.blocks.filter(q => q[1] === by).sort((a, q) => Math.abs(a[0] + a[2] / 2 - cx) - Math.abs(q[0] + q[2] / 2 - cx))[0];
+    if (!b) continue;
+    const px = Math.round(b[0] + b[2] / 2 - 5 + (R3() - 0.5) * 8), py = by === backs[1] + AV ? b[1] + 2 : b[1] + b[3] - 9;
+    K.clearOn((c, r) => c >= px - 1 && c < px + 11 && r >= py - 1 && r < py + 8);
+    setG(px, py, 10, 7, GROUND.plaza); plazas++;
   }
   // 沙漠：零星的小屋、沙丘
   for (let i = 0, tries = 0; i < 40 && tries < 1500; tries++) {
@@ -326,19 +513,37 @@ export function postCity(layout, X) {
   if (layout === 'buried') return buried(X);
 }
 function outskirts(X) {
-  const { seed, W, H, C, ground, buildings, kinds, props, roads, cx, cy, clearOn, R, ri } = X;
-  const N = vnoise(seed + 9), T = desertT(seed, C), frontier = r => 0.66 + (N(r / 30, 1.7) - 0.5) * 0.14;
+  const { seed, W, H, C, ground, buildings, kinds, props, roads, rounds, cx, cy, clearOn, R, ri } = X;
+  // 第二版（評審：沙漠沒有掩護、邊界是一條直線像被切掉、沙漠裡還有圓環當據點、出發點常在沙漠）：
+  //   邊界雜訊加大（0.14 → 0.30，波長 60）、公路兩旁 12 格內邊界往外推（一條條沿路的汽車旅館、停車場）；
+  //   變矮的那一段 0.28 → 0.40，裡面的建築越靠邊越常拆掉（變成空地 / 停車場）；廢棄小屋 5% → 15%；
+  //   沙丘 26 → 70、公路邊的岩塊；沙漠裡的圓環拿掉（不當據點）；出發點挑市區那邊的角落
+  const V2 = C.ver >= 2, R2 = rng(seed * 101 + 17), BAND = V2 ? 0.4 : 0.28, V3 = C.ver >= 3, R3 = rng(seed * 131 + 17);
+  // 第三版（評審：每條公路都往外伸 → 四條一樣的尖沙地，梳子更明顯；沙漠的掩護都比機體矮；沙丘大多落在區域外面）：
+  //   只有 1～2 條公路往外伸（強度 0.05～0.2、範圍 8～20 格）、邊界加二維雜訊（±0.12：海灣、市區的小島）、
+  //   沙漠裡 3～5 座擋視線的小方山（懸崖，半徑 4～7）、沙丘只放在作戰區域附近、邊界上一座加油站廣場（據點）
+  const hwRows = roads.filter(o => o.dir === 'h' && o.type !== 'street').map(o => [o.y, o.y + o.h]);
+  const dRow = (r, [a, b]) => r < a ? a - r : r >= b ? r - b + 1 : 0;
+  const rib3 = V3 ? hwRows.slice().sort(() => R3() - 0.5).slice(0, 1 + (R3() < 0.5 ? 1 : 0)).map(q => ({ q, k: 0.05 + R3() * 0.15, L: 8 + R3() * 12 })) : [];
+  const ribbon = r => V3 ? Math.max(0, ...rib3.map(o => o.k * Math.max(0, 1 - dRow(r, o.q) / o.L))) : V2 ? 0.15 * Math.max(0, 1 - Math.min(...hwRows.map(q => dRow(r, q))) / 12) : 0;
+  const N = vnoise(seed + 9), T = desertT(seed, C), frontier = r => V2 ? 0.66 + (N(r / 60, 1.7) - 0.5) * 0.3 + ribbon(r) : 0.66 + (N(r / 30, 1.7) - 0.5) * 0.14;
+  const N3 = vnoise(seed + 33), fr = (c, r) => frontier(r) + (V3 ? (N3(c / 25, r / 25) - 0.5) * 0.24 : 0);
   const tOf = (c, r) => T(c + 0.5, r + 0.5, cx);
   // 主要道路裡往沙漠那邊延伸的（橫的）留著當公路，其他的路過了邊界就變沙地
   const keep = new Uint8Array(W * H);
   for (const o of roads) if (o.dir === 'h' && o.type !== 'street') for (let r = o.y; r < o.y + o.h; r++) for (let c = o.x; c < o.x + o.w; c++) if (r >= 0 && c >= 0 && r < H && c < W) keep[r * W + c] = 1;
-  const desert = (c, r) => tOf(c, r) > frontier(r) + (N(c / 7, r / 7) - 0.5) * 0.04;
+  const desert = (c, r) => tOf(c, r) > fr(c, r) + (N(c / 7, r / 7) - 0.5) * 0.04;
   // 建築：過了邊界拆掉（留一點當廢棄小屋）；接近邊界的壓低（越往邊緣越矮）
   for (let i = buildings.length - 1; i >= 0; i--) {
-    const b = buildings[i], t = tOf(b[0] + b[2] / 2, b[1] + b[3] / 2), f = frontier(b[1] + b[3] / 2);
+    const b = buildings[i], t = tOf(b[0] + b[2] / 2, b[1] + b[3] / 2), f = fr(b[0] + b[2] / 2, b[1] + b[3] / 2);
     if (kinds[i] === 'monument') continue;
-    if (t > f) { if (R() < 0.05 && b[2] <= 6 && b[3] <= 6) { b[4] = 1; kinds[i] = 'shack'; b.style = 3; } else { buildings.splice(i, 1); kinds.splice(i, 1); } continue; }
-    if (t > f - 0.28) b[4] = Math.max(1, Math.min(b[4], Math.round(1 + (f - t) / 0.28 * 2.5)));
+    if (t > f) { if (R() < (V2 ? 0.15 : 0.05) && b[2] <= 6 && b[3] <= 6) { b[4] = 1; kinds[i] = 'shack'; b.style = 3; } else { buildings.splice(i, 1); kinds.splice(i, 1); } continue; }
+    if (V2 && t > f - BAND && R2() < 0.6 * (1 - (f - t) / BAND)) {   // 越靠邊越常是空地 / 停車場
+      const g = R2() < 0.5 ? GROUND.yard : GROUND.lot;
+      for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) ground[r][c] = g;
+      buildings.splice(i, 1); kinds.splice(i, 1); continue;
+    }
+    if (t > f - BAND) b[4] = Math.max(1, Math.min(b[4], Math.round(1 + (f - t) / BAND * 2.5)));
   }
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     if (!desert(c, r)) continue;
@@ -355,21 +560,59 @@ function outskirts(X) {
   for (const o of hw) {
     for (let tries = 0, got = 0; tries < 60 && got < 2; tries++) {
       const c = ri(2, W - 12), side = R() < 0.5 ? -1 : 1, w = got ? ri(8, 12) : 4, h = got ? 3 : 3, r = side < 0 ? o.y - h - 3 : o.y + o.h + 3;
-      if (tOf(c, r) < frontier(r) + 0.04 || !sandOK(c, r, w, h, 2)) continue;
+      if (tOf(c, r) < fr(c, r) + 0.04 || !sandOK(c, r, w, h, 2)) continue;
       buildings.push(Object.assign([c, r, w, h, got ? 2 : 1, got ? 2 : 1], { style: got ? 2 : 1 })); kinds.push(got ? 'motel' : 'gas');
       for (let k = 0; k < 4; k++) props.push({ type: 'car', c: c + ri(-2, w + 1), r: side < 0 ? r + h + 1 : r - 2 });
       got++;
     }
   }
-  for (let i = 0, tries = 0; i < 26 && tries < 2000; tries++) {
-    const w = ri(3, 6), h = ri(2, 4), c = ri(2, W - 10), r = ri(2, H - 8);
-    if (tOf(c, r) < frontier(r) + 0.06 || !sandOK(c, r, w, h, 3)) continue;
+  for (let i = 0, tries = 0; i < (V2 ? 70 : 26) && tries < (V2 ? 5000 : 2000); tries++) {
+    const w = ri(3, 6), h = ri(2, 4), c = V3 ? Math.round(cx - C.zoneW / 2 - 10 + R3() * (C.zoneW + 14)) : ri(2, W - 10), r = V3 ? Math.round(cy - C.zoneH / 2 - 10 + R3() * (C.zoneH + 14)) : ri(2, H - 8);
+    if (tOf(c, r) < fr(c, r) + 0.06 || !sandOK(c, r, w, h, V2 ? 2 : 3)) continue;
     buildings.push(Object.assign([c, r, w, h, 0, 0], { rock: true, sand: true })); kinds.push('dune'); i++;
   }
+  if (!V2) return;
+  // 公路兩旁的岩塊（2 × 2，打得碎）
+  for (const [a, b] of hwRows) for (let i = 0, tries = 0; i < 14 && tries < 300; tries++) {
+    const c = 2 + Math.floor(R2() * (W - 6)), r = R2() < 0.5 ? a - 3 - Math.floor(R2() * 6) : b + 1 + Math.floor(R2() * 6);
+    if (tOf(c, r) < fr(c, r) + 0.04 || !sandOK(c, r, 2, 2, 1)) continue;
+    buildings.push([c, r, 2, 2, 0, 0]); kinds.push('boulder'); i++;
+  }
+  for (let i = rounds.length - 1; i > 0; i--) if (desert(Math.floor(rounds[i].x), Math.floor(rounds[i].y))) rounds.splice(i, 1);
+  if (V3) {
+    // 擋視線的小方山（懸崖，打不壞）：沙漠那一段的作戰區域裡 3～5 座，彼此隔 40 格以上
+    const mesas = [];
+    for (let t = 0, n = 3 + Math.floor(R3() * 3); mesas.length < n && t < 400; t++) {
+      const x = cx - C.zoneW / 2 + 8 + R3() * (C.zoneW - 16), y = cy - C.zoneH / 2 + 8 + R3() * (C.zoneH - 16), rad = 4 + R3() * 3;
+      if (tOf(x, y) < fr(x, y) + 0.05 || mesas.some(m => Math.hypot(m.x - x, m.y - y) < 40) || hwRows.some(q => dRow(y, q) < rad + 4) || !sandOK(Math.round(x - rad), Math.round(y - rad), Math.round(rad * 2), Math.round(rad * 2), 2)) continue;
+      mesas.push({ x, y });
+      for (let r = Math.floor(y - rad - 2); r <= y + rad + 2; r++) for (let c = Math.floor(x - rad - 2); c <= x + rad + 2; c++) if (Math.hypot(c + 0.5 - x, r + 0.5 - y) < rad + (N3(c / 3, r / 3) - 0.5) * 2.5) ground[r][c] = GROUND.cliff;
+    }
+    // 邊界上的加油站廣場（10 × 8，公路旁邊）
+    const o = hw[Math.floor(R3() * hw.length)];
+    if (o) for (let t = 0; t < 80; t++) {
+      const c = Math.round(cx - C.zoneW / 2 + R3() * C.zoneW), r = R3() < 0.5 ? o.y - 9 : o.y + o.h + 1, tt = tOf(c + 5, r + 4) - fr(c + 5, r + 4);
+      if (Math.abs(c + 5 - cx) > C.zoneW / 2 - 12 || tt < -0.03 || tt > 0.06) continue;
+      clearOn((a, b) => a >= c && a < c + 10 && b >= r && b < r + 8);
+      for (let y = r; y < r + 8; y++) for (let x = c; x < c + 10; x++) ground[y][x] = GROUND.plaza;
+      buildings.push(Object.assign([c + 3, r + (r < o.y ? 1 : 5), 4, 2, 1, 1], { style: 1 })); kinds.push('gas');
+      break;
+    }
+  }
+  return { startOK: (c, r) => !desert(c, r) && tOf(c, r) < fr(c, r) - 0.08 };
 }
 function buried(X) {
-  const { seed, W, H, ground, buildings, kinds, props, R, ri } = X;
-  const N = vnoise(seed + 21);
+  const { seed, W, H, C, ground, buildings, kinds, props, roads, rounds, R, ri } = X;
+  const N = vnoise(seed + 21), V2 = C.ver >= 2, R2 = rng(seed * 101 + 19), V3 = C.ver >= 3, R3 = rng(seed * 131 + 19);
+  // 第三版（評審：瓦礫太多變成擠的舊城、沙地不見了、倒下的高樓太少、街道還是新市鎮的）：
+  //   塌掉的地只在 6 × 6 以上的地留 1～2 堆瓦礫；還站著的 5 層以上的樓 35% 倒下來（長度 = 樓層 × 1.5，最多 14）；
+  //   2～3 片清空的沙地盆地（直徑 25～35，裡面 3～5 座大沙丘、一棟倒下的樓）；兩成多的街道被橫過街的沙丘埋住（打得掉，逼人繞路）
+  // 第二版（評審：街道就是新市鎮、塌掉的地整片空掉沒有掩護、沙丘太矮太少）：
+  //   塌掉的地留 2～4 堆瓦礫（1～2 層）；5 層以上塌掉的有一半倒在旁邊的街上（2 層高、3 寬、長度 = 樓層數，前端留 4 格的路）；
+  //   沒有斜的大道（citygen.js），改成主要橫路中間一段一段半埋的高架殘骸；沙丘 60 → 110、大一點、順著同一個風向排
+  const occ = new Uint8Array(W * H);
+  const mark = (b, v) => { for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) if (r >= 0 && c >= 0 && r < H && c < W) occ[r * W + c] = v; };
+  if (V2) for (const b of buildings) mark(b, 1);
   const SANDABLE = new Set([GROUND.road, GROUND.walk, GROUND.park, GROUND.lot, GROUND.yard, GROUND.median, GROUND.island, GROUND.plaza]);
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const g = ground[r][c];
@@ -381,25 +624,120 @@ function buried(X) {
     if (kinds[i] === 'monument') { b.sink = 1; continue; }
     if (R() < 0.28) {   // 塌成瓦礫
       for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) ground[r][c] = GROUND.vacant;
-      buildings.splice(i, 1); kinds.splice(i, 1); continue;
+      buildings.splice(i, 1); kinds.splice(i, 1);
+      if (V2) {
+        mark(b, 0);
+        const RB = V3 ? R3 : R2;
+        for (let k = 0, n = V3 ? (b[2] >= 6 && b[3] >= 6 ? 1 + Math.floor(R3() * 2) : 0) : 2 + Math.floor(R2() * 3); k < n && b[2] >= 2 && b[3] >= 2; k++) {
+          const w = Math.min(b[2], 1 + Math.floor(RB() * 3)), h = Math.min(b[3], 1 + Math.floor(RB() * 3)), x = b[0] + Math.floor(RB() * (b[2] - w + 1)), y = b[1] + Math.floor(RB() * (b[3] - h + 1));
+          let free = true; for (let r = y; r < y + h; r++) for (let c = x; c < x + w; c++) if (occ[r * W + c]) free = false;
+          if (!free) continue;
+          const nb = Object.assign([x, y, w, h, 1 + Math.floor(RB() * 2), 3], { style: 3 }); buildings.push(nb); kinds.push('rubble'); mark(nb, 1);
+        }
+        if (b[4] >= 5 && R2() < 0.5) fall(b, R2, Math.min(14, b[4]));   // 倒下的高樓
+      }
+      continue;
     }
     if (R() < 0.3 && b[2] >= 3 && b[3] >= 3) b[4] = Math.max(b[4], ri(4, 8));   // 留下來的高樓殘骸（之後再斷頂、半埋）
     if (b[4] >= 3 && R() < 0.4) b[4] = ri(Math.ceil(b[4] * 0.5), b[4] - 1);   // 斷頂
     b.sink = b[4] >= 2 ? ri(0, Math.min(2, b[4] - 1)) : 0;
     const up = b[4] - b.sink;
-    if (R() < 0.5 && up >= 2) { const a = R() * Math.PI * 2, k = Math.min(0.2, 1.3 / up) * (0.6 + R() * 0.4); b.lean = [Math.sin(a) * k, Math.cos(a) * k]; }   // 頂端最多偏 1.3 格
     if (R() < 0.6) b.style = 3;
   }
+  function fall(b, RF, L) {
+          const d = Math.floor(RF() * 4), horiz = d < 2, sg = d % 2 ? 1 : -1;
+          const along = horiz ? b[3] : b[2], off = Math.floor(RF() * Math.max(1, along - 3));
+          let run = 0;
+          for (; run < L + 4; run++) {
+            let hit = false;
+            for (let k = 0; k < 3 && !hit; k++) {
+              const c = horiz ? (sg > 0 ? b[0] + b[2] + run : b[0] - 1 - run) : b[0] + off + k, r = horiz ? b[1] + off + k : (sg > 0 ? b[1] + b[3] + run : b[1] - 1 - run);
+              if (c < 2 || r < 2 || c >= W - 2 || r >= H - 2 || occ[r * W + c] || ground[r][c] === GROUND.water) hit = true;
+            }
+            if (hit) break;
+          }
+          const len = Math.min(L, run - 4);
+          if (len >= 4) {
+            const nb = horiz ? [sg > 0 ? b[0] + b[2] : b[0] - len, b[1] + off, len, 3, 2, 3] : [b[0] + off, sg > 0 ? b[1] + b[3] : b[1] - len, 3, len, 2, 3];
+            if (nb[2] > 0 && nb[3] > 0 && (horiz ? b[3] : b[2]) >= 3) { buildings.push(Object.assign(nb, { style: 3 })); kinds.push('wreck'); mark(nb, 1); return true; }
+          }
+  }
+  // 第三版：還站著的高樓 35% 倒下來
+  if (V3) for (let i = buildings.length - 1; i >= 0; i--) {
+    const b = buildings[i];
+    if (b[4] < 5 || !['downtown', 'midtown', 'residential', 'industrial'].includes(kinds[i]) || R3() >= 0.35) continue;
+    mark(b, 0);
+    const keep = buildings.length;
+    if (fall(b, R3, Math.min(14, Math.floor(b[4] * 1.5)))) { buildings.splice(i, 1); kinds.splice(i, 1); for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) ground[r][c] = GROUND.vacant; }
+    else mark(b, 1);
+  }
   for (let i = props.length - 1; i >= 0; i--) if (props[i].type === 'tree' ? R() < 0.85 : R() < 0.6) props.splice(i, 1);
+  // 第二版：主要橫路中間一段一段半埋的高架殘骸（8～14 格、中間斷 4～6 格；跟直的路交叉的地方不蓋）
+  if (V2) {
+    const main = roads.filter(o => o.dir === 'h' && o.type !== 'street').sort((a, b) => Math.abs(a.y + a.h / 2 - X.cy) - Math.abs(b.y + b.h / 2 - X.cy))[0];
+    const crossV = c => roads.some(o => o.dir === 'v' && o.type !== 'street' && c >= o.x - 2 && c < o.x + o.w + 2);
+    const nearR = (c, r) => rounds.some(o => Math.hypot(c - o.x, r - o.y) < o.R + 3);
+    if (main) for (let c = 4 + Math.floor(R2() * 6); c < W - 18;) {
+      const len = 8 + Math.floor(R2() * 7), r = main.y + Math.floor(main.h / 2) - 1;
+      let ok = true; for (let x = c; x < c + len; x++) if (crossV(x) || nearR(x, r)) ok = false;
+      if (ok) { const nb = Object.assign([c, r, len, 3, 3, 3], { sink: 1 }); buildings.push(nb); kinds.push('highway'); c += len + 4 + Math.floor(R2() * 3); }
+      else c += 3;
+    }
+    const hc = new Set(); buildings.forEach((b, i) => { if (kinds[i] === 'highway') for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) hc.add(r * W + c); });
+    for (let i = props.length - 1; i >= 0; i--) if (hc.has(props[i].r * W + props[i].c)) props.splice(i, 1);
+  }
+  // 第三版：清空的沙地盆地（2～3 片，直徑 25～35）：裡面 3～5 座大沙丘、一棟倒下的樓
+  if (V3) {
+    const { cx, cy } = X, basins = [];
+    for (let t = 0, n = 2 + Math.floor(R3() * 2); basins.length < n && t < 200; t++) {
+      const x = cx + (R3() - 0.5) * (C.zoneW - 50), y = cy + (R3() - 0.5) * (C.zoneH - 50), rad = 12.5 + R3() * 5;
+      if (basins.some(o => Math.hypot(o.x - x, o.y - y) < o.rad + rad + 12) || rounds.some(o => Math.hypot(o.x - x, o.y - y) < o.R + rad + 4)) continue;
+      basins.push({ x, y, rad });
+      const inB = (c, r) => Math.hypot(c + 0.5 - x, r + 0.5 - y) < rad + (N(c / 4, r / 4) - 0.5) * 3;
+      X.clearOn(inB);
+      for (let r = Math.floor(y - rad - 2); r <= y + rad + 2; r++) for (let c = Math.floor(x - rad - 2); c <= x + rad + 2; c++) if (inB(c, r) && ground[r]?.[c] != null && ground[r][c] !== GROUND.water) ground[r][c] = GROUND.sand;
+      const solid = new Set(); for (const b of buildings) for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) solid.add(r * W + c);
+      const free = (x0, y0, w, h, pad) => { for (let r = y0 - pad; r < y0 + h + pad; r++) for (let c = x0 - pad; c < x0 + w + pad; c++) if (solid.has(r * W + c) || !inB(c, r)) return false; return true; };
+      const put = (b, kind, extra) => { buildings.push(Object.assign(b, extra)); kinds.push(kind); for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) solid.add(r * W + c); };
+      for (let k = 0, m = 3 + Math.floor(R3() * 3), tt = 0; k < m && tt < 60; tt++) {
+        const along = 8 + Math.floor(R3() * 5), thick = 4 + Math.floor(R3() * 3), hz = R3() < 0.5, w = hz ? along : thick, h = hz ? thick : along;
+        const bx = Math.round(x - rad + 2 + R3() * (2 * rad - w - 4)), by = Math.round(y - rad + 2 + R3() * (2 * rad - h - 4));
+        if (free(bx, by, w, h, 3)) { put([bx, by, w, h, 0, 0], 'dune', { rock: true, sand: true, hk: 0.62 }); k++; }
+      }
+      for (let tt = 0; tt < 40; tt++) {
+        const L = 8 + Math.floor(R3() * 5), hz = R3() < 0.5, w = hz ? L : 3, h = hz ? 3 : L, bx = Math.round(x - rad + 2 + R3() * (2 * rad - w - 4)), by = Math.round(y - rad + 2 + R3() * (2 * rad - h - 4));
+        if (free(bx, by, w, h, 3)) { put([bx, by, w, h, 2, 3], 'wreck', { style: 3 }); break; }
+      }
+    }
+    // 埋住街道的沙丘：兩成多的路（支路 / 幹道）在區域裡某一段，橫過整條路的沙丘（2～3 格厚）
+    const solid = new Set(); for (const b of buildings) for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) solid.add(r * W + c);
+    for (const o of roads) {
+      if ((o.type !== 'street' && o.type !== 'avenue') || R3() >= 0.25) continue;
+      const v = o.dir === 'v', a0 = v ? Math.max(o.y, cy - C.zoneH / 2 + 8) : Math.max(o.x, cx - C.zoneW / 2 + 8), a1 = v ? Math.min(o.y + o.h, cy + C.zoneH / 2 - 8) : Math.min(o.x + o.w, cx + C.zoneW / 2 - 8);
+      if (a1 - a0 < 12 || (v ? Math.abs(o.x - cx) > C.zoneW / 2 - 4 : Math.abs(o.y - cy) > C.zoneH / 2 - 4)) continue;
+      for (let t = 0; t < 10; t++) {
+        const a = Math.round(a0 + 3 + R3() * (a1 - a0 - 8)), th = 2 + Math.floor(R3() * 2), b = v ? [o.x, a, o.w, th] : [a, o.y, th, o.h];
+        let ok = true;
+        for (let r = b[1] - 1; r < b[1] + b[3] + 1 && ok; r++) for (let c = b[0]; c < b[0] + b[2]; c++) if (solid.has(r * W + c) || ground[r]?.[c] === GROUND.water || rounds.some(q => Math.hypot(c - q.x, r - q.y) < q.R + 3)) { ok = false; break; }
+        if (!ok) continue;
+        buildings.push(Object.assign([...b, 0, 0], { rock: true, sand: true, hk: 0.62 })); kinds.push('dune');
+        for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) { solid.add(r * W + c); if (ground[r][c] !== GROUND.water) ground[r][c] = GROUND.sand; }
+        break;
+      }
+    }
+    for (let i = props.length - 1; i >= 0; i--) if (solid.has(props[i].r * W + props[i].c)) props.splice(i, 1);
+  }
   // 沙丘：堆在沙地上（街上也會有，可以打掉）
-  const occ = new Uint8Array(W * H);
+  occ.fill(0);
   for (const b of buildings) for (let r = b[1] - 2; r < b[1] + b[3] + 2; r++) for (let c = b[0] - 2; c < b[0] + b[2] + 2; c++) if (r >= 0 && c >= 0 && r < H && c < W) occ[r * W + c] = 1;
-  for (let i = 0, tries = 0; i < 60 && tries < 3000; tries++) {
-    const w = ri(3, 6), h = ri(2, 4), c = ri(4, W - 10), r = ri(4, H - 8);
+  const windX = R2() < 0.5;   // 第二版：沙丘順著風向排（長邊跟風向平行）
+  for (let i = 0, tries = 0; i < (V2 ? 110 : 60) && tries < (V2 ? 6000 : 3000); tries++) {
+    const a = V2 ? 5 + Math.floor(R2() * 8) : 0, b2 = V2 ? 3 + Math.floor(R2() * 4) : 0;
+    const w = V2 ? (windX ? a : b2) : ri(3, 6), h = V2 ? (windX ? b2 : a) : ri(2, 4), c = ri(4, W - (V2 ? 16 : 10)), r = ri(4, H - (V2 ? 14 : 8));
     let ok = true;
     for (let y = r; y < r + h && ok; y++) for (let x = c; x < c + w; x++) if (occ[y * W + x] || ground[y][x] !== GROUND.sand) { ok = false; break; }
     if (!ok) continue;
-    buildings.push(Object.assign([c, r, w, h, 0, 0], { rock: true, sand: true })); kinds.push('dune'); i++;
+    buildings.push(Object.assign([c, r, w, h, 0, 0], { rock: true, sand: true }, V2 ? { hk: 0.62 } : {})); kinds.push('dune'); i++;
     for (let y = r - 2; y < r + h + 2; y++) for (let x = c - 2; x < c + w + 2; x++) occ[y * W + x] = 1;
   }
 }

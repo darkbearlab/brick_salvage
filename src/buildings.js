@@ -79,7 +79,7 @@ function eachRockVox(E, emit, color) {
     if (gx < 0 || gz < 0 || gx >= gw || gz >= gh) return 0;
     const tc = c0 + Math.floor(gx / N), tr = r0 + Math.floor(gz / N);
     const ex = gx === 0 || gx === gw - 1, ez = gz === 0 || gz === gh - 1;
-    return Math.round((2 + rhash(tc, tr) * 1.8) * (E.sand ? 0.5 : 1) / V) - (rhash(gx + c0 * 31, gz + r0 * 17) < 0.35 ? 1 : 0) - (ex && ez ? 3 : ex || ez ? 1 : 0);
+    return Math.round((2 + rhash(tc, tr) * 1.8) * (E.hk ?? (E.sand ? 0.5 : 1)) / V) - (rhash(gx + c0 * 31, gz + r0 * 17) < 0.35 ? 1 : 0) - (ex && ez ? 3 : ex || ez ? 1 : 0);
   };
   const tileL = new Map();
   for (let gx = 0; gx < gw; gx++) for (let gz = 0; gz < gh; gz++) { const k = Math.floor(gx / N) * 64 + Math.floor(gz / N); tileL.set(k, Math.max(tileL.get(k) ?? 0, hc(gx, gz))); }
@@ -156,13 +156,15 @@ function eachMonVox([c0, r0], emit, color) {
 // 半埋（E.sink 層埋在沙裡：下面那幾排不蓋，整棟往下移）、傾斜（E.lean = [每往上 1 格往旁邊偏幾格]；只有外觀，碰撞還是原本那幾格）、
 //   沙丘（E.sand：岩石的樣子但矮一點、沙色）—— 2026-12-07 沙埋廢城、城郊
 const sandHex = c => { const k = ((c >> 16) & 255) / 104; return col.setRGB(Math.min(1, 0.78 * k), Math.min(1, 0.67 * k), Math.min(1, 0.47 * k), THREE.SRGBColorSpace).getHex(); };
+// 灌木叢（E.leaf，2026-12-07 林道第二版）：岩石的樣子、綠色（E.hk 高度倍數）
+const leafHex = c => { const k = ((c >> 16) & 255) / 104; return col.setRGB(0.2 * k, 0.32 * k, 0.15 * k, THREE.SRGBColorSpace).getHex(); };
 function eachVox(E, emit, color = true) {
-  if (E.sink || E.lean || E.sand) {
+  if (E.sink || E.lean || E.sand || E.leaf) {
     const sk = (E.sink ?? 0) * FLOOR, lx = E.lean?.[0] ?? 0, lz = E.lean?.[1] ?? 0, inner = emit;
     emit = (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
       if (y < sk) return;
       const h = (y - sk + 0.5) * V;
-      inner(tc, tr, gx, y - sk, gz, x + h * lx, h, z + h * lz, E.sand && color ? sandHex(c) : c, roof, S, L - sk);
+      inner(tc, tr, gx, y - sk, gz, x + h * lx, h, z + h * lz, E.sand && color ? sandHex(c) : E.leaf && color ? leafHex(c) : c, roof, S, L - sk);
     };
   }
   if (E.rock) return eachRockVox(E, emit, color);

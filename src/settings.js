@@ -7,6 +7,7 @@ import { dioramaOn, setBloom, setDiorama, setMsaa, setTone } from './post.js';
 import { setHazeLevel } from './haze.js';
 import { setLightsOn } from './lights.js';
 import { setHeightFogOn, setSurface } from './fog.js';
+import { MAPGEN } from './citygen.js';
 import { setPerfPanel } from './perf.js';
 import { padCfg, setPadLayout } from './input.js';
 import { LIVE_VIEWS, VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, turning, view, viewLocked } from './camview.js';
@@ -39,8 +40,8 @@ const save = () => { try { const { dio, ...rest } = S; localStorage.setItem(KEY,
 
 // 戰鬥規則（存在 bricksalvage.rules）：直接改 parts.js 的 BAL，馬上生效；線上模式的規則是伺服器的，不受影響
 const RULES_KEY = 'bricksalvage.rules';
-try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; } catch { /* 用預設 */ }
-function setRule(k, v) { BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks })); } catch { /* 存不了就算了 */ } }
+try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; if (Number.isInteger(r.mapVer) && r.mapVer >= 1 && r.mapVer <= MAPGEN.max) MAPGEN.ver = r.mapVer; } catch { /* 用預設 */ }
+function setRule(k, v) { if (k === 'mapVer') MAPGEN.ver = v; else BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks, mapVer: MAPGEN.ver })); } catch { /* 存不了就算了 */ } }
 
 let shadowNow = -1;
 function apply(k) {
@@ -112,6 +113,7 @@ function render() {
   row('命中判定', BAL.geoHit ? '照模型：打中哪裡就是哪裡，想打不同部位就換武器（狙擊 / 光束打軀幹、霰彈灑很開、垂直飛彈打頭和背部、火焰 / 燒夷彈打腳）' : '舊判定：整台一個圓，部位照攻擊方向的機率抽', [[true, '照模型'], [false, '舊判定']], BAL.geoHit, v => setRule('geoHit', v));
   row('總耐久過半擊毀', '所有部位的耐久加起來只剩一半就擊毀，不管軀幹還剩多少（敵我都算；雜魚只有一條血不影響）。戰鬥中打開時已經低於一半的，再被打中一下就會擊毀', [[true, '開'], [false, '關']], BAL.halfKill, v => setRule('halfKill', v));
   row('交戰距離（試玩）', BAL.longRange ? '只有拼裝連戰：照真實武器的算法拉長：子彈快 1.5 倍、射程約 2.3 倍（機槍 50 格、狙擊 100 格）、頭部鎖定 3 倍（一樣要看得到）。下一場開始生效' : '只有拼裝連戰：原本的距離（機槍 22 格、頭部鎖定 24～51 格）。下一場開始生效', [[true, '拉長'], [false, '原本']], BAL.longRange, v => setRule('longRange', v));
+  row('地圖版本', '只有拼裝連戰的市區 / 野外地圖：1 = 第一版、2 = 第一輪評審後改的、3 = 第二輪評審後改的（同一個種子、不同版本可以比較）。下一場開始生效', Array.from({ length: MAPGEN.max }, (_, i) => [i + 1, `v${i + 1}`]), MAPGEN.ver, v => setRule('mapVer', v));
   row('來襲標記', BAL.threatMarks ? '只有拼裝連戰：追你的飛彈、會打到你的火箭和加農砲彈跟著畫記號 + 幾秒會到；砲擊標落點和倒數；火箭 / 加農砲響一聲、砲擊有來襲警報' : '只有拼裝連戰：不畫（飛彈還是有方向箭頭和警示條）', [[true, '開'], [false, '關']], BAL.threatMarks, v => setRule('threatMarks', v));
   const sep5 = document.createElement('div'); sep5.className = 'ssep'; body.appendChild(sep5);
   row('手把按鍵配置', padCfg.layout === 'nintendo' ? 'A（確認 / 互動）在右、B（取消）在下；Y 在左 = 切左邊武器、X 在上 = 切右邊' : 'A（確認 / 互動）在下、B（取消）在右；X 在左 = 切左邊武器、Y 在上 = 切右邊', [['xbox', 'Xbox'], ['nintendo', '任天堂']], padCfg.layout, v => setPadLayout(v));

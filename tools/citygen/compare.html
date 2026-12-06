@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>地圖版本比較</title>
+<style>
+  body { margin: 0; background: #0b0d12; color: #cfd6e0; font: 13px/1.5 "Segoe UI", "Microsoft JhengHei", sans-serif; }
+  header { padding: 12px 16px; position: sticky; top: 0; background: #0b0d12ee; z-index: 2; border-bottom: 1px solid #222a36; }
+  header input { width: 70px; background: #151a22; color: #cfd6e0; border: 1px solid #2a3442; padding: 2px 6px; }
+  header button { background: #1e2633; color: #cfd6e0; border: 1px solid #2a3442; padding: 2px 10px; cursor: pointer; }
+  table { border-collapse: collapse; margin: 8px 16px 40px; }
+  td, th { padding: 6px 8px; vertical-align: top; }
+  th { text-align: left; color: #8fa0b8; font-weight: 600; }
+  td.name { width: 120px; }
+  td.name b { display: block; font-size: 15px; color: #e8edf4; }
+  canvas { display: block; image-rendering: pixelated; border: 1px solid #222a36; }
+  .st { color: #7d8a9c; font-size: 12px; white-space: pre; }
+  .notes { max-width: 1100px; margin: 0 16px; color: #9aa8bb; }
+</style>
+</head>
+<body>
+<header>
+  地圖版本比較（拼裝連戰的市區 / 野外地圖）：同一個種子在每個版本長怎樣。虛線框 = 作戰區域（空氣牆）。
+  種子位移 <input id="off" type="number" value="0"> <button id="go">重畫</button>
+  <span style="color:#7d8a9c">（每種骨架預設用一個代表的種子；位移 1 = 換下一個同骨架的種子）</span>
+</header>
+<div class="notes" id="notes"></div>
+<table id="tb"></table>
+<script type="module">
+import { GROUND, LAYOUTS, LAYOUT_NAMES, MAPGEN, cityMap, layoutOf } from '../../src/citygen.js';
+const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#8a8278', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434', [GROUND.water]: '#1e4256', [GROUND.sand]: '#a89670', [GROUND.track]: '#6e5a42', [GROUND.rock]: '#7a5e4a', [GROUND.cliff]: '#3a2820', [GROUND.woods]: '#16260f', [GROUND.forest]: '#33482a' };
+const KC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [230, 225, 210], container: [150, 100, 80], shack: [150, 120, 90], boulder: [110, 84, 66], dune: [196, 176, 126], cabin: [140, 100, 60], hall: [160, 110, 70], sawmill: [120, 120, 110], logs: [130, 90, 50], casino: [110, 80, 160], resort: [150, 170, 220], motel: [190, 130, 100], garage: [130, 130, 130], chapel: [230, 220, 210], gas: [210, 80, 60], thicket: [60, 110, 50], rubble: [150, 130, 100], wreck: [170, 120, 80], pylon: [220, 60, 200], kiosk: [240, 240, 120], barrier: [200, 200, 190], crane: [240, 160, 40], highway: [120, 120, 130] };
+const S = 2;
+// 每種骨架的代表種子（照 layoutOf 找第 off 個）
+function seedOf(L, off) { let n = 0; for (let s = 1; s < 5000; s++) if (layoutOf(s) === L && n++ === off) return s; return 1; }
+function draw(M) {
+  const cv = document.createElement('canvas'), { W, H } = M; cv.width = W * S; cv.height = H * S;
+  const g = cv.getContext('2d');
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { g.fillStyle = GC[M.ground[r][c]] ?? (M.grid[r][c] === '#' ? '#20242c' : '#f0f'); g.fillRect(c * S, r * S, S, S); }
+  M.buildings.forEach((b, i) => {
+    const [c, r, w, h, f] = b, k = M.kinds[i], [R, G0, B] = KC[k] ?? [200, 0, 200], m = 0.55 + Math.min(1, (f || 1) / 12) * 0.6;
+    g.fillStyle = `rgb(${R * m | 0},${G0 * m | 0},${B * m | 0})`; g.fillRect(c * S, r * S, w * S, h * S);
+  });
+  for (const p of M.props) if (p.type === 'tree') { g.fillStyle = '#2c4a26'; g.fillRect(p.c * S, p.r * S, S, S); }
+  const Z = M.combat; g.strokeStyle = 'rgba(255,220,120,.8)'; g.setLineDash([4, 3]); g.strokeRect(Z.x * S + 0.5, Z.y * S + 0.5, Z.w * S, Z.h * S);
+  // 區域外面壓暗
+  g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(0, 0, W * S, Z.y * S); g.fillRect(0, (Z.y + Z.h) * S, W * S, (H - Z.y - Z.h) * S); g.fillRect(0, Z.y * S, Z.x * S, Z.h * S); g.fillRect((Z.x + Z.w) * S, Z.y * S, (W - Z.x - Z.w) * S, Z.h * S);
+  return cv;
+}
+function render() {
+  const off = Math.max(0, +document.getElementById('off').value || 0), tb = document.getElementById('tb');
+  tb.innerHTML = '<tr><th></th>' + Array.from({ length: MAPGEN.max }, (_, i) => `<th>v${i + 1}${i + 1 === MAPGEN.ver ? '（目前預設）' : ''}</th>`).join('') + '</tr>';
+  for (const L of LAYOUTS) {
+    const seed = seedOf(L, off), tr = document.createElement('tr');
+    tr.innerHTML = `<td class="name"><b>${LAYOUT_NAMES[L]}</b>${L}<br>種子 ${seed}<br><a href="index.html?layout=${L}&seed=${seed}" style="color:#7fb0ff">預覽頁</a>・<a href="../../?city=${seed}" style="color:#7fb0ff">進遊戲</a></td>`;
+    for (let v = 1; v <= MAPGEN.max; v++) {
+      const td = document.createElement('td'), M = cityMap(seed, { layout: L, ver: v }), s = M.stats;
+      td.appendChild(draw(M));
+      const st = document.createElement('div'); st.className = 'st';
+      st.textContent = `建築 ${M.buildings.length}・佔地 ${s.builtPct}%・走得到 ${s.reachCells}${s.connected ? '' : `・被圍住 ${s.strandedPct}%`}・死角 ${s.deadPct}%`;
+      td.appendChild(st); tr.appendChild(td);
+    }
+    tb.appendChild(tr);
+  }
+}
+document.getElementById('go').onclick = render;
+fetch('versions.md').then(r => r.ok ? r.text() : '').then(t => { if (t) document.getElementById('notes').innerHTML = '<pre style="white-space:pre-wrap;font:inherit">' + t.replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;') + '</pre>'; });
+render();
+</script>
+</body>
+</html>

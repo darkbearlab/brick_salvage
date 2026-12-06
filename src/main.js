@@ -56,6 +56,7 @@ import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
+import { setSky } from './sky.js';
 
 const $ = id => document.getElementById(id);
 
@@ -135,6 +136,7 @@ function resetWorld(map = null) {
   setPropLayer(0);
   applyLight(false, want.terrain);
   scene.background.setHex(want.layers ? 0x000000 : 0x0b0d12);   // 遠征：地圖外面跟沒去過的地方一樣全黑
+  setSky(want.city ? want.layout : null);   // 市區 / 野外：每種骨架一片天空和對應的光線（sky.js）；其他地圖還原
   hideMinimap(); $('thWave').classList.add('hidden');
   fogOff();
   for (const b of blips) b.visible = false;

@@ -5,6 +5,7 @@
 // 區域（zones）：把地圖切成 3 × 2 塊，離出發點越遠 depth 越高；每個區域放幾支小隊（sites）
 import { fillBlocks, rng, streetCuts } from './mapgen.js';
 import { cityGameMap } from './cityart.js';
+import { MAPGEN } from './citygen.js';
 
 export function genBlocks(seed = Math.floor(Math.random() * 1e9), { W = 96, H = 72 } = {}) {
   const R = rng(seed * 5 + 77), BORDER = 2;
@@ -194,8 +195,9 @@ function arenaOnce(T) {
 }
 const thCache = new Map();
 export function theseusMap(id) {
-  let A = thCache.get(id);
-  if (!A) { if (thCache.size > 24) thCache.clear(); const D = thMapDef(id); A = D.city ? cityGameMap(D.seed) : theseusArena(D); A.id = `theseus-${id}`; thCache.set(id, A); }
+  const D0 = thMapDef(id), key = D0?.city ? `${id}|v${MAPGEN.ver}` : id;   // 市區：照地圖版本（citygen.js MAPGEN）分開存
+  let A = thCache.get(key);
+  if (!A) { if (thCache.size > 24) thCache.clear(); const D = D0; A = D.city ? cityGameMap(D.seed) : theseusArena(D); A.id = `theseus-${key}`; thCache.set(key, A); }
   return A;
 }
 

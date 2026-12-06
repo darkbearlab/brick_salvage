@@ -65,7 +65,7 @@ import { GROUND, cityMap } from '../../src/citygen.js';
 const $ = id => document.getElementById(id), cv = $('cv'), x = cv.getContext('2d');
 const base = document.createElement('canvas'), bx = base.getContext('2d');
 const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434', [GROUND.water]: '#1e4256', [GROUND.sand]: '#a89670', [GROUND.track]: '#6e5a42', [GROUND.rock]: '#7a5e4a', [GROUND.cliff]: '#4a3428', [GROUND.woods]: '#1c3018', [GROUND.forest]: '#33482a' };
-const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156], container: [150, 100, 80], shack: [150, 120, 90], boulder: [120, 90, 70], dune: [190, 170, 120], cabin: [140, 100, 60], hall: [160, 110, 70], sawmill: [120, 120, 110], logs: [130, 90, 50], casino: [90, 70, 130], resort: [150, 170, 220], motel: [190, 130, 100], garage: [130, 130, 130], chapel: [230, 220, 210], gas: [200, 80, 60] };
+const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156], container: [150, 100, 80], shack: [150, 120, 90], boulder: [120, 90, 70], dune: [190, 170, 120], cabin: [140, 100, 60], hall: [160, 110, 70], sawmill: [120, 120, 110], logs: [130, 90, 50], casino: [90, 70, 130], resort: [150, 170, 220], motel: [190, 130, 100], garage: [130, 130, 130], chapel: [230, 220, 210], gas: [200, 80, 60], thicket: [60, 110, 50], rubble: [150, 130, 100], wreck: [170, 120, 80], pylon: [220, 60, 200], kiosk: [240, 240, 120], barrier: [200, 200, 190], crane: [240, 160, 40] };
 const ZN = { downtown: '市中心', midtown: '市區', residential: '住宅', industrial: '工業', monument: '圓環的紀念碑', highway: '高架道路（一段）' };
 let M = null, mode3d = true, showDead = false, wrecked = new Set(), blocked = null;
 const S = 6, FH = 3.5;   // 一格幾像素、一層樓往上幾像素（斜視）
@@ -229,7 +229,8 @@ addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
 const LAY = new URLSearchParams(location.search).get('layout');   // ?layout=canyon：固定骨架
-function gen(seed) { M = cityMap(seed, LAY ? { layout: LAY } : {}); wrecked = new Set(); $('seed').value = seed; render(); if (drive.on) startDrive(); }
+const VER = +new URLSearchParams(location.search).get('v') || undefined;   // ?v=1：地圖版本（citygen.js MAPGEN）
+function gen(seed) { M = cityMap(seed, { ...(LAY ? { layout: LAY } : {}), ...(VER ? { ver: VER } : {}) }); wrecked = new Set(); $('seed').value = seed; render(); if (drive.on) startDrive(); }
 $('go').onclick = () => gen(+$('seed').value || 1);
 $('rnd').onclick = () => gen(Math.floor(Math.random() * 1e6));
 $('v2d').onclick = () => { mode3d = false; $('v2d').classList.add('on'); $('v3d').classList.remove('on'); render(); };
