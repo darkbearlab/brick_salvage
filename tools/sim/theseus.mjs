@@ -428,8 +428,8 @@ function fight(R, c) {
   const me = spawnEnemy(dummy, T.loadoutOf(R), MAP.start ?? { x: waves ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
   const O = obj ? startObjective(obj, MAP, me, c.waves) : null, post = O ? e => objPost(O, e, reds) : null;
-  const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });
-  c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
+  const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, MAP.foeSpots?.[i] ?? { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });   // 市區王牌戰：cityart.js foeSpots
+  c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), MAP.foeSpots?.[(c.aces.length + i) % MAP.foeSpots.length] ?? { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
   let t = 0;
   const spawn = (g, used) => {
     const pts = groupSpots(me, g, openAt, used), S = { wave: true, hunt: true, awake: true, members: [], x: pts[0]?.x, z: pts[0]?.z };

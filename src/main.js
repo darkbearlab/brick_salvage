@@ -247,11 +247,12 @@ function thFight(c) {
   setHalfBase(player); dropIn(player);
   if (obj) TH.obj = startObjective(obj, theseusMap(c.map), at, c.waves);
   thAuto(TH.auto);
+  const FS = theseusMap(c.map).foeSpots;   // 市區的王牌戰（2026-12-07）：對手站在往市中心那邊的路上（cityart.js）
   c.aces.forEach((P, i) => {
-    const e = spawnEnemy(player, P, { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { colors: TH_COLORS[(R.kills + i) % TH_COLORS.length] });
+    const e = spawnEnemy(player, P, FS?.[i] ?? { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { colors: TH_COLORS[(R.kills + i) % TH_COLORS.length] });
     setHalfBase(e);
   });
-  c.grunts.forEach((k, i) => spawnEnemy(player, gruntOf(k), { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { grunt: true }));
+  c.grunts.forEach((k, i) => spawnEnemy(player, gruntOf(k), FS?.[(c.aces.length + i) % FS.length] ?? { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { grunt: true }));
   showHud();
   initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
   toast(obj ? `STAGE ${R.stage} · ${OBJ_KINDS[obj].en}` : waves ? `STAGE ${R.stage}` : `STAGE ${R.stage} · ${c.aces.map(p => p.name).join(' + ')}`);   // 2026-12-06：波次 / 場次提示用英文

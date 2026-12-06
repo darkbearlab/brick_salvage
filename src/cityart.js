@@ -11,7 +11,7 @@ import { HEADLESS, UNIT_BOX } from './core.js';
 import { GROUND, cityMap } from './citygen.js';
 
 const hash = (c, r, s = 0) => { const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
-const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0 };
+const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0, container: () => 0 };
 
 const START_IN = 16;   // 出發點離作戰區域邊界幾格
 export function cityGameMap(seed = 1) {
@@ -38,7 +38,7 @@ export function cityGameMap(seed = 1) {
   //   找離那一點最近的車道（不是建築、不是分隔島）；面向市中心（map.startYaw）
   const [cx, cy] = M.center, k = Math.floor(hash(seed, 7, 3) * 4), sx = k & 1 ? Z.x + Z.w - START_IN : Z.x + START_IN, sy = k & 2 ? Z.y + Z.h - START_IN : Z.y + START_IN;
   let best = null, bd = Infinity;
-  for (let r = Math.max(Z.y + 6, sy - 30); r <= Math.min(Z.y + Z.h - 7, sy + 30); r++) for (let c = Math.max(Z.x + 6, sx - 30); c <= Math.min(Z.x + Z.w - 7, sx + 30); c++) {
+  for (let r = Z.y + 6; r <= Z.y + Z.h - 7; r++) for (let c = Z.x + 6; c <= Z.x + Z.w - 7; c++) {   // 整個作戰區域找最近的（港區的角落可能在海上）
     if (M.grid[r][c] !== '.' || M.ground[r][c] !== GROUND.road) continue;
     let ok = true;
     for (let dr = -2; dr <= 2 && ok; dr++) for (let dc = -2; dc <= 2 && ok; dc++) if (M.grid[r + dr]?.[c + dc] !== '.') ok = false;   // 周圍 5 × 5 都空（機體寬 1.7 格）
@@ -48,6 +48,17 @@ export function cityGameMap(seed = 1) {
   const [bc, br] = best ?? [cx, cy + M.roundabouts[0].R + 3];
   map.start = { x: bc + 0.5 - W / 2, z: br + 0.5 - H / 2 };
   map.startYaw = Math.atan2(cx - bc, cy - br);
+  // 王牌戰（2026-12-07：王牌戰也改在市區）：對手在出發點往市中心 55% 的地方，附近的路上找 8 個站得住、彼此隔 5 格的點
+  const fx = bc + (cx - bc) * 0.55, fy = br + (cy - br) * 0.55, spots = [], cands = [];
+  for (let r = Z.y + 6; r <= Z.y + Z.h - 7; r++) for (let c = Z.x + 6; c <= Z.x + Z.w - 7; c++) {
+    if (M.grid[r][c] !== '.' || Math.abs(c - fx) > 40 || Math.abs(r - fy) > 40) continue;
+    let ok = true;
+    for (let dr = -2; dr <= 2 && ok; dr++) for (let dc = -2; dc <= 2 && ok; dc++) if (M.grid[r + dr]?.[c + dc] !== '.') ok = false;
+    if (ok) cands.push([c, r, Math.hypot(c - fx, r - fy)]);
+  }
+  cands.sort((a, b) => a[2] - b[2]);
+  for (const [c, r] of cands) { if (spots.length >= 8) break; if (spots.every(q => Math.hypot(q[0] - c, q[1] - r) >= 5)) spots.push([c, r]); }
+  map.foeSpots = spots.map(([c, r]) => ({ x: c + 0.5 - W / 2, z: r + 0.5 - H / 2 }));
   return map;
 }
 
@@ -192,7 +203,7 @@ function cityClutter(M) {
 }
 
 // ---------- 作戰區域外面：便宜的方塊城市 ----------
-const ZC = { downtown: 0x9a8a6a, midtown: 0x7c8590, residential: 0x8e7462, industrial: 0x7a8072, monument: 0xc9c3b4 };
+const ZC = { container: 0x7a5a48, downtown: 0x9a8a6a, midtown: 0x7c8590, residential: 0x8e7462, industrial: 0x7a8072, monument: 0xc9c3b4 };
 function decor(M, outside) {
   if (HEADLESS) return [];
   const { W, H } = M, boxes = [];
@@ -213,6 +224,23 @@ function decor(M, outside) {
     box(x, hgt / 2, z, w, hgt, h, col);
     box(x, hgt + 0.04, z, w - 0.3, 0.08, h - 0.3, 0x4a4844);                          // 屋頂
     for (let k = 0; k < f; k++) if (kind !== 'industrial' || k === 0) box(x, k + 0.55, z, w + 0.04, 0.32, h + 0.04, k === 0 ? 0x2a2e34 : 0x30363e);   // 每層一圈窗帶
+  }
+  // 水面（河岸、港區，2026-12-07）：水的格子在遊戲裡是懸空 'v'（地板挖掉）→ 下面鋪一層水；一列一列合併成長條
+  //   橋（路的格子旁邊就是水）和碼頭邊：一道矮護欄（只是外觀，水本來就走不過去）
+  const isW = (c, r) => M.ground[r]?.[c] === GROUND.water;
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    if (!isW(c, r)) continue;
+    let e = c; while (e < W && isW(e, r)) e++;
+    box((c + e) / 2 - W / 2, -0.32, r + 0.5 - H / 2, e - c, 0.06, 1, 0x1e4256);
+    c = e - 1;
+  }
+  for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) {
+    if (isW(c, r) || M.grid[r][c] === '#') continue;
+    const x = c + 0.5 - W / 2, z = r + 0.5 - H / 2, rail = M.ground[r][c] === GROUND.road ? 0x9aa0a6 : 0x6c6a64;
+    if (isW(c, r - 1)) box(x, 0.22, z - 0.45, 1, 0.44, 0.1, rail);
+    if (isW(c, r + 1)) box(x, 0.22, z + 0.45, 1, 0.44, 0.1, rail);
+    if (isW(c - 1, r)) box(x - 0.45, 0.22, z, 0.1, 0.44, 1, rail);
+    if (isW(c + 1, r)) box(x + 0.45, 0.22, z, 0.1, 0.44, 1, rail);
   }
   const mesh = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, boxes.length));
   const m4 = new THREE.Matrix4(), col = new THREE.Color();

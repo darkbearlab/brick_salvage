@@ -4,6 +4,7 @@
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
 import { TH_TERRAINS, thMapDef } from './blockgen.js';
+import { LAYOUT_NAMES, layoutOf } from './citygen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
 import { OBJ_KINDS } from './objectives.js';
 import { GLIDE } from './mech.js';
@@ -90,13 +91,17 @@ function offerHtml() {
 }
 // 小兵戰的一組：部隊、地形、幾波、會出現的兵種和陣型（各波的方向不會先講）
 const powerText = p => `${Math.round(100 * (Number(p) || 0))}%`;   // 0% = 新手、100% = 普通
-const terrainName = map => TH_TERRAINS[thMapDef(map)?.terrain] ?? '';
+// 市區（2026-12-07）：照種子抽到的骨架（citygen.js LAYOUTS）寫在名字和說明裡
+const cityLayout = map => { const D = thMapDef(map); return D?.city ? layoutOf(D.seed) : null; };
+const terrainName = map => { const L = cityLayout(map); return L ? `市區・${LAYOUT_NAMES[L]}` : TH_TERRAINS[thMapDef(map)?.terrain] ?? ''; };
+const LAYOUT_DESC = { core: '中央大圓環、寬大道和整排大樓', river: '一條河橫過市區，只有三座橋；河邊視野開闊', port: '一邊是海：碼頭、貨櫃堆和倉庫，掩體矮、路寬', oldtown: '沒有大道、巷子窄、街區小；轉角遭遇多', grid: '整齊的棋盤路網，一條大道斜穿過去；路口多、視線長' };
+const terrainDesc = map => { const L = cityLayout(map); return L ? `${LAYOUT_DESC[L]}；外圍是空氣牆` : TERRAIN_DESC[thMapDef(map).terrain]; };
 const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有', city: '寬馬路和整排大樓；外圍是空氣牆' };
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
   const O = c.obj && OBJ_KINDS[c.obj];   // 市區的目標戰：達成目標就過關，敵人照時間從入口一批一批進來
   return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}${O ? `・${O.name}` : ''}</b><span>強度 ${powerText(c.power)}・${O ? `每批 ${Math.round(waveUnits(c.waves) / G.length * 10) / 10} 台・定時增援` : `${c.waves.length} 波共 ${waveUnits(c.waves)} 台`}</span></div>
-    <small>${O ? `目標　${O.desc}<br>` : ''}${F.desc}<br>${TERRAIN_DESC[thMapDef(c.map).terrain]}<br>兵種　${names.join('、')}${O ? '' : `<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}`}</small>${rewardHtml(c.reward)}
+    <small>${O ? `目標　${O.desc}<br>` : ''}${F.desc}<br>${terrainDesc(c.map)}<br>兵種　${names.join('、')}${O ? '' : `<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}`}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
 function middleHtml() {

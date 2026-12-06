@@ -14,6 +14,7 @@
 import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
 import { TH_MAPS, TH_WAVE_MAPS, mapKey, thMapId } from './blockgen.js';
+import { layoutOf } from './citygen.js';
 import { OBJ_KINDS } from './objectives.js';
 import { FORCES, SWARM_DENSE, makeWaves, waveUnits } from './thwaves.js';
 
@@ -415,7 +416,10 @@ export function choices(R, rand = Math.random) {
     const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain) ?? a;   // 只剩一種地形（舊地圖封存了）就兩邊都用它，靠部隊和目標分開
     // 市區（2026-12-06）：每一場有一個目標（objectives.js OBJ_KINDS），達成就過關；舊地圖照樣清完每一波；兩邊都是市區時目標不重複
     const kinds = shuffle(Object.keys(OBJ_KINDS), rand), objOf = (key, i) => TH_MAPS[key].city ? kinds[i % kinds.length] : null;
-    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), obj: objOf(key, i), reward: rewards[i] }));
+    // 2026-12-07：兩邊都是市區 → 骨架（citygen.js LAYOUTS）盡量不一樣
+    const seeds = [Math.floor(rand() * 2 ** 31)];
+    for (let k = 0, sd = Math.floor(rand() * 2 ** 31); k < 12; k++, sd = Math.floor(rand() * 2 ** 31)) { seeds[1] = sd; if (!TH_MAPS[a].city || layoutOf(sd) !== layoutOf(seeds[0])) break; }
+    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, seeds[i]), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), obj: objOf(key, i), reward: rewards[i] }));
   }
   for (let n = 0; n < 2; n++) {
     const aces = [];
@@ -424,7 +428,7 @@ export function choices(R, rand = Math.random) {
       const P = draw(fresh.length ? fresh : all);
       seen.add(P.name); aces.push(P);
     }
-    out.push({ kind: 'ace', map: thMapId('ace', Math.floor(rand() * 2 ** 31)), diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)), reward: rewards[n] });
+    out.push({ kind: 'ace', map: thMapId('city', Math.floor(rand() * 2 ** 31)), diff: S.diff, aces, grunts: Array.from({ length: S.grunts }, () => draw(GRUNT_POOL)), reward: rewards[n] });
   }
   return out;
 }

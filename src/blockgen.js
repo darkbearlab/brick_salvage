@@ -114,7 +114,7 @@ export const TH_ARENA = { W: 144, H: 108, side: 46, gap: 5, edge: 4, fill: 0.065
 const TH_WAVE = { ...TH_ARENA, center: 9 };
 export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形', city: '市區' };
 export const TH_MAPS = {
-  ace: { ...TH_ARENA, terrain: 'ace' },
+  ace: { ...TH_ARENA, terrain: 'ace', archived: true },   // 2026-12-07 封存：王牌戰也改在市區（theseus.js choices）；定義留著（舊紀錄、模擬）
   cover: { ...TH_WAVE, terrain: 'cover', archived: true, fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
   chasm: { ...TH_WAVE, terrain: 'chasm', archived: true, fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
   mixed: { ...TH_WAVE, terrain: 'mixed', archived: true, fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },

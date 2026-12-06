@@ -514,8 +514,8 @@ export function updateEnemy(e, dt, player) {
     }
     // 燒夷 / 酸液 / 榴彈：彈道會撞到建築（BAL.lobHitsBuildings）就不丟，換個位置（REALISM_REPORT H3）
     else if (d.kind === 'napalm' && !lobClear(e, d, player.x, player.z)) { t = false; A.spotT = 0; }
-    else if (d.speed / SHOT_TUNE.speedK > 50) {
-      // 狙擊：瞄 0.8 秒（紅色雷射）才開槍
+    else if (d.speed / SHOT_TUNE.speedK > 50 || (e.grunt && /^cannon/.test(d.id ?? ''))) {
+      // 狙擊：瞄 0.8 秒（紅色雷射）才開槍；小兵的加農砲也一樣（2026-12-07 玩家提案：雷射照射警告 → 躲得掉定身那一發）
       if (onTarget && inRange && g.cd <= 0 && g.ammo > 0) { A.snipeT += dt; laserSlot = slot; if (A.snipeT >= 0.8) { t = true; A.snipeT = 0; } }
       else A.snipeT = Math.max(0, A.snipeT - dt);
     } else if (d.interval >= 1) t = onTarget && inRange && Math.random() < dt * 1.2 / DF.rest;
