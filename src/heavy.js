@@ -29,6 +29,18 @@ export const HEAVY = {
   //   小兵血量 ×0.35、傷害 ×0.2（武器還是制式版，只是打得輕）；場上剩 left 台就放下一波（原本 1）、同時最多 cap 台（原本 8）
   //   台數在 theseus.js STAGES（約 3 倍）；模擬：同時約 9 台、每分鐘擊毀約 40（原本 4 台、20～25），失去耐久跟原本差不多
   swarm: { hpMul: 0.35, dmgK: 0.2, left: 4, cap: 18 },
+  // 拉長交戰距離（2026-12-06 試玩，只有拼裝連戰：applySwarm 裡、BAL.longRange 開著才套；設定「交戰距離（試玩）」可以關）
+  //   照真實的算法：有效射程 ≈ 彈速 × √(2 × 半個機身 / 目標加速度)（子彈飛的這段時間，目標臨時加速偏開超過半個機身就打不中）
+  //   → 子彈再快 1.5 倍（機槍 72 → 108 格/秒 ≈ 380 公尺/秒），射程約 ×2.3（機槍 22 → 50 格），頭部鎖定 ×3（原本新數值 ×1.5）
+  //   霰彈、火焰、近戰維持短距（真的霰彈槍、火焰噴射器也只有 40 公尺上下）
+  long: {
+    shotK: 1.5,   // 子彈、光束速度（疊在 bulletSpeedK 上）
+    reachK: { mg: 2.3, autocannon: 2.3, acidcannon: 2.3, plasma: 2.3, beam: 2.3, sniper: 2.7, cannon: 2.5, shotgun: 1.4 },   // 直射武器射程倍率（低階 _l 照制式版）；沒列的直射武器 2.3
+    flyK: 2,      // 飛彈、火箭、分裂飛彈、垂直飛彈（燃料）：飛行時間 ×2
+    rangeK: { vmissile: 2, napalm: 1.6, acid_l: 1.6, glauncher: 1.8, demo: 1.3, mortar: 2, mortar_l: 2, howitzer: 2, pulse: 2.5 },   // 有 range 欄位的（拋射、垂直飛彈、脈衝）
+    lockK: 3,     // 頭部鎖定距離（取代 lockRangeK）：16～34 格 → 48～102 格；一樣要看得到（長距鎖定頭照舊）
+    wantK: 2.4,   // 射擊型的理想交戰距離（取代 wantK 1.6）
+  },
 };
 
 // 雜魚重整（新數值）：照射程分
@@ -125,6 +137,20 @@ export function applySwarm() {
   set(AI_TUNE, 'gruntDmgK', HEAVY.swarm.dmgK);
   set(WAVE, 'left', HEAVY.swarm.left);
   set(WAVE, 'cap', HEAVY.swarm.cap);
+  if (BAL.longRange) applyLong();
+}
+function applyLong() {
+  const L = HEAVY.long, base = id => String(id).replace(/_l$/, '');
+  for (const [id, d] of Object.entries(WEAPONS)) {
+    if (d.kind === 'bullet' || d.kind === 'beam') {
+      const k = L.reachK[id] ?? L.reachK[base(id)] ?? 2.3;
+      set(d, 'speed', d.speed * L.shotK); set(d, 'life', d.life * k / L.shotK);
+    } else if (d.kind === 'missile' || d.kind === 'rocket' || d.kind === 'split' || d.kind === 'vmissile') set(d, 'life', d.life * L.flyK);
+    if (d.range != null && (L.rangeK[id] ?? L.rangeK[base(id)])) set(d, 'range', d.range * (L.rangeK[id] ?? L.rangeK[base(id)]));
+  }
+  set(SHOT_TUNE, 'speedK', SHOT_TUNE.speedK * L.shotK);   // AI 認狙擊槍用原本的速度
+  for (const h of Object.values(HEADS)) if (h.lockRange) set(h, 'lockRange', h.lockRange * L.lockK / HEAVY.lockRangeK);
+  set(AI_TUNE, 'wantK', L.wantK);
 }
 let swarmOn = false;
 export function clearHeavy() {

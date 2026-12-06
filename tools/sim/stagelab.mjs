@@ -30,6 +30,7 @@ const { OBJ, objEnemyPost, objPost, startObjective, stepObjective } = await impo
 // --objset capT=14,gap=15：試目標戰的數值（objectives.js OBJ）
 if (args.objset) for (const kv of String(args.objset).split(',')) { const [k, v] = kv.split('='); if (k in OBJ) OBJ[k] = +v; }
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
+if (args.short) (await import('../../src/parts.js')).BAL.longRange = false;   // --short：原本的交戰距離（2026-12-06 拉長試玩之前）
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 // --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
 if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });

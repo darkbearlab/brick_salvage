@@ -267,7 +267,7 @@ for (const k in WEAPONS) WEAPONS[k].hit = HIT_PROF[k.replace(/_l$/, '')] ?? {};
 export const fcsOn = m => !!m && (m.isPlayer || BAL.fcsAI === true || (BAL.fcsAI === 'ace' && !m.grunt));
 // geoHit：命中判定照模型（hitbox.js）：子彈有上下方向、打中哪塊方塊就算哪個部位；false = 舊判定（一個圓 + 照方向的機率表）。設定「命中判定」
 // halfKill：總耐久（所有部位加總）只剩一半就擊毀，不管軀幹還剩多少；雜魚、蟲子只有一條血不受影響，據點戰的大本營除外。設定「總耐久過半擊毀」
-export const BAL = { geoHit: true, halfKill: false, headLockDmg: false, fcsAI: false, fcsPassive: false, lockHold: 0, lockHeat: 0.4, missilePerLock: false, missileTurnK: 1, bldByWeapon: true, lobHitsBuildings: true, massMove: true, massImpulse: true, hullFacing: true, wallLockK: 2, relock: 'during', staggerAccum: false, staggerDecay: 0.6, missileK: 0.8, lanceMode: 'dash', lanceIgnite: null, thrustT: 0.4, clearAheadK: 1, lanceWallK: 1 };   // 武器 id（戰鬥紀錄用；低階版是自己的 id）
+export const BAL = { longRange: true, geoHit: true, halfKill: false, headLockDmg: false, fcsAI: false, fcsPassive: false, lockHold: 0, lockHeat: 0.4, missilePerLock: false, missileTurnK: 1, bldByWeapon: true, lobHitsBuildings: true, massMove: true, massImpulse: true, hullFacing: true, wallLockK: 2, relock: 'during', staggerAccum: false, staggerDecay: 0.6, missileK: 0.8, lanceMode: 'dash', lanceIgnite: null, thrustT: 0.4, clearAheadK: 1, lanceWallK: 1 };   // 武器 id（戰鬥紀錄用；低階版是自己的 id）
 export const HP_MUL = 1.35;
 
 // ---------- 敵人的主題（派系） ----------
