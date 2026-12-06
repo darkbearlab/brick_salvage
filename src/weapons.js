@@ -252,11 +252,13 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
   }
 }
 
-function shotMesh(color, w, len) {
+// thin（2026-12-06）：一般子彈的曳光縮細（發光殼 1.6 → 0.9 倍、芯 0.7 → 0.4 倍）：平視追尾離得近，不用那麼粗；光束、狙擊照舊顯眼。只是外觀，判定不變
+function shotMesh(color, w, len, thin = false) {
   if (HEADLESS) return VOID;
   const g = new THREE.Group();
   const glow = new THREE.Mesh(UNIT_BOX, glowMat(color)), core = new THREE.Mesh(UNIT_BOX, CORE_MAT);
-  glow.scale.set(w * 1.6, w * 1.6, len); core.scale.set(w * 0.7, w * 0.7, len * 0.8);
+  const gk = thin ? 0.9 : 1.6, ck = thin ? 0.4 : 0.7;
+  glow.scale.set(w * gk, w * gk, len); core.scale.set(w * ck, w * ck, len * 0.8);
   g.add(glow, core);
   scene.add(g);
   return g;
@@ -264,8 +266,8 @@ function shotMesh(color, w, len) {
 function spawnShot(m, d, x, y, z, dx, dz, speed, dy = 0) {   // dy：每往前一格上升多少
   const enemy = !m.isPlayer, beam = d.kind === 'beam';
   const color = d.shotHex ?? (beam ? DMG_TYPES.energy.hex : enemy ? 0xff3a30 : d === WEAPONS.sniper ? 0xfff0c0 : 0xffd070);
-  const len = beam ? 1.1 : d === WEAPONS.sniper ? 1.6 : (d.size ?? 0.1) * (enemy ? 2.5 : 6);
-  const g = shotMesh(color, d.size ?? 0.1, len);
+  const len = beam ? 1.1 : d === WEAPONS.sniper ? 1.6 : (d.size ?? 0.1) * (enemy ? 2.5 : 4);   // 玩家的曳光：粗細的 6 → 4 倍長
+  const g = shotMesh(color, d.size ?? 0.1, len, !beam && d !== WEAPONS.sniper);
   g.position.set(x, y, z); g.rotation.set(-Math.atan(dy), Math.atan2(dx, dz), 0, 'YXZ');
   if (G.tap) G.tap('sh', d.id, m.team, x, y, z, dx, dz, speed, d.life * d.speed / speed, m.isPlayer ? 1 : 0);   // 線上伺服器：客戶端畫一顆純外觀的（ghostShot）
   shots.push({ kind: 'bullet', g, wid: d.id, owner: m, team: m.team, x, y, z, dx, dz, dy, fresh: true, speed, life: d.life * d.speed / speed, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m) * powerDmgK(m, d), power: d.dmg, kb: d.kb, type: d.type, trail: d.trail, heavy: d.heavy, splash: d.splash, corrode: d.corrode });
@@ -274,9 +276,10 @@ function missileMesh(m, d) {
   if (HEADLESS) return VOID;
   const g = new THREE.Group();
   const body = new THREE.Mesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0xd8dce2 }));
-  body.scale.set(d.size, d.size, d.size * 3);
+  const k = d.size * 0.6;   // 2026-12-06：看起來的大小縮到 6 成（判定還是用 d.size）
+  body.scale.set(k, k, k * 3);
   const tip = new THREE.Mesh(UNIT_BOX, glowMat(m.isPlayer ? 0xffa040 : 0xff3a30));
-  tip.scale.set(d.size * 1.2, d.size * 1.2, d.size * 0.8); tip.position.z = d.size * 1.6;
+  tip.scale.set(k * 1.2, k * 1.2, k * 0.8); tip.position.z = k * 1.6;
   g.add(body, tip);
   return g;
 }
@@ -705,8 +708,8 @@ export function ghostShot(wid, team, x, y, z, dx, dz, speed, life, mine) {
   if (!d) return;
   const beam = d.kind === 'beam', enemy = !mine;
   const color = d.shotHex ?? (beam ? DMG_TYPES.energy.hex : enemy ? 0xff3a30 : d === WEAPONS.sniper ? 0xfff0c0 : 0xffd070);
-  const len = beam ? 1.1 : d === WEAPONS.sniper ? 1.6 : (d.size ?? 0.1) * (enemy ? 2.5 : 6);
-  const g = shotMesh(color, d.size ?? 0.1, len);
+  const len = beam ? 1.1 : d === WEAPONS.sniper ? 1.6 : (d.size ?? 0.1) * (enemy ? 2.5 : 4);   // 玩家的曳光：粗細的 6 → 4 倍長
+  const g = shotMesh(color, d.size ?? 0.1, len, !beam && d !== WEAPONS.sniper);
   g.position.set(x, y, z); g.rotation.y = Math.atan2(dx, dz);
   shots.push({ kind: 'bullet', ghost: true, g, wid, team, x, y, z, dx, dz, speed, life, heavy: d.heavy, trail: d.trail });
   muzzleFx(x, y, z, dx, dz, mzStyle(d), d.shotHex ?? (beam ? DMG_TYPES.energy.hex : d.heavy ? 0xffc060 : enemy ? 0xff6040 : 0xffd070));
@@ -884,9 +887,9 @@ function stepMissile(s, i, dt) {
 }
 function trail(s) {
   const l = Math.hypot(s.vx, s.vy, s.vz) || 1;
-  flame(s.x - s.vx / l * 0.2, s.y - s.vy / l * 0.2, s.z - s.vz / l * 0.2, -s.vx / l * 0.3, -s.vz / l * 0.3, 'rocket');
-  // 固體火箭的煙：白色、濃、留得久、慢慢變大變灰（2026-12-06 仿真實；以前是很快散掉的灰煙）
-  if (Math.random() < 0.75) spawnPuff({ x: s.x, y: s.y, z: s.z, vx: R(-0.15, 0.15), vy: R(0.1, 0.35), vz: R(-0.15, 0.15), life: R(1.4, 2.3), s: R(0.2, 0.34), c0: 0xf2f2ee, c1: 0x9c9ea0, drag: 1.4 });
+  flame(s.x - s.vx / l * 0.12, s.y - s.vy / l * 0.12, s.z - s.vz / l * 0.12, -s.vx / l * 0.3, -s.vz / l * 0.3, 'rocket', 0.7);
+  // 固體火箭的煙：白色、留得久、慢慢變大變灰（2026-12-06 仿真實）；同一天再縮到 7 成、少冒一點（0.75 → 0.5），平視追尾不用那麼顯眼
+  if (Math.random() < 0.5) spawnPuff({ x: s.x, y: s.y, z: s.z, vx: R(-0.12, 0.12), vy: R(0.08, 0.25), vz: R(-0.12, 0.12), life: R(1.1, 1.8), s: R(0.14, 0.24), c0: 0xe6e6e2, c1: 0x9c9ea0, drag: 1.4 });
 }
 
 function kill(i) { const s = shots[i]; scene.remove(s.g); if (s.mark) { scene.remove(s.mark); s.mark.material.dispose(); } shots.splice(i, 1); }
