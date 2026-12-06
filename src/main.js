@@ -39,7 +39,7 @@ import { CHIPS, DEVICES, hasChip, smokeHides, techName } from './tech.js';
 import { clearDevices, deviceReady, updateDeviceCd, updateDevices, useDevice } from './devices.js';
 import { clearStatus, updateStatus } from './status.js';
 import { closeReasm, openReasm, reasmActive, renderReasm, updateReasm } from './reasm.js';
-import { ARMORS, DMG_TYPES, ELITES, ENEMY_PRESETS, NEW_ACES, GRUNTS, GRUNTS_LOW, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, SQUADS, WEAPONS, gruntOf, loadLoadout, randomGrunt, randomLoadout, canEnter, pickEntry, REINFORCE_ENTRIES } from './parts.js';
+import { ARMORS, BAL, DMG_TYPES, ELITES, ENEMY_PRESETS, NEW_ACES, GRUNTS, GRUNTS_LOW, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, SQUADS, WEAPONS, gruntOf, loadLoadout, randomGrunt, randomLoadout, canEnter, pickEntry, REINFORCE_ENTRIES } from './parts.js';
 import { clearPickups, pickups, restorePickups, spawnPickup, stashPickups, updatePickups } from './pickups.js';
 import { drawFcs, drawSensors, sensorView, sensors, setSensorsVisible, updateSensors } from './sensors.js';
 import { closeGarage, garage, openGarage } from './garage.js';
@@ -52,6 +52,7 @@ import { setPilot } from './pilot.js';
 import { OLD_VIEW_FX, flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
+import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
@@ -2201,6 +2202,7 @@ function step(t) {
 
   if (playing && !watching) updateHud();
   updateLockWarn(raw, player, playing && !watching && !garage.open && !G.paused && !panelOpen() && MODE.name !== 'menu');   // 被鎖定警示
+  updateThreats(raw, player, BAL.threatMarks && MODE.name === 'theseus' && playing && !watching && !garage.open && !G.paused && !panelOpen());   // 來襲標記（threatmark.js）
   updateAimCursor(shoulder && !flatView() && player.alive && !G.paused && !panelOpen() && !settingsOpen());
   updateReticle(playing && !watching && player.alive && !garage.open && !G.paused && !panelOpen() && input.source === 'mouse' && MODE.name !== 'menu');
   if (MODE.name === 'endless') updateEndlessHud();

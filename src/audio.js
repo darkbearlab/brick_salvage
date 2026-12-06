@@ -75,7 +75,9 @@ export const sfx = {
   lockWarn() { tone('square', 1050, 1050, 0.05, 0.045); },          // 被鎖定中：嗶（越鎖越快）
   lockedWarn() { tone('square', 1350, 1350, 0.06, 0.055); },        // 已被鎖定：高一點的嗶
   missileWarn() { tone('sawtooth', 1600, 1100, 0.09, 0.06); },      // 飛彈追過來
-  laserWarn() { tone('triangle', 2300, 1900, 0.035, 0.05); },      // 被雷射照到（狙擊蓄力中）：細的高音顫
+  laserWarn() { tone('triangle', 2300, 1900, 0.035, 0.05); },
+  shellWarn() { tone('square', 1900, 2600, 0.05, 0.05); },          // 來襲標記：火箭 / 加農砲朝你飛來（一聲短促上揚）
+  incomingWarn() { tone('sine', 740, 740, 0.22, 0.07); setTimeout(() => tone('sine', 520, 520, 0.3, 0.07), 240); },   // 來襲標記：砲擊落在你附近（低沉的兩聲警報，像 C-RAM）      // 被雷射照到（狙擊蓄力中）：細的高音顫
   deploy() { tone('square', 220, 520, 0.12, 0.08); noise(0.14, 0.22, 1600, 1.5); },
   stow() { tone('square', 480, 200, 0.1, 0.07); noise(0.1, 0.18, 1400, 1.5); },
   alarm() { tone('square', 880, 880, 0.16, 0.07); setTimeout(() => tone('square', 660, 660, 0.2, 0.07), 180); },

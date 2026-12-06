@@ -439,7 +439,7 @@ function lobNapalm(m, d, mz, aim, f, slot) {
   // 落點警示圈（榴彈砲）：地上一圈紅色，越接近落地越亮
   let mark = null;
   if (d.mark) { mark = HEADLESS ? VOID : new THREE.Mesh(ZONE_GEO, addMat(0xff3020, 0.12)); mark.rotation.x = -Math.PI / 2; mark.position.set(tx, 0.07, tz); mark.scale.setScalar(d.splash); scene.add(mark); }
-  shots.push({ kind: 'napalm', g, wid: d.id, mark, t: 0, T, owner: m, team: m.team, x: mz.x, y: mz.y, z: mz.z, vx: (tx - mz.x) / T, vz: (tz - mz.z) / T,
+  shots.push({ kind: 'napalm', g, wid: d.id, mark, t: 0, T, tx, tz, born: G.now, owner: m, team: m.team, x: mz.x, y: mz.y, z: mz.z, vx: (tx - mz.x) / T, vz: (tz - mz.z) / T,
     vy: (0.2 - mz.y + 0.5 * LOB_G * T * T) / T, d, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m), power: d.dmg, kb: 0.6, type: 'chemical', splash: d.splash });
   muzzleFx(mz.x, mz.y, mz.z, f.x, f.z, 'lob', acid ? 0xb8ff58 : 0xffb050);
   fireDust(m, f, 1);   // 拋射：往上竄的火 + 煙
