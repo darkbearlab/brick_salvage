@@ -8,6 +8,8 @@ import { packUnits } from './heavy.js';
 import { slotBroken } from './mech.js';
 import { SQUADS } from './parts.js';
 
+// 弱小兵海（2026-12-05 denseSoft：數量約 3 倍、傷害 ×0.2、剩 4 台放下一波、同時最多 18 台）開不開；2026-12-06 試玩改回去 = false（theseus.js STAGES、heavy.js applySwarm 看這個；血量 ×0.35 不管開關都在）
+export const SWARM_DENSE = false;
 export const WAVE = { cap: 8, left: 1, maxT: 26, first: 1.2, gap: 1.6, near: 15, far: 25 };   // first / gap：第一波 / 之後每一波前的空檔（秒）；near ~ far：離玩家多遠空降
 // 陣型：每一批 [方向（度，跟這一波的基準方向差多少）, 晚幾秒]
 export const FORMS = {

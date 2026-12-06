@@ -7,7 +7,7 @@
 import { BAL, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
-import { WAVE } from './thwaves.js';
+import { SWARM_DENSE, WAVE } from './thwaves.js';
 
 export const HEAVY = {
   bulletSpeedK: 2,      // 實彈（kind 'bullet'）飛行速度倍率；飛行時間同時減半 → 射程不變
@@ -130,13 +130,16 @@ export function applyHeavy() {
   set(AI_TUNE, 'discipline', true); // 王牌的紀律：武器照期望傷害選、推進要有理由、減員（集火殘血、換血虧了退掩體）
 }
 // 要在 applyHeavy() 之後呼叫；clearHeavy() 一起還原
+// 2026-12-06 試玩：數量和武器威力改回去（thwaves.js SWARM_DENSE = false）→ 只留血量 ×0.35；傷害、波次規則（剩 1 台放下一波、同時最多 8 台）照原本
 export function applySwarm() {
   if (!saved || swarmOn) return;
   swarmOn = true;
   set(AI_TUNE, 'gruntHpMul', HEAVY.swarm.hpMul);
-  set(AI_TUNE, 'gruntDmgK', HEAVY.swarm.dmgK);
-  set(WAVE, 'left', HEAVY.swarm.left);
-  set(WAVE, 'cap', HEAVY.swarm.cap);
+  if (SWARM_DENSE) {
+    set(AI_TUNE, 'gruntDmgK', HEAVY.swarm.dmgK);
+    set(WAVE, 'left', HEAVY.swarm.left);
+    set(WAVE, 'cap', HEAVY.swarm.cap);
+  }
   if (BAL.longRange) applyLong();
 }
 function applyLong() {
