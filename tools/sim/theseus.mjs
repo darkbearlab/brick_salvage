@@ -22,6 +22,7 @@ const { TH_ARENA, TH_MAPS, TH_TERRAINS, mapKey, thMapDef, theseusArena, theseusM
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const T = await import('../../src/theseus.js');
+const { combatZone, inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
 const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 if (args.keep) RULES.keep = +args.keep;
@@ -34,7 +35,7 @@ if (args.power) { const P = String(args.power).split(',').map(Number); T.STAGES.
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // 換成這一場的地圖（同一張只重蓋建築）
 let mapNow = null;
-function useMap(id) { const M = theseusMap(id); if (mapNow !== id) { mapNow = id; loadMap(M); setLayout(M.buildings, M.rocks); } resetBuildings(); return M; }
+function useMap(id) { const M = theseusMap(id); if (mapNow !== id) { mapNow = id; loadMap(M); setLayout(M.buildings, M.rocks, !!M.city); setCombatZone(M.combat ?? null); } resetBuildings(); return M; }
 useMap('ace');
 const C = { accent: 0x2255ff, glow: 0x88aaff };
 
@@ -266,7 +267,8 @@ async function rulesTest() {
   { // 地圖：每張都點對稱、障礙留得夠寬、每一塊空地都走得通、空降位置正確
     const { W, H, gap, edge, side } = TH_ARENA;
     // 2026-12-06：每關用隨機種子產生 → 每種地形再抽 12 個種子檢查
-    const ids = [...Object.keys(TH_MAPS), ...Object.keys(TH_MAPS).flatMap(k => Array.from({ length: 12 }, (_, i) => `${k}#${(i * 2654435761 + 977) >>> 0}`))];
+    const KEYS = Object.keys(TH_MAPS).filter(k => !TH_MAPS[k].city);   // 市區另外檢查（下面）
+    const ids = [...KEYS, ...KEYS.flatMap(k => Array.from({ length: 12 }, (_, i) => `${k}#${(i * 2654435761 + 977) >>> 0}`))];
     for (const id of ids) {
       const D = thMapDef(id), A = useMap(id), obs = [...A.buildings, ...A.pits, ...A.rocks], pc = L => (100 * L.reduce((a, b) => a + b[2] * b[3], 0) / W / H).toFixed(1);
       const tight = obs.filter((a, i) => obs.some((b, j) => j > i && Math.max(a[0] - b[0] - b[2], b[0] - a[0] - a[2], a[1] - b[1] - b[3], b[1] - a[1] - a[3]) < gap));
@@ -291,6 +293,16 @@ async function rulesTest() {
         }
       }
       check('　空降位置：放得下、不會貼臉、方向對得上', !miss && !close && !badSpot && offSum / offN < 0.35, `方向平均差 ${(offSum / offN * 57.3).toFixed(0)}°、太近 ${close}、站不住 ${badSpot}、放不下 ${miss}`);
+    }
+    { // 市區（2026-12-06）：作戰區域跟其他地圖差不多大、出發點站得住、小兵只會空降在空氣牆裡面
+      let bad = [];
+      for (const id of ['city', ...Array.from({ length: 5 }, (_, i) => `city#${(i * 2654435761 + 977) >>> 0}`)]) {
+        const A = useMap(id), Zc = combatZone(), zw = Zc.x1 - Zc.x0, zh = Zc.z1 - Zc.z0, s = A.start;
+        let miss = 0, out = 0;
+        for (let k = 0; k < 12; k++) { const used = []; for (const a of [k * 0.52, k * 0.52 + 2.1, k * 0.52 + 4.2]) { const pts = groupSpots(s, { a, units: [1, 2, 3] }, openAt, used); if (pts.length !== 3) miss++; for (const u of pts) if (!inCombatZone(u.x, u.z) || !openAt(u.x, u.z)) out++; } }
+        if (zw < 120 || zw > 175 || zh < 95 || zh > 120 || !inCombatZone(s.x, s.z, 10) || !openAt(s.x, s.z) || miss || out || A.buildings.length < 40) bad.push(`${id} 區域 ${zw.toFixed(0)}×${zh.toFixed(0)} 放不下 ${miss} 出界 ${out} 建築 ${A.buildings.length}`);
+      }
+      check('地圖 市區：作戰區域大小、出發點、空降都在空氣牆裡面', !bad.length, bad.join('；'));
     }
     // 坑洞只擋移動；岩石都擋
     const A = useMap('chasm1'), [c, r2, w, h] = A.pits[0], z = r2 + Math.floor(h / 2) - H / 2 + 0.5, x0 = c - W / 2 - 2, B = useMap('mixed1').rocks[0];
@@ -378,7 +390,7 @@ async function rulesTest() {
 if (args.test) process.exit(await rulesTest() ? 1 : 0);
 
 // ---------- 打一場 ----------
-function openAt(x, z) { for (const a of [-1.2, 0, 1.2]) for (const b of [-1.2, 0, 1.2]) if (isSolid(x + a, z + b)) return false; return true; }   // 跟 main.js openAround 一樣
+function openAt(x, z) { if (!inCombatZone(x, z)) return false; for (const a of [-1.2, 0, 1.2]) for (const b of [-1.2, 0, 1.2]) if (isSolid(x + a, z + b)) return false; return true; }   // 跟 main.js openAround 一樣
 let peak = 0;
 let killed = [];
 onAceDestroyed(i => { killed.push(i); });
@@ -390,7 +402,7 @@ function fight(R, c) {
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true; killed = [];
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
   const dummy = { x: 0, z: 0, alive: true, team: 'none' }, D = c.kind === 'waves' ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
-  const me = spawnEnemy(dummy, T.loadoutOf(R), { x: waves ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
+  const me = spawnEnemy(dummy, T.loadoutOf(R), MAP.start ?? { x: waves ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
   const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });
   c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
@@ -410,7 +422,7 @@ function fight(R, c) {
       if (e === me) { for (const o of reds) if (o.alive) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; near = o; } } } else near = me;
       if (near) { e.foe = near; stepMech(e, DT, near); }
     }
-    collideMechs(); updateShots(DT);
+    collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }

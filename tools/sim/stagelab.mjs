@@ -25,13 +25,14 @@ const mapOf = (key, k) => thMapId(key, 100 + (k % 8));
 const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { setPilot } = await import('../../src/pilot.js');
 const T = await import('../../src/theseus.js');
+const { inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 // --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
 if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });
 
 const N = +(args.n ?? 60), SEED = +(args.seed ?? 1), DT = 1 / 60, MAX_T = 240;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-function openAt(x, z) { for (const a of [-1.2, 0, 1.2]) for (const b of [-1.2, 0, 1.2]) if (isSolid(x + a, z + b)) return false; return true; }
+function openAt(x, z) { if (!inCombatZone(x, z)) return false; for (const a of [-1.2, 0, 1.2]) for (const b of [-1.2, 0, 1.2]) if (isSolid(x + a, z + b)) return false; return true; }
 let mapNow = null;
 const BASE = T.loadoutOf(T.newRun());
 
@@ -41,13 +42,13 @@ function fight(c, lo, seed) {
   for (const m of mechs.slice()) removeMech(m);
   enemies.length = 0; clearShots(); clearWrecks(); clearDevices();
   const MAP = theseusMap(c.map);
-  if (mapNow !== c.map) { mapNow = c.map; loadMap(MAP); setLayout(MAP.buildings, MAP.rocks); }
+  if (mapNow !== c.map) { mapNow = c.map; loadMap(MAP); setLayout(MAP.buildings, MAP.rocks, !!MAP.city); setCombatZone(MAP.combat ?? null); }
   resetBuildings();
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true;
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard; AI.onEnemyDeath = null;
   const list = typeof c.waves === 'function' ? c.waves() : c.waves, W = list ? startWaves(list) : null, D = c.diff, dummy = { x: 0, z: 0, alive: true, team: 'none' };
   // --me auto：跟遊戲的自動駕駛一樣（main.js spawnPlayer 做出玩家機體 → ai.js takeOver + pilot.js）；預設 = spawnEnemy 做出來的我方
-  const at = { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 };
+  const at = W && !c.aces?.length && MAP.start ? { ...MAP.start } : { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 };
   const me = args.me === 'auto' ? (() => { const m = makeMech({ team: 'player', colors: { accent: 0, glow: 0 }, loadout: lo, ...at, yaw: Math.PI / 2 }); m.isPlayer = true; m.guns = makeGuns(lo); m.dmgMul = 1; m.rateMul = 1; m.lockMul = 1; takeOver(m); return m; })()
     : spawnEnemy(dummy, lo, at, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
@@ -73,7 +74,7 @@ function fight(c, lo, seed) {
       if (e === me) { for (const o of reds) if (o.alive) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; near = o; } } } else near = me;
       if (near) { e.foe = near; stepMech(e, DT, near); }
     }
-    collideMechs(); updateShots(DT);
+    collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }
@@ -108,7 +109,7 @@ const EXP = {
     for (const [w, z] of [[2, [6, 6]], [3, [4, 4]], [4, [3, 3]], [6, [2, 2]]]) run('same12', `同樣 12 台：${w} 波 × ${z[0]} 台`, k => ({ ...waves({ ...STD, waves: w, size: z }, P0, { force: 'mixed' })(k) })); },
   power() { for (const p of [0, 0.15, 0.3, 0.5, 0.75, 1]) run('power', `強度 ${Math.round(100 * p)}%`, waves(STD, p)); for (const t of [1, 2, 3]) run('tier', `第 ${t} 階小隊`, waves({ ...STD, tier: t })); },
   form() { for (const f of Object.keys(FORMS)) run('form', `${FORMS[f].name}（每波 3 台）`, withForm(f, { tier: 2, waves: 4, size: [3, 3] })); },
-  terrain() { for (const t of ['cover', 'chasm', 'mixed']) for (const f of FKEYS) run('terrain', `${TH_TERRAINS[t]}・${FORCES[f].name}`, k => waves(STD, P0, { force: f, map: mapOf(t, k) })(k)); },
+  terrain() { for (const t of ['cover', 'chasm', 'mixed', 'city']) for (const f of FKEYS) run('terrain', `${TH_TERRAINS[t]}・${FORCES[f].name}`, k => waves(STD, P0, { force: f, map: mapOf(t, k) })(k)); },
   squad() { for (const s of Object.keys(SQUADS).filter(s => !SQUADS[s].sealed && !SQUADS[s].hold)) { const U = packUnits(SQUADS, s); run('squad', `${SQUADS[s].name}（${U.map(u => gruntOf(u).name + (u.endsWith('*') ? '★' : '')).join('、')}）`, k => ({ map: WMAPS[k % WMAPS.length], diff: waveDiff(DIFFS, P0), waves: [0, 2, 4].map(a => ({ form: 'front', base: a + k, groups: [{ squad: s, units: U, a: a + k, t: 0 }] })) })); } },
   ace() { for (const P of CQ_ACES) for (const d of ['easy', 'normal']) run('ace', `${P.name}（第 ${P.tier} 階・${DIFFS[d].name}）`, k => ({ map: mapOf('ace', k), diff: DIFFS[d], aces: [P], grunts: [] })); },
   // 每種零件換到開場機上（全新的），打標準小兵戰；基準 = 開場機

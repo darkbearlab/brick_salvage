@@ -90,7 +90,7 @@ function offerHtml() {
 // 小兵戰的一組：部隊、地形、幾波、會出現的兵種和陣型（各波的方向不會先講）
 const powerText = p => `${Math.round(100 * (Number(p) || 0))}%`;   // 0% = 新手、100% = 普通
 const terrainName = map => TH_TERRAINS[thMapDef(map)?.terrain] ?? '';
-const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有' };
+const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有', city: '寬馬路和整排大樓；高架橋打斷前過不去，外圍是空氣牆' };
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
   return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.waves.length} 波共 ${waveUnits(c.waves)} 台</span></div>

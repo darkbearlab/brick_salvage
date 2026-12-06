@@ -5,7 +5,7 @@ import { clearPressed, input, padUi, updateInput } from './input.js';
 import { arenaMap, fadeBlocks, isSolid, occluders, layerCount, layerGrid, layerGroup, layerU, loadLayers, loadMap, mapId, randomOpenSpot, spreadPack, rayBlock, setLayer, tileC, tileR } from './arena.js';
 import { THEMES, rng } from './mapgen.js';
 import { TERRAINS, genStage, terrainOf } from './stagegen.js';
-import { TH_MAPS, TH_TERRAINS, bigArena, conquestArena, theseusMap } from './blockgen.js';
+import { TH_TERRAINS, bigArena, conquestArena, theseusMap, thMapDef } from './blockgen.js';
 import { clearConquest, conquestDeath, cqState, drawOverview, overviewStats, conquestHud, tierBars, focusMech, cqPickInfo, cqSpawnAt, cqJoin, updateOrderMark, ROLE_NAME, startConquestMirror, cqMirrorUpdate, postUpdate as cqPost, preUpdate as cqPre, setFocus, startConquest, teamList, updateConquest } from './conquest.js';
 import { expDiff, planSquads } from './explan.js';
 import { updateTacView } from './tacview.js';
@@ -53,7 +53,7 @@ import { OLD_VIEW_FX, flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lo
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
 import { cityGameMap } from './cityart.js';
-import { setCombatZone, updateCombatZone } from './combatzone.js';
+import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 
 const $ = id => document.getElementById(id);
 
@@ -186,7 +186,7 @@ function startDuel(preset, diffKey) {
 }
 // ---------- 拼裝連戰（試玩，2026-12-01）：規則 theseus.js、畫面 theseusui.js ----------
 // 兩場之間：garage.open = true → 世界停住、機體搬進展示間（跟整備一樣），右邊是收穫 / 整備 / 選對手的面板
-// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js TH_MAPS，144×108、每關用新種子產生；有建築、岩石和坑洞）；
+// 戰鬥用遠征的新數值（heavy.js）和自己的場地（blockgen.js TH_MAPS，144×108、每關用新種子產生；有建築、岩石和坑洞；2026-12-06 加市區：大地圖裡 144×108 的作戰區域）；
 // 小兵戰：玩家在正中央，敵人分波從不同方向空降（thwaves.js）；王牌戰：兩邊對打。敵人會從四面來 → 這個模式開小地圖；
 //撞牆、撞隊友不扣血（撞敵人照舊）；
 // 視角在一輪開始時選、整輪鎖定（TH.R.view）；每台王牌一個顏色 → 撿來的零件看得出從誰身上來
@@ -218,7 +218,7 @@ function thWorld(map = TH.map ?? 'ace') {
 function thBench(phase, got = null, final = false) {
   thWorld();
   AI.sandbox = false; AI.passive = true;
-  const R = TH.R, show = () => spawnPlayer(0, 0, 0, TR.loadoutOf(R));
+  const R = TH.R, at = theseusMap(TH.map).start ?? { x: 0, z: 0 }, show = () => spawnPlayer(at.x, at.z, 0, TR.loadoutOf(R));
   show();
   $('menu').classList.add('hidden'); $('duel').classList.add('hidden'); $('watch').classList.add('hidden'); $('hud').classList.add('hidden');
   setSensorsVisible(false);
@@ -237,7 +237,8 @@ function thFight(c) {
   const waves = c.kind === 'waves';
   Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves ? startWaves(c.waves) : null, reward: c.reward ?? null });
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
-  spawnPlayer(waves ? 0 : SIDE_A.x, 0, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
+  const at = theseusMap(c.map).start ?? { x: waves ? 0 : SIDE_A.x, z: 0 };   // 都市地圖：市中心圓環旁邊的路上（cityart.js）
+  spawnPlayer(at.x, at.z, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
   setHalfBase(player); dropIn(player);
   thAuto(TH.auto);
   c.aces.forEach((P, i) => {
@@ -359,12 +360,12 @@ function startStageWatch(fresh = false) {
   G.noCrashDmg = true;
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   if (player) { removeMech(player); player.alive = false; }
-  const ace = spawnEnemy(SIDE_B, TR.loadoutOf(R), waves ? { x: 0, z: 0 } : SIDE_A, { team: 'blue', colors: BLUE_COLORS, diff: DIFFS.hard });
+  const ace = spawnEnemy(SIDE_B, TR.loadoutOf(R), waves ? theseusMap(c.map).start ?? { x: 0, z: 0 } : SIDE_A, { team: 'blue', colors: BLUE_COLORS, diff: DIFFS.hard });
   setHalfBase(ace); setPilot(ace);
   const reds = [];
   c.aces.forEach((P, i) => { const e = spawnEnemy(ace, P, { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'red', colors: TH_COLORS[i] }); setHalfBase(e); e.foe = ace; reds.push(e); });
   c.grunts.forEach((k, i) => { const e = spawnEnemy(ace, gruntOf(k), { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'red', colors: GRUNT_COLORS, grunt: true }); e.foe = ace; reds.push(e); });
-  const name = `第 ${R.stage} 關・${waves ? `${FORCES[c.force].name}・${TH_TERRAINS[TH_MAPS[c.map].terrain]}` : c.aces.map(P => P.name).join(' ＋ ')}`;
+  const name = `第 ${R.stage} 關・${waves ? `${FORCES[c.force].name}・${TH_TERRAINS[thMapDef(c.map).terrain]}` : c.aces.map(P => P.name).join(' ＋ ')}`;
   MODE.bp = { ace, reds, total: waves ? waveUnits(c.waves) : reds.length, pack: { name }, queue: [], wave: 1, waves: waves ? c.waves.length : 1, W: waves ? startWaves(c.waves) : null };
   watchHud(ace, name);
   toast(name);
@@ -876,6 +877,7 @@ function despawnSquad(S) {
 const DIR_NAMES = ['東', '東南', '南', '西南', '西', '西北', '北', '東北'];
 const dirName = a => DIR_NAMES[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
 function openAround(x, z) {
+  if (!inCombatZone(x, z)) return false;   // 都市地圖：空氣牆外面不放
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (isSolid(x + dx * 1.2, z + dz * 1.2)) return false;
   return true;
 }

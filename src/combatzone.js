@@ -49,6 +49,8 @@ export function setCombatZone(zone) {
   mk(cx, Z.z0, w, 0, 'z0'); mk(cx, Z.z1, w, 0, 'z1');
 }
 export const combatZone = () => Z;
+// 這個點在作戰區域裡面（離空氣牆至少 pad 格）；沒有區域 = 都算裡面 —— 小兵空降點、出發點用
+export const inCombatZone = (x, z, pad = 1.5) => !Z || (x > Z.x0 + pad && x < Z.x1 - pad && z > Z.z0 + pad && z < Z.z1 - pad);
 
 // 貼在牆上的訊息板：一張畫好字的貼圖，朝區域裡面（只有正面，從裡面看是正的字）
 function makeLabel() {
@@ -97,6 +99,7 @@ export function updateCombatZone(dt, mechs, player) {
     if (m.z > Z.z1 - r) { m.z = Z.z1 - r; if (m.vz > 0) m.vz = 0; hit = 'z1'; }
     if (hit && m === player) touch = hit;
   }
+  if (!player) return;   // 模擬（tools/sim）：只夾住機體
   if (!player?.alive) touch = null, holdT = 0;
   // 貼著牆（或剛離開 HOLD 秒內）：記住是哪一面
   const r = player?.r ?? 0.85, gap = { x0: player.x - Z.x0 - r, x1: Z.x1 - player.x - r, z0: player.z - Z.z0 - r, z1: Z.z1 - player.z - r };

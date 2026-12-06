@@ -4,6 +4,7 @@
 // 輸出格式跟 stagegen.js 的 genStage 一樣（layers、zones、sites、caches、portal、spawn），走遠征模式同一套流程
 // 區域（zones）：把地圖切成 3 × 2 塊，離出發點越遠 depth 越高；每個區域放幾支小隊（sites）
 import { fillBlocks, rng, streetCuts } from './mapgen.js';
+import { cityGameMap } from './cityart.js';
 
 export function genBlocks(seed = Math.floor(Math.random() * 1e9), { W = 96, H = 72 } = {}) {
   const R = rng(seed * 5 + 77), BORDER = 2;
@@ -111,12 +112,14 @@ export function bigArena(seed = BIG_ARENA_SEED) {
 //   同一個 id 一定是同一張；不給種子（'cover'）= 預設種子；產生出來走不通就換下一個種子重做
 export const TH_ARENA = { W: 144, H: 108, side: 46, gap: 5, edge: 4, fill: 0.065, pits: 0.025, rocks: 0, first: 'b', seed: 11, clearW: 9, clearH: 13 };
 const TH_WAVE = { ...TH_ARENA, center: 9 };
-export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形' };
+export const TH_TERRAINS = { ace: '決鬥場', cover: '建築群', chasm: '坑洞群', mixed: '交錯地形', city: '市區' };
 export const TH_MAPS = {
   ace: { ...TH_ARENA, terrain: 'ace' },
   cover: { ...TH_WAVE, terrain: 'cover', fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
   chasm: { ...TH_WAVE, terrain: 'chasm', fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
   mixed: { ...TH_WAVE, terrain: 'mixed', fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
+  // 2026-12-06 都市地圖（citygen.js / cityart.js）：整張 288 × 216，打的地方是中間約 144 × 108 的作戰區域（空氣牆，combatzone.js）；不是點對稱、沒有坑洞
+  city: { terrain: 'city', city: true, seed: 1 },
 };
 // 'cover#12345' → { ...TH_MAPS.cover, seed: 12345 }；舊的 id（cover1、chasm2…）照地形對回去
 export const mapKey = id => { const k = String(id).split('#')[0]; return TH_MAPS[k] ? k : TH_MAPS[k.replace(/\d+$/, '')] ? k.replace(/\d+$/, '') : 'ace'; };
@@ -190,7 +193,7 @@ function arenaOnce(T) {
 const thCache = new Map();
 export function theseusMap(id) {
   let A = thCache.get(id);
-  if (!A) { if (thCache.size > 24) thCache.clear(); A = theseusArena(thMapDef(id)); A.id = `theseus-${id}`; thCache.set(id, A); }
+  if (!A) { if (thCache.size > 24) thCache.clear(); const D = thMapDef(id); A = D.city ? cityGameMap(D.seed) : theseusArena(D); A.id = `theseus-${id}`; thCache.set(id, A); }
   return A;
 }
 
