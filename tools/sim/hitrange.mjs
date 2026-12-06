@@ -8,7 +8,7 @@ const { loadMap } = await import('../../src/arena.js');
 const { resetBuildings, setLayout } = await import('../../src/buildings.js');
 const { makeMech, mechs, removeMech } = await import('../../src/mech.js');
 const { clearShots, makeGuns, shots, updateGuns, updateShots } = await import('../../src/weapons.js');
-const { BAL, CQ_ACES, ENEMY_PRESETS, WEAPONS } = await import('../../src/parts.js');
+const { BAL, CQ_ACES, ENEMY_PRESETS, WEAPONS, gruntOf } = await import('../../src/parts.js');
 const { clearStatus } = await import('../../src/status.js');
 const { CL, logStart, logStop } = await import('../../src/combatlog.js');
 if (args.heavy) (await import('../../src/heavy.js')).applyHeavy();
@@ -19,7 +19,8 @@ setLayout([]); resetBuildings();
 let seed = 1;
 Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
-const pool = [...CQ_ACES, ...ENEMY_PRESETS], T = pool.find(p => p.name === args.target) ?? CQ_ACES.find(p => p.name === '爆破工兵');
+// --grunt 機種（scout、turret、tank…）：靶換成雜魚（體型跟實戰一樣小；2026-12-06 用來看飛彈會不會從矮的雜魚頭上飛過）
+const pool = [...CQ_ACES, ...ENEMY_PRESETS], T = args.grunt ? gruntOf(String(args.grunt)) : pool.find(p => p.name === args.target) ?? CQ_ACES.find(p => p.name === '爆破工兵');
 const LIST = args.w ? args.w.split(',') : ['mg', 'autocannon', 'shotgun', 'sniper', 'beam', 'cannon', 'pulse', 'saber', 'flamer', 'fuel', 'napalm', 'glauncher', 'rocket', 'missile', 'vmissile'];
 const DIST = String(args.dist ?? '4,10,18').split(',').map(Number), SHOTS = +(args.shots ?? 400), DIRS = { 正面: 0, 側面: Math.PI / 2, 背面: Math.PI };
 const PARTS = ['torso', 'head', 'arm', 'back', 'legs'], group = p => p.startsWith('arm') ? 'arm' : p.startsWith('back') ? 'back' : p;
@@ -31,7 +32,7 @@ function run(id, dist, yaw, geoHit) {
   const d = WEAPONS[id], slot = d.mount === 'arm' ? 'armR' : 'backR';
   const base = { head: 'std', core: 'std', legs: 'biped', armL: null, armR: null, backL: null, backR: null, armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' }, chips: [], device: null };
   const s = makeMech({ team: 'a', colors: { accent: 0, glow: 0 }, loadout: { ...base, [slot]: id }, x: 0, z: -dist / 2, yaw: 0 });
-  const t = makeMech({ team: 'b', colors: { accent: 0, glow: 0 }, loadout: T, x: 0, z: dist / 2, yaw: Math.PI + yaw, hpMul: 1e6 });
+  const t = makeMech({ team: 'b', colors: { accent: 0, glow: 0 }, loadout: T, x: 0, z: dist / 2, yaw: Math.PI + yaw, hpMul: 1e6, grunt: args.grunt ? { hp: 1e6 } : null });
   t.shield = null; t.guns = makeGuns(T); s.guns = makeGuns(s.loadout); s.deployT.R = 0;
   if (slot === 'backR') { s.ready.R = true; s.readyK.R = 1; }
   const count = Object.fromEntries(PARTS.map(p => [p, 0])); let fired = 0, hits = 0;

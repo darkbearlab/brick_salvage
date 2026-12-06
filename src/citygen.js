@@ -15,7 +15,8 @@
 //   作戰區域的邊界是空氣牆（還沒接進遊戲；預覽頁可以試走）：外面的城市看得到、進不去；撞到不扣血
 //   主要道路的數量照地圖大小加：直的約每 42 格一條（正中間和兩旁隔一條是大道），橫的正中間是高架大道
 //   分區照離市中心的距離（以作戰區域的半寬、半高為 1）；連通、死角只檢查作戰區域裡面
-export const CITY = { W: 288, H: 216, zoneW: 144, zoneH: 108, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10 };
+// 2026-12-06 交戰距離拉長（heavy.js HEAVY.long）之後地圖不夠大：作戰區域 144 × 108 → 216 × 162（面積 2.25 倍）、整張 288 × 216 → 360 × 270（區域外面還留 35 格以上的城市）
+export const CITY = { W: 360, H: 270, zoneW: 216, zoneH: 162, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10, deck: false };
 
 export const GROUND = { road: 0, walk: 1, park: 2, plaza: 3, lot: 4, vacant: 5, yard: 6, median: 7, island: 8 };
 const ZONES = ['downtown', 'midtown', 'residential', 'industrial'];
@@ -146,6 +147,7 @@ export function cityMap(seed = 1, opt = {}) {
   setG(mV, 0, 2, H, GROUND.median);
   for (let r = C.edge; r < H - C.edge; r += 3) if (!nearRound(mV, r, 0)) props.push({ type: 'tree', c: mV + (r % 2), r });
   setG(0, mH, W, 3, GROUND.median);
+  if (!C.deck) for (let c = C.edge; c < W - C.edge; c += 3) if (!nearRound(c, mH + 1, 0)) props.push({ type: 'tree', c: c + (c % 2), r: mH + 1 });   // 沒有高架（CITY.deck）：中間 3 格當分隔島種樹
   // 圓環：外半徑以內都是路，島是草地，正中間一座紀念碑（2 × 2，3 層）
   for (const o of rounds) for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const d = Math.hypot(c + 0.5 - o.x, r + 0.5 - o.y);
@@ -155,7 +157,8 @@ export function cityMap(seed = 1, opt = {}) {
 
   // 高架道路：高架大道中間 3 格，沿路蓋一段一段（每段 6～9 格）；跟直的路交叉、圓環附近不蓋（路從底下穿過）
   const crossV = c => roads.some(o => o.dir === 'v' && c >= o.x - 1 && c < o.x + o.w + 1);
-  let hwyN = 0, c = C.edge;
+  // 2026-12-06 先拿掉（CITY.deck = false）：一段一段在每個路口、圓環斷開，沒有一段接得起來；平衡想清楚再放回來
+  let hwyN = 0, c = C.deck ? C.edge : W;
   while (c < W - C.edge) {
     if (crossV(c) || nearRound(c, mH + 1, 2)) { c++; continue; }
     let len = ri(6, 9), e = c;

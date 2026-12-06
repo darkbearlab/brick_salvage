@@ -302,7 +302,8 @@ async function rulesTest() {
         const A = useMap(id), Zc = combatZone(), zw = Zc.x1 - Zc.x0, zh = Zc.z1 - Zc.z0, s = A.start;
         let miss = 0, out = 0;
         for (let k = 0; k < 12; k++) { const used = []; for (const a of [k * 0.52, k * 0.52 + 2.1, k * 0.52 + 4.2]) { const pts = groupSpots(s, { a, units: [1, 2, 3] }, openAt, used); if (pts.length !== 3) miss++; for (const u of pts) if (!inCombatZone(u.x, u.z) || !openAt(u.x, u.z)) out++; } }
-        if (zw < 120 || zw > 175 || zh < 95 || zh > 120 || !inCombatZone(s.x, s.z, 10) || !openAt(s.x, s.z) || miss || out || A.buildings.length < 40) bad.push(`${id} 區域 ${zw.toFixed(0)}×${zh.toFixed(0)} 放不下 ${miss} 出界 ${out} 建築 ${A.buildings.length}`);
+        // 2026-12-06 市區作戰區域放大到約 216 × 162（citygen.js CITY）
+        if (zw < 185 || zw > 250 || zh < 140 || zh > 185 || !inCombatZone(s.x, s.z, 10) || !openAt(s.x, s.z) || miss || out || A.buildings.length < 40) bad.push(`${id} 區域 ${zw.toFixed(0)}×${zh.toFixed(0)} 放不下 ${miss} 出界 ${out} 建築 ${A.buildings.length}`);
       }
       check('地圖 市區：作戰區域大小、出發點、空降都在空氣牆裡面', !bad.length, bad.join('；'));
       // 目標戰（objectives.js）：每種目標在幾張市區上都擺得出來、開場的守備和固定目標生得出來、都在空氣牆裡面

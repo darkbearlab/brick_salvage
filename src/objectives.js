@@ -28,13 +28,14 @@ export const OBJ_KINDS = {
   garrison: { name: '攻陷駐防點', en: 'ASSAULT', desc: '打爆駐防點的指揮所；護盾發電機還在的時候指揮所很硬、增援一直來' },
   convoy: { name: '攔截車隊', en: 'INTERCEPT', desc: '運輸車隊從一個入口開往另一個入口，雷達定時掃描才看得到；在它開出去前全部打掉（跑掉就沒有過關獎勵）' },
 };
+// 2026-12-06 市區作戰區域放大到 216 × 162：據點、目標、駐防點、增援入口的間隔跟著拉開約 1.4 倍
 export const OBJ = {
   capR: 5.5, capT: 14, retakeT: 14, decayT: 40,   // 據點：半徑、讀滿幾秒、敵人站著幾秒搶回去、沒人站的時候讀條掉光要幾秒
-  sites: 3, siteGap: 32, startGap: 24, edge: 10,  // 據點彼此至少隔幾格、離出發點幾格、離空氣牆幾格
-  targets: 4, targetGap: 24, tgtHp: 4.5,             // 破壞目標：幾個、彼此隔幾格、耐久倍率
-  fortGap: 40, coreHp: 2.5, coreShield: 0.3, genHp: 4, turrets: 3, fortHold: 6,   // 駐防點：離出發點幾格、指揮所耐久倍率、護盾在時承受傷害倍率、發電機耐久倍率、砲塔幾座
+  sites: 3, siteGap: 48, startGap: 32, edge: 10,  // 據點彼此至少隔幾格、離出發點幾格、離空氣牆幾格
+  targets: 4, targetGap: 36, tgtHp: 4.5,             // 破壞目標：幾個、彼此隔幾格、耐久倍率
+  fortGap: 55, coreHp: 2.5, coreShield: 0.3, genHp: 4, turrets: 3, fortHold: 6,   // 駐防點：離出發點幾格、指揮所耐久倍率、護盾在時承受傷害倍率、發電機耐久倍率、砲塔幾座
   cars: 3, carHp: 3, carT: 75, carStart: 4, carGap: 1.6, ping: 12, pingShow: 3, exitR: 4,   // 車隊：幾台、耐久倍率、大約幾秒開完全程（照路線長度調速度）、幾秒後進場、每台間隔、雷達幾秒掃一次、亮幾秒、到出口幾格算跑掉
-  garrison: 2, first: 5, gap: 12, flareT: 2.5, cap: 8, hunt: 3, entryAway: 30, retarget: 3,   // garrison：每個據點開場守幾批（2026-12-06 stagelab --exp obj：讀 14 秒、每 12 秒一批、每點守 2 批 → 一場約 75～90 秒、遇到約 22 台，失去耐久 1～11%）
+  garrison: 2, first: 5, gap: 12, flareT: 2.5, cap: 8, hunt: 3, entryAway: 40, retarget: 3,   // garrison：每個據點開場守幾批（2026-12-06 stagelab --exp obj：讀 14 秒、每 12 秒一批、每點守 2 批 → 一場約 75～90 秒、遇到約 22 台，失去耐久 1～11%）
 };
 const SITE_HEX = { foe: 0xff4fd8, mine: 0x60d0ff, grey: 0x8a909a };
 const LETTERS = 'ABCDEF';

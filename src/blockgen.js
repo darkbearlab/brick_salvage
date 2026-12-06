@@ -118,7 +118,7 @@ export const TH_MAPS = {
   cover: { ...TH_WAVE, terrain: 'cover', archived: true, fill: 0.065, pits: 0.018, rocks: 0.008, first: 'v', seed: 21 },
   chasm: { ...TH_WAVE, terrain: 'chasm', archived: true, fill: 0.02, pits: 0.085, rocks: 0.006, first: 'v', seed: 31 },
   mixed: { ...TH_WAVE, terrain: 'mixed', archived: true, fill: 0.04, pits: 0.045, rocks: 0.01, first: 'v', seed: 41 },
-  // 2026-12-06 都市地圖（citygen.js / cityart.js）：整張 288 × 216，打的地方是中間約 144 × 108 的作戰區域（空氣牆，combatzone.js）；不是點對稱、沒有坑洞
+  // 2026-12-06 都市地圖（citygen.js / cityart.js）：整張 360 × 270，打的地方是中間約 216 × 162 的作戰區域（2026-12-06 放大，原本 288 × 216 / 144 × 108）（空氣牆，combatzone.js）；不是點對稱、沒有坑洞
   city: { terrain: 'city', city: true, seed: 1 },
 };
 // 2026-12-06 舊的三張（建築群、坑洞群、交錯地形）先封存試試：定義留著（舊紀錄的 id 還對得回去、模擬可以指定），選關只出沒封存的（目前只有市區）

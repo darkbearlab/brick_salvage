@@ -25,7 +25,7 @@ import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './build
 import { activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
 import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
-import { aimHeight, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
+import { aimHeight, boxesOf, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
 import { sfx } from './audio.js';
 import { feelKick } from './feel.js';
 import { chipDmgK, chipRateK, chipSpreadK, empOff } from './tech.js';
@@ -802,6 +802,11 @@ function stepBullet(s, i, dt) {
   s.g.position.set(s.x, s.y, s.z);
 }
 
+// 飛彈在 y 高度算不算碰到 m（2026-12-06）：從腳底（飛行的照飛行高度）到模型頂上再寬一點；沒有方塊外型的（蟲、旋停機）照瞄準高度
+function inHeight(m, y) {
+  const k = m.k ?? 1, base = m.flyH ?? 0, top = hasBoxes(m) ? base + boxesOf(m).top * k : aimHeight(m) + 0.5;
+  return y > base - 0.3 && y < top + 0.3;
+}
 function stepMissile(s, i, dt) {
   const d = s.d;
   s.age += dt; s.life -= dt;
@@ -845,7 +850,7 @@ function stepMissile(s, i, dt) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     trail(s);
     let direct = null;
-    for (const m of mechs) if (m.alive && !m.drop && !m.swarm && m.team !== s.team && s.y < 2.2 && Math.hypot(m.x - s.x, m.z - s.z) < m.r + 0.2) direct = m;
+    for (const m of mechs) if (m.alive && !m.drop && !m.swarm && m.team !== s.team && inHeight(m, s.y) && Math.hypot(m.x - s.x, m.z - s.z) < m.r + 0.2) direct = m;   // 高度照模型（以前一律 2.2：打矮的砲塔會提早在半空爆）
     // 飛得比建築低（俯衝進建築）→ 撞上那棟，在牆外 / 屋頂上爆開（BAL.lobHitsBuildings）
     let wall = false;
     if (BAL.lobHitsBuildings && !direct && s.y < buildingTop(s.x, s.z)) { s.x -= s.vx * dt; s.z -= s.vz * dt; wall = true; }
@@ -870,6 +875,11 @@ function stepMissile(s, i, dt) {
     }
     s.speed = Math.min((d.maxSpeed ?? 20) * (s.vk ?? 1), s.speed + (d.accel ?? 10) * (s.vk ?? 1) * dt);
     s.vx = Math.sin(dir) * s.speed; s.vz = Math.cos(dir) * s.speed;
+    // 高度（2026-12-06）：有目標就往它的軀幹高度修正，飛到目標時剛好對上（以前一直維持發射高度，從矮的雜魚頭上飛過也算打中）
+    if (tgt) {
+      const tt = Math.max(0.12, Math.hypot(tgt.x - s.x, tgt.z - s.z) / s.speed), lim = s.speed * 0.45;
+      s.vy = Math.max(-lim, Math.min(lim, (aimHeight(tgt) - s.y) / tt));
+    } else { const lim = s.speed * 0.25; s.vy = Math.max(-lim, Math.min(lim, (1.1 - s.y) / 0.5)); }   // 沒目標（火箭、沒鎖上的飛彈）：半秒左右壓到一般機體的軀幹高度再平飛
     // 分裂：飛 0.45 秒或接近目標時裂成好幾顆
     if (s.kind === 'split' && (s.age > 0.45 || (tgt && Math.hypot(tgt.x - s.x, tgt.z - s.z) < 4.5))) {
       explosion(s.x, s.y, s.z, 0.15);
@@ -884,9 +894,9 @@ function stepMissile(s, i, dt) {
     for (const m of mechs) {
       if (!m.alive || m.drop || m.team === s.team) continue;
       if (m.swarm && s.kind !== 'rocket') continue;   // 飛彈從蟲群頭上掠過（鎖不到、也撞不到；火箭照樣撞）
-      if (Math.hypot(m.x - (s.x + dx * step), m.z - (s.z + dz * step)) < m.r + 0.1) { hit = m; break; }
+      if (Math.hypot(m.x - (s.x + dx * step), m.z - (s.z + dz * step)) < m.r + 0.1 && inHeight(m, s.y + s.vy * dt)) { hit = m; break; }
     }
-    s.x += dx * step; s.z += dz * step;
+    s.x += dx * step; s.z += dz * step; s.y = Math.max(0.2, s.y + s.vy * dt);
     trail(s);
     if (hit) { impact(s, hit, dx, dz, s.dmg, undefined, partOf(hit, dx, dz, d.hit)); blast(s, s.x, s.y, s.z, hit); kill(i); return; }
     if (isBlock(s.x, s.z) && !isBuilding(s.x, s.z)) wallMark(wallFace(s.x, s.z, dx, dz), s.y, 0.9);   // 炸在打不壞的牆上：燻黑一大片
