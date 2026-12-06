@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { G, camera } from './core.js';
 import { lensNdc } from './lens.js';
+import { flatView } from './camview.js';
 import { shots } from './weapons.js';
 import { mechs } from './mech.js';
 import { sfx } from './audio.js';
@@ -56,11 +57,12 @@ export function updateLockWarn(dt, player, show) {
   }
   lastState = state;
   // 方向箭頭
+  // 圈的中心（2026-12-06）：平視追尾 = 畫面中間的準星（四個彈藥數字外面一圈）；其他視角照舊圍著機體
   lensNdc(v0.set(player.x, 1, player.z).project(camera));
-  const cx = (v0.x + 1) / 2 * innerWidth, cy = (1 - v0.y) / 2 * innerHeight;
+  const mid = flatView(), cx = mid ? innerWidth / 2 : (v0.x + 1) / 2 * innerWidth, cy = mid ? innerHeight / 2 : (1 - v0.y) / 2 * innerHeight;
   let i = 0;
   const put = (dx, dz, cls, dist) => {
-    const a = arrow(i++), ang = screenAngle(player, dx, dz), r = cls === 'm' ? 78 : cls === 'z' ? 108 : 92;
+    const a = arrow(i++), ang = screenAngle(player, dx, dz), r = cls === 'm' ? 84 : cls === 'z' ? 106 : 94;   // 彈藥數字最外到約 75px：圈放在外面，不壓到字
     a.style.display = 'block';
     a.className = `lockArrow la-${cls}`;
     a.style.transform = `translate(${cx + Math.cos(ang) * r}px, ${cy + Math.sin(ang) * r}px) rotate(${ang}rad)`;
