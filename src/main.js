@@ -234,7 +234,7 @@ function thFight(c) {
   c.grunts.forEach((k, i) => spawnEnemy(player, gruntOf(k), { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { grunt: true }));
   showHud();
   initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
-  toast(waves ? `第 ${R.stage} 場` : `第 ${R.stage} 場・${c.aces.map(p => p.name).join(' ＋ ')}`);
+  toast(waves ? `STAGE ${R.stage}` : `STAGE ${R.stage} · ${c.aces.map(p => p.name).join(' + ')}`);   // 2026-12-06：波次 / 場次提示用英文
 }
 // 自動駕駛（2026-12-05）：內建王牌 AI（ai.js takeOver）+ 會用新規格的駕駛（pilot.js）開玩家的機體；兩場之間的選擇在 theseusui.js
 function thAuto(on) {
@@ -260,7 +260,7 @@ function updateThWaves(dt) {
       pts.forEach((p, i) => { const e = spawnEnemy(player, gruntOf(g.units[i]), p, { grunt: true }); e.squad = S; S.members.push(e); });
       return pts.length;
     });
-    if (n) toast(`第 ${n} / ${W.waves.length} 波`);
+    if (n) toast(`WAVE ${n}/${W.waves.length}`);
     thCheckWin();
   }
   const show = (!!W || TH?.auto) && !MODE.result;
@@ -367,7 +367,7 @@ function updateStageWatch(dt) {
     pts.forEach((p, i) => { const e = spawnEnemy(B.ace, gruntOf(g.units[i]), p, { team: 'red', colors: GRUNT_COLORS, grunt: true }); e.squad = S; e.foe = B.ace; S.members.push(e); B.reds.push(e); });
     return pts.length;
   });
-  if (n) toast(`第 ${n} / ${W.waves.length} 波`);
+  if (n) toast(`WAVE ${n}/${W.waves.length}`);
   if (W.done && !B.reds.some(e => e.alive)) endWatch('blue');
 }
 // 觀戰的介面：左邊藍方的武器、右邊對手的名字
@@ -386,7 +386,7 @@ function bpNextWave() {
   const B = MODE.bp, W = B.queue.shift();
   B.wave++;
   for (const u of W) { const g = spawnEnemy(SIDE_A, gruntOf(u.k), u.at, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, grunt: true }); if (bpCfg.foe === 'old') useLegacy(g); g.ai.flank = u.at.flank; g.foe = B.ace; B.reds.push(g); }
-  toast(`第 ${B.wave} / ${B.waves} 隊投入`);
+  toast(`SQUAD ${B.wave}/${B.waves} INBOUND`);
 }
 // 觀戰唯一的模式「王牌 vs 雜魚包」—— 內建王牌 AI（新數值戰術 + 紀律）、配裝從 NEW_ACES 挑，打三個小隊（每隊 3 台、一次一隊）
 //   舊的觀戰（電腦一對一、王牌 vs 18 台、雜魚 vs 雜魚、代理作品 AI 對打 / 2v2 / AI vs 雜魚）2026-11-26 拿掉了；代理作品還在 tools/sim（無頭模擬）
@@ -422,7 +422,7 @@ function startBrainPack(fresh = false, cfg = null) {
   $('wRName').textContent = pack.name + (bpCfg.foe === 'old' ? '（舊規格）' : '');
   document.querySelector('#watch .whint').textContent = 'Esc 暫停 / 下一場 / 回主選單';
   $('cqCamBar').classList.add('hidden');
-  toast(`第 ${MODE.round} 場・雜魚 ${reds.length} 台`);   // 小隊名字在右下的面板
+  toast(`ROUND ${MODE.round} · HOSTILE ${reds.length}`);   // 小隊名字在右下的面板
 }
 // 據點戰（src/conquest.js，docs/CONQUEST_PLAN.md）：3 對 3 主力機 + 三座蟲巢據點；第一版全 AI 觀戰
 const CQ_ARENA = conquestArena();
@@ -1814,6 +1814,9 @@ function drawReticles(show) {
     lensNdc(retV.set(w.x, w.y, w.z).project(camera));
     if (retV.z > 1) { el.classList.add('hidden'); continue; }
     el.className = `ret ${w.st}`;
+    // 測距（2026-12-06）：準星外側（左手在左、右手在右）寫這條線打到的東西多遠（公尺，1 格 ≈ 3.5 公尺）；線上什麼都沒打到 = ---
+    const rg = w.rng != null ? String(Math.round(w.rng * 3.5)) : '---', b = el.firstElementChild;
+    if (b && b.textContent !== rg) b.textContent = rg;
     const M = 16;   // 跑出畫面：貼在邊上（知道手臂指著哪一邊）
     el.style.left = `${Math.max(M, Math.min(innerWidth - M, (retV.x + 1) / 2 * innerWidth))}px`; el.style.top = `${Math.max(M, Math.min(innerHeight - M, (1 - retV.y) / 2 * innerHeight))}px`;
   }
@@ -2005,7 +2008,7 @@ function step(t) {
         //   沒有敵人時：放在瞄準點那麼遠（被牆擋就停在牆上），高度不低於腰（不然斜線一下就落到腳邊）
         const a = armState(player, slot), on = !!L.o?.alive && reach >= (L.rem ?? 0) - (L.o.r ?? 0.8);
         const d = on ? L.rem : Math.min(reach, Math.max(6, Math.hypot(aimPoint.x - mz.x, aimPoint.z - mz.z))), y = on ? mz.y + L.sl * d : Math.max(1.1, mz.y + L.sl * d);
-        retW[side] = { x: mz.x + L.dx * d, y, z: mz.z + L.dz * d, st: a && (a.over || a.lost) ? 'off' : on ? 'on' : 'idle' };
+        retW[side] = { x: mz.x + L.dx * d, y, z: mz.z + L.dz * d, rng: on ? L.rem : reach < 21.95 ? reach : null, st: a && (a.over || a.lost) ? 'off' : on ? 'on' : 'idle' };
       } else if (OLD_VIEW_FX) { setLaser(guides[side], mz.x, mz.z, L.dx, L.dz, reach, mz.y, 0.3, 0.03, L.sl); retW[side] = null; }
     } else { guides[side].g.visible = false; retW[side] = null; }
   }

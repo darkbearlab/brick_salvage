@@ -584,3 +584,8 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 #lockWarn .lw-laser { animation: lwBlink .16s steps(2) infinite; }
 #lockWarn .lw-locked { animation: lwBlink .4s steps(2) infinite; }
 #lockWarn .lw-locking { color: var(--amber); border-color: rgba(255, 194, 74, .6); background: rgba(24, 16, 2, .45); }
+
+/* 左右手準星的測距數字（main.js drawReticles，2026-12-06）：左手的寫在左邊、右手的寫在右邊，在短線外面；細字、半透明 */
+.ret .rgf { position: absolute; top: 50%; transform: translateY(-50%); font: 300 11px var(--hudFont); letter-spacing: .06em; color: currentColor; opacity: .7; white-space: nowrap; text-shadow: 0 0 3px #000; }
+#retL .rgf { right: 34px; }
+#retR .rgf { left: 34px; }
