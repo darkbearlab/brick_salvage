@@ -3,18 +3,17 @@
 // updateCombatZone(dt, mechs, player)：每幀
 //   1. 每台機體夾在區域裡面（扣掉機體半徑），往外的速度歸零 → 沿著牆滑，不扣血、不算撞擊
 //   2. 只有玩家貼到牆上時才有反應（2026-12-06 改：不佔畫面中間那些示警的位置）：
-//      碰到的那個點浮出英文訊息 COMBAT AREA LIMIT / RETURN TO OPERATION AREA（洋紅色 = 危險警示同一個顏色，跟著那個點投影到畫面上）
+//      碰到的那個點浮出英文訊息 COMBAT AREA LIMIT / RETURN TO OPERATION AREA（洋紅色 = 危險警示同一個顏色）
+//      訊息是貼在牆上的一塊板子（3D，朝區域裡面，不轉向攝影機），跟著機體沿著牆跑
 //      那一段牆浮出一片半透明的格子（以碰到的點為中心，往上、往兩邊淡掉）；碰到的那一下一聲警報
 //      離開牆 HOLD 秒後收起來（沿著牆滑的時候不會一直閃）
 import * as THREE from 'three';
-import { HEADLESS, camera, scene } from './core.js';
-import { lensNdc } from './lens.js';
+import { HEADLESS, scene } from './core.js';
 import { H, W } from './arena.js';
 import { sfx } from './audio.js';
 
-export const ZONE = { wallH: 7, fade: 9, hold: 0.5, labelY: 2.6 };
-let Z = null, walls = [], el = null, holdT = 0, side = null, wasOn = false;
-const P = new THREE.Vector3();
+export const ZONE = { wallH: 7, fade: 9, hold: 0.5, labelY: 3.1, labelW: 8, follow: 14 };
+let Z = null, walls = [], label = null, holdT = 0, side = null, wasOn = false, labelK = 0, blinkT = 0;
 
 const VERT = `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FRAG = `uniform vec3 uP; uniform float uK; uniform float uWall; uniform float uFade; uniform float uH; varying vec3 vW;
@@ -35,7 +34,8 @@ function clearWalls() { for (const w of walls) { scene.remove(w.mesh); w.mesh.ge
 export function setCombatZone(zone) {
   clearWalls();
   Z = zone ? { x0: zone.x - W / 2, x1: zone.x + zone.w - W / 2, z0: zone.y - H / 2, z1: zone.y + zone.h - H / 2 } : null;
-  holdT = 0; side = null; showLabel(null);
+  holdT = 0; side = null; wasOn = false; labelK = 0;
+  if (label) { label.visible = false; if (!label.parent) scene.add(label); }
   if (!Z || HEADLESS) return;
   const mk = (x, z, len, rotY, side) => {
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -50,21 +50,38 @@ export function setCombatZone(zone) {
 }
 export const combatZone = () => Z;
 
-// 碰到的點的訊息：投影到畫面（跟著魚眼）；null = 收起來
-function showLabel(pt) {
+// 貼在牆上的訊息板：一張畫好字的貼圖，朝區域裡面（只有正面，從裡面看是正的字）
+function makeLabel() {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 300;
+  const g = cv.getContext('2d'), C = '#ff4fd8', F = 'Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif';
+  g.fillStyle = 'rgba(8,10,16,0.45)'; g.fillRect(40, 24, 944, 150);
+  g.strokeStyle = C; g.lineWidth = 6; g.strokeRect(40, 24, 944, 150);
+  g.fillStyle = C; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `400 92px ${F}`; g.letterSpacing = '18px'; g.fillText('COMBAT AREA LIMIT', 512, 102);
+  g.font = `400 50px ${F}`; g.letterSpacing = '16px'; g.globalAlpha = 0.85; g.fillText('RETURN TO OPERATION AREA', 512, 240);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0, fog: false, toneMapped: false });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(ZONE.labelW, ZONE.labelW * 300 / 1024), mat);
+  m.renderOrder = 6; m.frustumCulled = false; m.visible = false; scene.add(m);
+  return m;
+}
+// 每一面牆朝裡面的方向（PlaneGeometry 正面朝 +z）
+const FACE = { x0: Math.PI / 2, x1: -Math.PI / 2, z0: 0, z1: Math.PI };
+const IN = { x0: [1, 0], x1: [-1, 0], z0: [0, 1], z1: [0, -1] };
+function updateLabel(dt, pt) {
   if (HEADLESS) return;
-  if (!el) {
-    el = document.createElement('div'); el.id = 'zoneWarn';
-    el.innerHTML = '<div class="t">COMBAT AREA LIMIT</div><div class="s">RETURN TO OPERATION AREA</div>';
-    document.body.appendChild(el);
+  if (!label) label = makeLabel();
+  labelK += ((pt ? 1 : 0) - labelK) * Math.min(1, dt * (pt ? 12 : 6));
+  if (pt) {
+    const [ix, iz] = IN[side], tx = pt.x + ix * 0.06, tz = pt.z + iz * 0.06;
+    // 換了一面牆就直接跳過去；同一面就跟著機體滑（稍微落後一點點，看得出是貼著牆在跑）
+    if (label.userData.side !== side) { label.position.set(tx, ZONE.labelY, tz); label.rotation.set(0, FACE[side], 0); label.userData.side = side; }
+    else { const k = Math.min(1, dt * ZONE.follow); label.position.x += (tx - label.position.x) * k; label.position.z += (tz - label.position.z) * k; }
   }
-  if (!pt) { el.style.opacity = 0; return; }
-  P.set(pt.x, ZONE.labelY, pt.z).project(camera);
-  if (P.z > 1) { el.style.opacity = 0; return; }
-  lensNdc(P);
-  el.style.left = `${((P.x + 1) / 2 * innerWidth).toFixed(1)}px`;
-  el.style.top = `${((1 - P.y) / 2 * innerHeight).toFixed(1)}px`;
-  el.style.opacity = 1;
+  blinkT += dt;
+  label.material.opacity = labelK * (blinkT % 0.5 < 0.25 ? 1 : 0.45);
+  label.visible = labelK > 0.01;
+  if (!label.visible) label.userData.side = null;
 }
 
 export function updateCombatZone(dt, mechs, player) {
@@ -90,7 +107,7 @@ export function updateCombatZone(dt, mechs, player) {
   wasOn = on;
   // 碰到的點：牆上、玩家正對的那個位置
   const pt = !on ? null : side === 'x0' ? { x: Z.x0, z: player.z } : side === 'x1' ? { x: Z.x1, z: player.z } : side === 'z0' ? { x: player.x, z: Z.z0 } : { x: player.x, z: Z.z1 };
-  showLabel(pt);
+  updateLabel(dt, pt);
   for (const w of walls) {
     const U = w.mesh.material.uniforms, k = w.side === side ? 1 : 0;
     U.uK.value += (k - U.uK.value) * Math.min(1, dt * (k ? 10 : 4));
