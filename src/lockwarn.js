@@ -3,10 +3,12 @@
 //   鎖定警告（黃）：有敵人正在鎖你（顯示最快那台的進度條，嗶聲越鎖越快）
 //   已被鎖定（紅，閃）：有敵人鎖上了（下一輪就會射飛彈）
 //   飛彈接近（紅，快閃）：有追蹤你的飛彈在飛（顯示幾發）
+//   雷射照射（2026-12-06）：有狙擊在蓄力照著你（ai.js e.lasing），進度條 = 離開槍還多久；取代以前畫在場上的紅色瞄準雷射
+// 顏色（2026-12-06）：危險方向（鎖定、飛彈、雷射）一律洋紅，跟被打中的紅弧（cockpit.js）分開；箭頭圈也跟紅弧的半徑錯開
 // 箭頭：指向正在鎖你的敵人（黃 / 紅）和追過來的飛彈（紅、比較大），貼在玩家機體在螢幕上的位置周圍
 // 來源：ai.js / brainapi.js 每幀給每台機體的 e.lockOn = { tgt, k 0..1 }；weapons.js 的 shots 裡 target 是玩家的飛彈
 import * as THREE from 'three';
-import { camera } from './core.js';
+import { G, camera } from './core.js';
 import { lensNdc } from './lens.js';
 import { shots } from './weapons.js';
 import { mechs } from './mech.js';
@@ -34,18 +36,21 @@ export function updateLockWarn(dt, player, show) {
   if (!show || !player?.alive) { bar.classList.add('hidden'); for (const a of arrows) a.style.display = 'none'; lastState = ''; return; }
   const lockers = mechs.filter(e => e.alive && e.lockOn?.tgt === player && e.lockOn.k > 0);
   const missiles = shots.filter(s => s.target === player && (s.kind === 'missile' || s.kind === 'vmissile' || s.kind === 'split'));
-  const kMax = lockers.reduce((m, e) => Math.max(m, e.lockOn.k), 0);
-  const state = missiles.length ? 'missile' : kMax >= 1 ? 'locked' : kMax > 0 ? 'locking' : '';
+  const lasers = mechs.filter(e => e.alive && e.lasing?.tgt === player && G.now - e.lasing.t < 0.12);
+  const kMax = lockers.reduce((m, e) => Math.max(m, e.lockOn.k), 0), zMax = lasers.reduce((m, e) => Math.max(m, e.lasing.k), 0);
+  const state = missiles.length ? 'missile' : lasers.length ? 'laser' : kMax >= 1 ? 'locked' : kMax > 0 ? 'locking' : '';
   bar.classList.toggle('hidden', !state);
   bar.className = state ? `lw-${state}` : 'hidden';
   if (state === 'missile') label.textContent = `飛彈接近 ×${missiles.length}`;
   else if (state === 'locked') label.textContent = `已被鎖定${lockers.length > 1 ? ` ×${lockers.filter(e => e.lockOn.k >= 1).length}` : ''}`;
+  else if (state === 'laser') label.textContent = `雷射照射${lasers.length > 1 ? ` ×${lasers.length}` : ''}`;
   else if (state === 'locking') label.textContent = '鎖定警告';
-  fill.style.width = `${Math.round((state === 'locking' ? kMax : 1) * 100)}%`;
+  fill.style.width = `${Math.round((state === 'locking' ? kMax : state === 'laser' ? zMax : 1) * 100)}%`;
   // 嗶聲：鎖定中越鎖越快；鎖上了 / 飛彈來了固定節奏；剛進入新狀態馬上響一次
   beepT -= dt;
   if (state && (state !== lastState || beepT <= 0)) {
     if (state === 'missile') { sfx.missileWarn(); beepT = 0.32; }
+    else if (state === 'laser') { sfx.laserWarn(); beepT = 0.16 - 0.08 * zMax; }
     else if (state === 'locked') { sfx.lockedWarn(); beepT = 0.2; }
     else { sfx.lockWarn(); beepT = 0.65 - 0.5 * kMax; }
   }
@@ -55,13 +60,14 @@ export function updateLockWarn(dt, player, show) {
   const cx = (v0.x + 1) / 2 * innerWidth, cy = (1 - v0.y) / 2 * innerHeight;
   let i = 0;
   const put = (dx, dz, cls, dist) => {
-    const a = arrow(i++), ang = screenAngle(player, dx, dz), r = cls === 'm' ? 78 : 92;
+    const a = arrow(i++), ang = screenAngle(player, dx, dz), r = cls === 'm' ? 78 : cls === 'z' ? 108 : 92;
     a.style.display = 'block';
     a.className = `lockArrow la-${cls}`;
     a.style.transform = `translate(${cx + Math.cos(ang) * r}px, ${cy + Math.sin(ang) * r}px) rotate(${ang}rad)`;
-    a.style.opacity = cls === 'm' ? 1 : Math.max(0.45, 1 - dist / 40);
+    a.style.opacity = cls === 'm' || cls === 'z' ? 1 : Math.max(0.45, 1 - dist / 40);
   };
   for (const e of lockers) { const dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1; put(dx / d, dz / d, e.lockOn.k >= 1 ? 'l' : 'w', d); }
+  for (const e of lasers) { const dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1; put(dx / d, dz / d, 'z', d); }
   for (const s of missiles) { const dx = s.x - player.x, dz = s.z - player.z, d = Math.hypot(dx, dz) || 1; put(dx / d, dz / d, 'm', d); }
   for (; i < arrows.length; i++) arrows[i].style.display = 'none';
 }

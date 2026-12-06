@@ -1,7 +1,8 @@
 // ---------- 全景駕駛艙的位置警示（2026-12-06，平視追尾）----------
 // 畫面外的敵人：貼在畫面邊緣、箭頭指著那個方向，下面寫距離（公尺，1 格 ≈ 3.5 公尺）
-//   琥珀 = 一般、紅 = 王牌、紅色閃 = 正在鎖你 / 已經鎖上、橘色快閃 = 追著你的飛彈
-// 被打中：攻擊來的那個方向，畫面邊緣閃一道紅弧（mech.js hitMech 記在玩家的 hitDir）
+//   琥珀 = 一般、橘 = 王牌；危險（洋紅）：閃 = 正在鎖你 / 已經鎖上、快閃 = 追著你的飛彈、條紋閃 = 雷射照著你（狙擊蓄力，ai.js e.lasing）
+// 被打中：攻擊來的那個方向閃一道紅弧（mech.js hitMech 記在玩家的 hitDir）
+//   2026-12-06：紅只給「已經被打中」，危險方向一律洋紅；紅弧收到畫面中間一圈（0.27），跟貼邊的危險標記錯開
 // 只有畫面；位置用跟 HUD 一樣的魚眼投影（lens.js）
 import * as THREE from 'three';
 import { G, camera } from './core.js';
@@ -16,7 +17,7 @@ const marks = [], arcs = [];
 const mark = i => { while (marks.length <= i) { const d = document.createElement('div'); d.innerHTML = '<i></i><b></b>'; root.appendChild(d); marks.push({ d, b: d.querySelector('b'), txt: '' }); } return marks[i]; };
 const arc = i => { while (arcs.length <= i) { const d = document.createElement('div'); d.className = 'dmgArc'; d.innerHTML = '<i></i>'; root.appendChild(d); arcs.push(d); } return arcs[i]; };
 const V = new THREE.Vector3(), C = new THREE.Vector3();
-const M_PER_CELL = 3.5, EDGE = 34, ARC_T = 0.55;
+const M_PER_CELL = 3.5, EDGE = 34, ARC_T = 0.55, ARC_R = 0.27;
 const hits = [];   // 最近的被打中方向 { ang, t }
 
 // 畫面上的方向（從畫面中心看，x 右、y 下）：在鏡頭前面 = 投影（含魚眼）後的位置；在鏡頭後面 = 水平方向壓到畫面下半
@@ -58,7 +59,7 @@ export function updateCockpit(show, player) {
     if (e === player || !e.alive || e.drop || e.team === player.team || e.team === 'none' || i >= 24) continue;
     const y = 1.2 * (e.k ?? 1) + (e.flyH ?? 0);
     if (onScreen(e.x, y, e.z)) continue;
-    const cls = e.lockOn?.tgt === player && e.lockOn.k > 0 ? 'lock' : e.grunt ? '' : 'ace';
+    const cls = e.lasing?.tgt === player && G.now - e.lasing.t < 0.12 ? 'lase' : e.lockOn?.tgt === player && e.lockOn.k > 0 ? 'lock' : e.grunt ? '' : 'ace';
     put(e.x, y, e.z, cls, Math.hypot(e.x - player.x, e.z - player.z));
   }
   for (const s of shots) {
@@ -79,7 +80,7 @@ export function updateCockpit(show, player) {
     if (old) { old.t = G.now; old.ang = ang; } else hits.push({ ang, t: G.now });
   }
   let j = 0;
-  const r = Math.min(innerWidth, innerHeight) * 0.42;
+  const r = Math.min(innerWidth, innerHeight) * ARC_R;
   for (let k = hits.length - 1; k >= 0; k--) {
     const h = hits[k], age = G.now - h.t;
     if (age > ARC_T || age < 0) { hits.splice(k, 1); continue; }

@@ -13,10 +13,10 @@ import { G, HEADLESS, VOID, addMat, addTrauma, angleDiff, scene } from './core.j
 import { isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
 import { headStats } from './sensors.js';
 import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, canBoost, glideSpeed, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
-import { LOB_G, aimLine, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
+import { LOB_G, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
 import { applyFrame, beginFrame, ctrlOf, qBoost, qGuns, qReady, remoteFrame } from './control.js';
 import { BAL, ENEMY_PRESETS, SLOTS, WEAPONS, fcsOn } from './parts.js';
-import { burst, explosion, hitSparks, makeLaser, setLaser, shatterSmall, smoke, sparks } from './fx.js';
+import { burst, explosion, hitSparks, shatterSmall, smoke, sparks } from './fx.js';
 import { landCrack } from './clutter.js';
 import { blastBuildings, buildingTop } from './buildings.js';
 import { sfx } from './audio.js';
@@ -70,11 +70,13 @@ function wantFix(e, P, grunt) {
 }
 // ---- 自動駕駛（拼裝連戰，2026-12-05）：讓內建王牌 AI 開玩家的機體（main.js 每幀照 stepMech 跑，不吃鍵盤滑鼠）----
 // 跟模擬（tools/sim/stagelab.mjs、theseus.mjs）的我方一樣：強敵難度的反應和瞄準 + 會用新規格的駕駛（pilot.js，main.js 掛上）
-let autoLaser = null;   // 瞄準雷射（狙擊槍蓄力時會亮）：只做一條，每一場重用
+// 瞄準雷射的光線拿掉了（2026-12-06）：狙擊蓄力改成記在 e.lasing，給被照的玩家看雷射照射警告（lockwarn.js、cockpit.js）
+// e.laser 留一個不會畫的空殼，舊的 e.laser.g.visible = false 不用一一改
+const NO_LASER = { g: { visible: false } };
 export function takeOver(m) {
   if (m.ai) return;
   m.diff = DIFFS.hard; m.seed = Math.random() * 10; m.preset = m.loadout;
-  m.laser = autoLaser ??= makeLaser(0x40c0ff);
+  m.laser = NO_LASER;
   m.ai = aiState(m.loadout); wantFix(m, m.loadout, false);
   m.drive = { mx: 0, mz: 0 }; m.aimYaw = m.torsoYaw;
 }
@@ -96,7 +98,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   e.preset = P;
   e.spawnOpts = { team: opts.team ?? 'enemy', grunt: !!opts.grunt, colors: opts.colors ?? null };
   e.ai = aiState(P);
-  e.laser = makeLaser(0xff3020);
+  e.laser = NO_LASER;
   // 特殊雜魚
   if (P.speedMul) e.spec.vmax *= P.speedMul;
   if (opts.grunt && !P.bomber) e.spec.vmax *= AI_TUNE.gruntSpeedK;
@@ -516,11 +518,8 @@ export function updateEnemy(e, dt, player) {
   // 開路（據點戰 conquest.js 設 e.siegeAt）：附近沒有打得到的敵人 → 瞄著那格建築，用打得壞牆的武器打
   if (e.siegeAt && !(canShoot && dist < 22)) { ind = siegeFire(e, trig, dt); laserSlot = null; }
   qGuns(e, trig, locks, ind ?? blindAt ?? { x: player.x, z: player.z });   // 盲射：拋射武器落在最後看到的位置附近
-  if (laserSlot) {
-    const mz = muzzleOf(e, laserSlot), L = aimLine(e, mz, null, e.guns[laserSlot]?.def.hit);   // 警示線 = 子彈真正會走的線
-    const len = Math.min(rayBlock(mz.x, mz.z, L.dx, L.dz, 30), dist);
-    setLaser(e.laser, mz.x, mz.z, L.dx, L.dz, len, mz.y, 0.3 + A.snipeT * 0.8, 0.04 + A.snipeT * 0.05, L.sl);
-  } else e.laser.g.visible = false;
+  // 狙擊蓄力中 = 雷射照著目標：不畫光線，記下來給被照的那台看警告（t = 這一幀，用的人看 G.now - t 判斷還在不在照）
+  e.lasing = laserSlot && player.alive ? { tgt: player, k: Math.min(1, A.snipeT / 0.8), t: G.now } : null;
 }
 
 // ---------- 打建築（開路 / 攻城） ----------

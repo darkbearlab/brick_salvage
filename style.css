@@ -529,6 +529,17 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .thr.msl i { transform: scale(1.35); animation: lwBlink .12s steps(2) infinite; }
 .dmgArc { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .dmgArc i { position: absolute; left: -90px; top: 0; width: 180px; height: 3px; background: linear-gradient(90deg, transparent, var(--danger), transparent); box-shadow: 0 0 10px var(--danger); }
+/* 2026-12-06：顏色分工 —— 紅 = 已經被打中（上面的紅弧、傷害門檻紅框）；洋紅 = 危險方向（鎖定、飛彈、雷射照射）；琥珀 = 一般敵人 / 正在被鎖；橘 = 王牌 */
+:root { --threat: #ff4fd8; --ace: #ff9a3c; }
+.thr.ace { color: var(--ace); }
+.thr.lock { color: var(--threat); }
+.thr.msl { color: var(--threat); }
+.thr.lase { color: var(--threat); animation: lwBlink .16s steps(2) infinite; }
+.thr.lase i { clip-path: none; height: 2px; top: -1px; box-shadow: 0 -4px 0 currentColor, 0 4px 0 currentColor; }   /* 雷射：三條細線的箭，跟實心箭頭分得出來 */
+#lockWarn.lw-locked, #lockWarn.lw-missile, #lockWarn.lw-laser { color: var(--threat); border: 1px solid var(--threat); background: rgba(30, 4, 26, .5) !important; }
+#lockWarn.lw-laser { animation: lwBlink .16s steps(2) infinite; }
+.lockArrow.la-l, .lockArrow.la-m { border-left-color: var(--threat); }
+.lockArrow.la-z { left: -10px; top: -1px; border: 0; width: 20px; height: 2px; background: var(--threat); box-shadow: 0 -4px 0 var(--threat), 0 4px 0 var(--threat), 0 0 4px rgba(0,0,0,.8); animation: lwBlink .16s steps(2) infinite; }
 
 /* ---- 鎖定符號（src/hudlock.js）：仿真實的目標指示框 / 鎖定菱形，1px 細線 ---- */
 #tdLayer { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
