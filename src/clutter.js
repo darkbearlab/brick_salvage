@@ -35,11 +35,27 @@ const SHAPES = {
     { c: 0x6b6e70, p: [-0.46, 0.18, 0], s: [0.05, 0.36, 0.05] }, { c: 0x6b6e70, p: [0.46, 0.18, 0], s: [0.05, 0.36, 0.05] },
     { c: 0x7a7d80, p: [0, 0.3, 0], s: [0.98, 0.04, 0.03] }, { c: 0x7a7d80, p: [0, 0.14, 0], s: [0.98, 0.04, 0.03] },
   ],
+  // 都市地圖（cityart.js）：行道樹、紅綠燈
+  tree: (u) => {
+    const leaf = [0x3e5a2e, 0x4a6634, 0x36502a][Math.floor(u * 3)], k = 0.85 + u * 0.3;
+    return [
+      { c: 0x5a4632, p: [0, 0.45 * k, 0], s: [0.1, 0.9 * k, 0.1] },
+      { c: leaf, p: [0, 1.05 * k, 0], s: [0.62 * k, 0.5 * k, 0.62 * k] },
+      { c: leaf, p: [0.05, 1.42 * k, -0.04], s: [0.42 * k, 0.32 * k, 0.42 * k] },
+    ];
+  },
+  signal: () => [
+    { c: 0x4a4d50, p: [0, 0.8, 0], s: [0.07, 1.6, 0.07] },
+    { c: 0x4a4d50, p: [0.3, 1.56, 0], s: [0.6, 0.05, 0.05] },
+    { c: 0x1e2022, p: [0.52, 1.44, 0], s: [0.1, 0.26, 0.1] },
+    { c: 0xd04030, p: [0.52, 1.52, 0.055], s: [0.06, 0.05, 0.02] },
+    { c: 0x3a3c3e, p: [0, 0.05, 0], s: [0.16, 0.1, 0.16] },
+  ],
   barrier: () => [{ c: 0x9a968c, p: [0, 0.14, 0], s: [0.9, 0.28, 0.18] }, { c: 0x8a867c, p: [0, 0.03, 0], s: [0.9, 0.06, 0.28] }],
 };
 // 被踩：topple = 往外倒（路燈、柵欄）；squash = 壓扁（車、水泥護欄）；break = 碎掉（木箱）
-const HOW = { lamp: 'topple', fence: 'topple', car: 'squash', barrier: 'squash', crate: 'break' };
-const RAD = { lamp: 0.12, fence: 0.45, car: 0.55, barrier: 0.4, crate: 0.2 };
+const HOW = { lamp: 'topple', tree: 'topple', signal: 'topple', fence: 'topple', car: 'squash', barrier: 'squash', crate: 'break' };
+const RAD = { lamp: 0.12, tree: 0.2, signal: 0.12, fence: 0.45, car: 0.55, barrier: 0.4, crate: 0.2 };
 
 let props = [], buckets = new Map(), mesh = null, moving = new Set();
 const M4 = new THREE.Matrix4(), PM = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3(), CO = new THREE.Color();
@@ -52,9 +68,13 @@ export function clearClutter() {
   clearDecals();
 }
 // 換場地之後（main.js resetWorld）：照地圖撒一次。isBuilding 由 main.js 傳進來（直接 import buildings.js 會造成循環載入）。同一張地圖撒出來一樣（用格子座標算的雜湊，不用 Math.random）
-export function scatterClutter(isBuilding) {
+export function scatterClutter(isBuilding, list = null) {
   clearClutter();
   if (HEADLESS || !CLUTTER.on || layerCount() !== 1) return;   // 多層地圖（遠征）先不放
+  if (list) {   // 地圖自己給的（都市：路燈、紅綠燈、樹、車都照道路擺）
+    for (const o of list) props.push({ type: o.type, x: o.x, z: o.z, yaw: o.yaw ?? 0, u: o.u ?? 0, parts: SHAPES[o.type](o.u ?? 0), state: 0, t: 0, dx: 0, dz: 0 });
+    return finishClutter();
+  }
   const open = (c, r) => c >= 0 && r >= 0 && c < W && r < H && (grid[r][c] === '.' || grid[r][c] === 'd') && !isBuilding(toWorldX(c), toWorldZ(r));
   const taken = new Set();
   const add = (type, x, z, yaw, u) => props.push({ type, x, z, yaw, u, parts: SHAPES[type](u), state: 0, t: 0, dx: 0, dz: 0 });
@@ -83,6 +103,9 @@ export function scatterClutter(isBuilding) {
       }
     }
   }
+  finishClutter();
+}
+function finishClutter() {
   let n = 0;
   for (const p of props) n += p.parts.length;
   if (!n) return;

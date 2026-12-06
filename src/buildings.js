@@ -58,7 +58,8 @@ function shapeFloors(list) {
   });
 }
 // rocks：場中的岩石（拼裝連戰的 blockgen rocks）一起交給這裡蓋成可破壞的方塊（外圍圍牆、大地圖的岩壁還是打不壞）
-export function setLayout(list, rocks = []) { LAYOUT = [...shapeFloors(list), ...rocks.map(([c, r, w, h]) => Object.assign([c, r, w, h, 0, 0], { rock: true }))]; }
+// raw：樓層照給的蓋（都市地圖自己決定高度，不再套 TOWERS 的高低差）
+export function setLayout(list, rocks = [], raw = false) { LAYOUT = [...(raw ? list : shapeFloors(list)), ...rocks.map(([c, r, w, h]) => Object.assign([c, r, w, h, 0, 0], { rock: true }))]; }
 
 // ---------- 岩石（2026-12-06）----------
 // 跟建築一樣是 0.25 的小方塊，但：實心的外殼比較厚（方塊多 → 耐久高）、吃到的傷害 ×0.75、一發打掉的範圍小一點、小口徑更常打不動
@@ -108,9 +109,49 @@ const mtx = new THREE.Matrix4(), col = new THREE.Color(), HIDE = new THREE.Matri
 const key = (c, r) => r * W + c;
 
 // 一棟的每一顆方塊（固定順序）：emit(tc, tr, gx, y, gz, x, yy, z, c, roof)；roof = 屋頂板（支撐距離上限比較大）
+// ---------- 都市地圖的兩種（2026-12-06，citygen.js）----------
+// 高架道路 E.hwy：[c, r, w, h]，沿長邊走、橫的 3 格。橋面兩層（底下混凝土、上面柏油 + 標線）離地 1.5～2，兩邊一圈護欄；
+//   每 3 格一根橋墩（2 × 4 塊）+ 橫樑。照建築的規則：整格擋路（被打掉之前過不去）；
+//   支撐照建築那套：橋面算屋頂板（離橋墩 10 塊 = 2.5 格內撐得住）→ 打斷一根橋墩，兩根之間的橋面就垮下來
+// 紀念碑 E.monument：2 × 2，三層的台座 + 細長的方尖碑（約 4 格高），石頭色、正面一塊銅牌
+const HWY_S = {}, MON_S = {};
+function eachHwyVox([c0, r0, w, h], emit, color) {
+  const alongX = w >= h, L = (alongX ? w : h) * N, T = (alongX ? h : w) * N;
+  const piers = new Set();
+  for (let t = 1; t < L / N; t += 3) piers.add(t);
+  if (L / N - 1 - Math.max(...piers) > 1) piers.add(L / N - 1);
+  const pier = a => piers.has(Math.floor(a / N)) && a % N >= 1 && a % N < 3;
+  const put = (a, b, y, c, roof) => {
+    const gx = alongX ? a : b, gz = alongX ? b : a;
+    const tc = c0 + Math.floor(gx / N), tr = r0 + Math.floor(gz / N);
+    emit(tc, tr, gx, y, gz, toWorldX(c0) - 0.5 + (gx + 0.5) * V, (y + 0.5) * V, toWorldZ(r0) - 0.5 + (gz + 0.5) * V, c, roof, HWY_S, 9);
+  };
+  for (let a = 0; a < L; a++) for (let b = 0; b < T; b++) {
+    if (pier(a)) {
+      if (b >= 4 && b < 8) for (let y = 0; y < 5; y++) put(a, b, y, color ? (y === 0 ? 0x5e6166 : 0x84878c) : 0, false);
+      if (b >= 1 && b < T - 1) put(a, b, 5, color ? 0x7a7d82 : 0, false);   // 橫樑
+    }
+    put(a, b, 6, color ? 0x6e7177 : 0, true);   // 橋面底下
+    const edge = b === 1 || b === T - 2, mid = b === T / 2 - 1 && a % 4 < 2;
+    put(a, b, 7, color ? (edge || mid ? 0xd8d6cc : 0x3b3e44) : 0, true);   // 柏油 + 標線（白色邊線、中間虛線）
+    if (b === 0 || b === T - 1) put(a, b, 8, color ? (a % 8 === 0 ? 0x6e7177 : 0xa3a6aa) : 0, true);   // 護欄
+  }
+}
+function eachMonVox([c0, r0], emit, color) {
+  const put = (gx, y, gz, c) => emit(c0 + (gx >> 2), r0 + (gz >> 2), gx, y, gz, toWorldX(c0) - 0.5 + (gx + 0.5) * V, (y + 0.5) * V, toWorldZ(r0) - 0.5 + (gz + 0.5) * V, color ? c : 0, false, MON_S, 18);
+  for (let gx = 0; gx < 8; gx++) for (let gz = 0; gz < 8; gz++) {
+    const ring = Math.min(gx, gz, 7 - gx, 7 - gz);
+    if (ring >= 0) put(gx, 0, gz, 0x8f897c);
+    if (ring >= 1) put(gx, 1, gz, 0x9d978a);
+    if (ring >= 2) for (let y = 2; y < 4; y++) put(gx, y, gz, y === 2 && ring === 2 && (gx === 3 || gx === 4) ? 0x8a6a3a : 0xb4ae9f);   // 銅牌
+    if (ring >= 3) for (let y = 4; y < 18; y++) put(gx, y, gz, y === 17 ? 0xd8d2c2 : 0xc9c3b4);
+  }
+}
 // color = false（無頭）：不算顏色、不吃亂數（亮燈的窗戶是亂數挑的）
 function eachVox(E, emit, color = true) {
   if (E.rock) return eachRockVox(E, emit, color);
+  if (E.hwy) return eachHwyVox(E, emit, color);
+  if (E.monument) return eachMonVox(E, emit, color);
   const [c0, r0, w, h, floors, si] = E;
   const S = STYLES[si], L = floors * FLOOR + 1, gw = w * N, gh = h * N;
   const lit = new Set();
@@ -149,7 +190,7 @@ function build() {
   if (HEADLESS) { buildHeadless(); return; }
   for (const E of LAYOUT) {
     const [c0, r0] = E;
-    const B = { vox: [], rock: !!E.rock };   // 這一棟（支撐檢查用）
+    const B = { vox: [], rock: !!E.rock, hwy: !!E.hwy };   // 這一棟（支撐檢查用）
     eachVox(E, (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
       const k = key(tc, tr);
       if (!tiles.has(k)) tiles.set(k, newTile(tc, tr, S, L, Math.random()));
@@ -185,7 +226,7 @@ function build() {
 //   一棟第一次被打到（ensureVox）才把它的方塊建出來（同一套 eachVox，位置、順序跟有畫面時一樣；沒有顏色、沒有網格）
 function buildHeadless() {
   for (const E of LAYOUT) {
-    const B = { E, vox: null, tiles: [], rock: !!E.rock };
+    const B = { E, vox: null, tiles: [], rock: !!E.rock, hwy: !!E.hwy };
     eachVox(E, (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
       const k = key(tc, tr);
       let t = tiles.get(k);
@@ -378,7 +419,7 @@ function wholeCollapse(B) {
   for (const t of ts) { sx += toWorldX(t.c); sz += toWorldZ(t.r); }
   const cx = sx / ts.length, cz = sz / ts.length, topMax = Math.max(...ts.map(t => t.top));
   for (const t of ts) {
-    if (edge(t) && Math.random() < STUB_P) stub(t);
+    if (!B.hwy && edge(t) && Math.random() < STUB_P) stub(t);   // 高架不留殘牆
     else collapse(t, toWorldX(t.c) - cx, toWorldZ(t.r) - cz, true);
   }
   flush();

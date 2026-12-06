@@ -68,7 +68,7 @@
   <div id="driveHelp">WASD / 方向鍵移動・Shift 衝刺・Esc 結束試走</div>
 </div>
 <script type="module">
-import { GROUND, cityMap } from './citygen.js';
+import { GROUND, cityMap } from '../../src/citygen.js';
 const $ = id => document.getElementById(id), cv = $('cv'), x = cv.getContext('2d');
 const base = document.createElement('canvas'), bx = base.getContext('2d');
 const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434' };

@@ -589,3 +589,13 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .ret .rgf { position: absolute; top: 50%; transform: translateY(-50%); font: 300 11px var(--hudFont); letter-spacing: .06em; color: currentColor; opacity: .7; white-space: nowrap; text-shadow: 0 0 3px #000; }
 #retL .rgf { right: 34px; }
 #retR .rgf { left: 34px; }
+
+/* 作戰區域的空氣牆警示（combatzone.js，都市地圖試作）：細、乾淨的英文字；靠近 = 琥珀色，貼到牆 = 危險色閃爍 */
+#zoneWarn { position: fixed; left: 50%; top: 17%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; z-index: 30;
+  font-family: var(--hudFont); font-weight: 400; letter-spacing: .24em; }
+#zoneWarn .t { font-size: 15px; padding: 4px 18px; border: 1px solid currentColor; background: rgba(8, 10, 16, .45); }
+#zoneWarn .s { font-size: 11px; margin-top: 4px; letter-spacing: .32em; opacity: .85; }
+#zoneWarn.near { color: var(--ace); }
+#zoneWarn.wall { color: var(--threat); }
+#zoneWarn.wall .t { animation: zwBlink .5s steps(2) infinite; }
+@keyframes zwBlink { 50% { opacity: .35; } }

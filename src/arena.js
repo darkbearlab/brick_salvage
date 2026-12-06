@@ -104,9 +104,9 @@ export function setLayer(k) {
 // 地板：每格一塊高度略為不同的石板（頂面在 −0.02～−0.09 之間，低的稍暗），相鄰兩格有高低差就補一片側面
 // → 不用畫格線也分得出一格一格，地面多一點層次；懸空（'v'）不蓋，坑邊的側面往下接到崖壁柱子的頂（−FLOOR_LO）
 const FLOOR_LO = 0.12;
-const tileH = (c, r) => -(0.02 + hash(c * 3 + 1, r * 5 + 2) * 0.07);
+const TILE_H = (c, r) => -(0.02 + hash(c * 3 + 1, r * 5 + 2) * 0.07);
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-function floorGeo(g) {
+function floorGeo(g, tileH = TILE_H) {   // tileH：地圖可以自己給（都市：路面低、人行道高 → 路緣石）
   const pos = [], nor = [], uv = [], cl = [];
   const vert = (x, y, z, nx, ny, nz, u, v, k) => { pos.push(x, y, z); nor.push(nx, ny, nz); uv.push(u, v); cl.push(k, k, k); };
   const hAt = (c, r) => g[r][c] === 'v' ? -FLOOR_LO : tileH(c, r);
@@ -149,7 +149,8 @@ function buildLayer(map, L, k) {
   const x2 = cv.getContext('2d'), dk = L.under ? 0.62 : 1;
   const nearV = (c, r) => { for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) if (g[y]?.[x] === 'v') return true; return false; };
   const rgb = (r, gg, b) => `rgb(${Math.round(r * dk)},${Math.round(gg * dk)},${Math.round(b * dk * (L.under ? 1.08 : 1))})`;
-  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+  if (map.paintFloor) map.paintFloor(x2, PX);   // 都市地圖（cityart.js）：自己畫柏油、標線、人行道
+  else for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const t = g[r][c], x = c * PX, y = r * PX, n = ((c * 7 + r * 13) % 5) * 3, q = PX / 16;
     if (t === 'v') continue;   // 懸空：透明
     if (t !== '#' && nearV(c, r)) {
@@ -175,7 +176,7 @@ function buildLayer(map, L, k) {
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
-  const floor = own(new THREE.Mesh(floorGeo(g), fogMaterial(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), U)));
+  const floor = own(new THREE.Mesh(floorGeo(g, map.floorH), fogMaterial(new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), U)));
   floor.receiveShadow = true;
 
   // 岩塊離空地幾格（8 方向 BFS，最多算到 10）：看不穿的岩層只蓋表面 2 格、邊緣那圈山蓋 9 格（迷霧看得進去 8 格），再裡面反正看不到
@@ -193,7 +194,7 @@ function buildLayer(map, L, k) {
   // 外圍的灰色圍牆只有競技場有；大地圖的邊緣也是岩塊
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const i = r * W + c;
-    if (g[r][c] !== '#' || rockAt.has(i) || (L.edge?.[i] && dist[i] > 2) || (L.deep?.[i] && dist[i] > 9)) continue;
+    if (g[r][c] !== '#' || map.city || rockAt.has(i) || (L.edge?.[i] && dist[i] > 2) || (L.deep?.[i] && dist[i] > 9)) continue;
     blocks.push([c, r, map.id === 'arena' && (r === 0 || c === 0 || r === H - 1 || c === W - 1)]);
   }
   const walls = own(new THREE.InstancedMesh(UNIT_BOX, fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), U), Math.max(1, blocks.length)));
@@ -214,6 +215,7 @@ function buildLayer(map, L, k) {
   const wallIdx = new Int32Array(W * H).fill(-1), wallH = new Float32Array(blocks.length);
   blocks.forEach(([c, r], i) => { wallIdx[r * W + c] = i; walls.getMatrixAt(i, mtx); wallH[i] = mtx.elements[5]; });
   walls.castShadow = walls.receiveShadow = true;
+  for (const o of map.decor?.() ?? []) own(o);   // 都市地圖：作戰區域外面的城市（cityart.js）
   walls.computeBoundingSphere();
   // 崖壁：懸空旁邊的格子底下補一根到最底層的柱子（從上面斜斜看下去是一面牆，不會看到地板薄薄一片）
   const skirt = [];

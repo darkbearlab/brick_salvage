@@ -52,6 +52,8 @@ import { setPilot } from './pilot.js';
 import { OLD_VIEW_FX, flatView, forward, s2w, turning, view, w2s, VIEW_NAMES, lockView, prefView, unlockView } from './camview.js';
 import { updatePadNav } from './padnav.js';
 import { updateLockWarn } from './lockwarn.js';
+import { cityGameMap } from './cityart.js';
+import { setCombatZone, updateCombatZone } from './combatzone.js';
 
 const $ = id => document.getElementById(id);
 
@@ -124,7 +126,7 @@ function resetWorld(map = null) {
     want.layers.forEach((L, k) => { setLayer(k); buildLayerBuildings(k, L.buildings, layerGroup(k), layerU(k)); });
     setLayer(0); setBuildingLayer(0);
   } else {
-    if (mapId !== want.id || layerCount() !== 1) { loadMap(want); setLayout(map ? map.buildings : ARENA_LAYOUT, map?.rocks); }
+    if (mapId !== want.id || layerCount() !== 1) { loadMap(want); setLayout(map ? map.buildings : ARENA_LAYOUT, map?.rocks, !!map?.city); }
     resetBuildings();
   }
   setPropLayer(0);
@@ -139,7 +141,8 @@ function resetWorld(map = null) {
   clearPickups();
   clearProps();
   resetCombatState();   // 戰鬥開始 / 結束的狀態、傷害鎖
-  scatterClutter(isBuilding);   // 路邊可以踩扁的東西、清掉腳印（clutter.js，只有畫面）
+  setCombatZone(want.combat ?? null);   // 都市地圖：作戰區域的空氣牆（combatzone.js）；其他地圖沒有
+  scatterClutter(isBuilding, want.clutter);   // 路邊可以踩扁的東西、清掉腳印（clutter.js，只有畫面）
   $('boss').classList.add('hidden'); $('prompt').classList.add('hidden'); fxHide('warning', true); fxHide('bossIntro', true);
   fxHide('warpFade');   // 傳送進下一關：白畫面在新地圖上淡掉
   clearWarp();
@@ -158,6 +161,16 @@ function startSandbox() {
   spawnPlayer();
   showHud();
   toast('試玩場・敵機停火中（T 開火）');
+}
+// 都市地圖試作（2026-12-06）：開發用的入口（網址 ?city=種子、__dbg.startCity），沒有放進選單；沒有敵人，可以走、打建築、試空氣牆
+function startCity(seed = 1) {
+  const map = cityGameMap(seed);
+  resetWorld(map);
+  MODE.name = 'city'; MODE.city = { seed, start: map.start };
+  AI.sandbox = true; AI.passive = true; AI.count = 0;
+  spawnPlayer(map.start.x, map.start.z, Math.PI);
+  showHud();
+  toast(`CITY TEST · SEED ${seed}`);
 }
 function startDuel(preset, diffKey) {
   resetWorld();
@@ -1458,7 +1471,7 @@ function showPanel(title, html, buttons) {
 }
 function hidePanel() { $('panel').classList.add('hidden'); }
 const panelOpen = () => !$('panel').classList.contains('hidden');
-function restart() { MODE.name === 'theseus' ? startTheseus() : MODE.name === 'online' ? startOnline() : MODE.name === 'conquest' ? startConquestPlay() : MODE.name === 'explore' ? startRun() : MODE.name === 'endless' ? startEndless() : MODE.name === 'duel' ? startDuel(MODE.duel.preset, MODE.duel.diffKey) : MODE.name === 'watch' ? nextWatch() : startSandbox(); }
+function restart() { MODE.name === 'city' ? startCity(MODE.city.seed) : MODE.name === 'theseus' ? startTheseus() : MODE.name === 'online' ? startOnline() : MODE.name === 'conquest' ? startConquestPlay() : MODE.name === 'explore' ? startRun() : MODE.name === 'endless' ? startEndless() : MODE.name === 'duel' ? startDuel(MODE.duel.preset, MODE.duel.diffKey) : MODE.name === 'watch' ? nextWatch() : startSandbox(); }
 const WATCH_LIMIT = 180;   // 觀戰一場最多幾秒（遊戲時間）
 const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : startBrainPack();
 function pause() {
@@ -1938,6 +1951,7 @@ function step(t) {
     else if (player.alive && player.ai && MODE.name === 'theseus') thAutoStep(dt);   // 自動駕駛（拼裝連戰）
     else if (player.alive) applyFrame(player, localFrame(), dt);   // 本地玩家的控制器：鍵盤 / 手把 → 操作幀 → 執行器（control.js）
     else if (MODE.name === 'sandbox' && (respawnT -= dt) <= 0) { spawnPlayer(); toast('重新出擊'); }
+    else if (MODE.name === 'city' && (respawnT -= dt) <= 0) { spawnPlayer(MODE.city.start.x, MODE.city.start.z, Math.PI); }
     updateCombatState(watching);
     if (MODE.name === 'endless') updateEndless(dt);
     if (MODE.name === 'theseus') updateThWaves(dt);
@@ -1961,6 +1975,7 @@ function step(t) {
     }
     keepEnemies(player);
     collideMechs();
+    updateCombatZone(dt, mechs, player);   // 都市地圖的空氣牆（沒有作戰區域就什麼都不做）
     updateShots(dt);
     for (const m of mechs.slice()) updateStatus(m, dt);   // 持續效果（燃燒之類，status.js）
     updateWrecks(dt, raw);
@@ -2273,7 +2288,8 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => { cqCam.drag = null; });
 addEventListener('wheel', e => { if (cqOn() && !cqUi(e)) { cqCam.zoom = Math.max(0.5, Math.min(2.6, cqCam.zoom * Math.exp(e.deltaY * 0.0012))); e.preventDefault(); } }, { passive: false });
-window.__dbg = { startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
+window.__dbg = { startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
 showMenu();
+{ const q = new URLSearchParams(location.search).get('city'); if (q != null) startCity(Math.max(1, Math.floor(+q) || 1)); }   // 都市地圖試作：?city=種子
 camTarget.set(player.x, 0, player.z);
 nextFrame(frame);
