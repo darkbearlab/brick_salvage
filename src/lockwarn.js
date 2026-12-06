@@ -15,13 +15,24 @@ import { shots } from './weapons.js';
 import { mechs } from './mech.js';
 import { sfx } from './audio.js';
 
+// 2026-12-06：警示條改成一種一條、固定順序從上往下排（飛彈 → 雷射 → 已被鎖定 → 鎖定警告），不互搶位置、不寫 ×數量
 const bar = document.createElement('div');
-bar.id = 'lockWarn'; bar.className = 'hidden';
-bar.innerHTML = '<b></b><i><s></s></i>';
+bar.id = 'lockWarn';
+const KINDS = [['missile', '飛彈接近'], ['laser', '雷射照射'], ['locked', '已被鎖定'], ['locking', '鎖定警告']];
+const rows = {};
+for (const [k, t] of KINDS) {
+  const d = document.createElement('div');
+  d.className = `lw lw-${k} hidden`; d.innerHTML = `<b>${t}</b><i><s></s></i>`;
+  bar.appendChild(d); rows[k] = { d, fill: d.querySelector('s'), on: false };
+}
+function row(k, on, fillK = 1) {
+  const r = rows[k];
+  if (r.on !== on) { r.on = on; r.d.classList.toggle('hidden', !on); }
+  if (on) r.fill.style.width = `${Math.round(fillK * 100)}%`;
+}
 const ring = document.createElement('div');
 ring.id = 'lockRing';
 document.body.append(bar, ring);
-const label = bar.querySelector('b'), fill = bar.querySelector('s');
 const arrows = [];
 const arrow = i => { while (arrows.length <= i) { const a = document.createElement('div'); a.className = 'lockArrow'; ring.appendChild(a); arrows.push(a); } return arrows[i]; };
 const v0 = new THREE.Vector3(), v1 = new THREE.Vector3();
@@ -34,19 +45,17 @@ function screenAngle(p, dx, dz) {
 }
 
 export function updateLockWarn(dt, player, show) {
-  if (!show || !player?.alive) { bar.classList.add('hidden'); for (const a of arrows) a.style.display = 'none'; lastState = ''; return; }
+  if (!show || !player?.alive) { for (const [k] of KINDS) row(k, false); for (const a of arrows) a.style.display = 'none'; lastState = ''; return; }
   const lockers = mechs.filter(e => e.alive && e.lockOn?.tgt === player && e.lockOn.k > 0);
   const missiles = shots.filter(s => s.target === player && (s.kind === 'missile' || s.kind === 'vmissile' || s.kind === 'split'));
   const lasers = mechs.filter(e => e.alive && e.lasing?.tgt === player && G.now - e.lasing.t < 0.12);
   const kMax = lockers.reduce((m, e) => Math.max(m, e.lockOn.k), 0), zMax = lasers.reduce((m, e) => Math.max(m, e.lasing.k), 0);
   const state = missiles.length ? 'missile' : lasers.length ? 'laser' : kMax >= 1 ? 'locked' : kMax > 0 ? 'locking' : '';
-  bar.classList.toggle('hidden', !state);
-  bar.className = state ? `lw-${state}` : 'hidden';
-  if (state === 'missile') label.textContent = `飛彈接近 ×${missiles.length}`;
-  else if (state === 'locked') label.textContent = `已被鎖定${lockers.length > 1 ? ` ×${lockers.filter(e => e.lockOn.k >= 1).length}` : ''}`;
-  else if (state === 'laser') label.textContent = `雷射照射${lasers.length > 1 ? ` ×${lasers.length}` : ''}`;
-  else if (state === 'locking') label.textContent = '鎖定警告';
-  fill.style.width = `${Math.round((state === 'locking' ? kMax : state === 'laser' ? zMax : 1) * 100)}%`;
+  const kWait = lockers.reduce((m, e) => e.lockOn.k < 1 ? Math.max(m, e.lockOn.k) : m, 0);   // 還在鎖、沒鎖上的那幾台裡最快的
+  row('missile', missiles.length > 0);
+  row('laser', lasers.length > 0, zMax);
+  row('locked', kMax >= 1);
+  row('locking', kWait > 0, kWait);
   // 嗶聲：鎖定中越鎖越快；鎖上了 / 飛彈來了固定節奏；剛進入新狀態馬上響一次
   beepT -= dt;
   if (state && (state !== lastState || beepT <= 0)) {
