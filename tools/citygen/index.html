@@ -5,7 +5,7 @@
 <title>都市地圖產生器（試作）</title>
 <style>
   body { margin: 0; background: #0b0d12; color: #cfd6e0; font: 13px/1.5 system-ui, "Microsoft JhengHei", sans-serif; display: flex; height: 100vh; }
-  #side { width: 250px; padding: 14px; box-sizing: border-box; border-right: 1px solid #222a36; overflow: auto; }
+  #side { width: 250px; padding: 14px; box-sizing: border-box; border-right: 1px solid #222a36; overflow: auto; flex: none; }
   #side h1 { font-size: 15px; margin: 0 0 10px; }
   #side label { display: block; margin: 8px 0 2px; color: #8b96a8; }
   #side input[type=number] { width: 110px; background: #141922; color: #fff; border: 1px solid #2b3442; padding: 4px; }
@@ -22,7 +22,7 @@
 <body>
 <div id="side">
   <h1>都市地圖產生器（試作）</h1>
-  <div>144 × 108，跟拼裝連戰同一個大小。還沒接進遊戲。</div>
+  <div>144 × 108，跟拼裝連戰同一個大小。還沒接進遊戲。一格 ≈ 一個車道。</div>
   <label>種子</label>
   <input id="seed" type="number" value="1">
   <div>
@@ -31,15 +31,17 @@
   <div>
     <button id="v2d">俯視</button><button id="v3d" class="on">斜視</button>
   </div>
-  <div><button id="dead">標出死角</button></div>
+  <div><button id="dead">標出死角</button><button id="wreck">打斷高架</button></div>
   <div id="stats"></div>
   <div id="hover"></div>
   <div style="margin-top:12px">
-    <div class="key"><i style="background:#3b3f47"></i>道路</div>
+    <div class="key"><i style="background:#33373e"></i>道路（白虛線 = 車道、黃線 = 對向）</div>
+    <div class="key"><i style="background:#3d5434"></i>分隔島 / 圓環的島</div>
+    <div class="key"><i style="background:#8d939c"></i>高架道路（打掉前過不去）</div>
     <div class="key"><i style="background:#5a5e66"></i>人行道</div>
     <div class="key"><i style="background:#3f5a34"></i>公園</div>
     <div class="key"><i style="background:#77706a"></i>廣場</div>
-    <div class="key"><i style="background:#2f343c"></i>停車場</div>
+    <div class="key"><i style="background:#2a2e35"></i>停車場</div>
     <div class="key"><i style="background:#5b5146"></i>空地（瓦礫）</div>
     <div class="key"><i style="background:#4a4f45"></i>前院 / 巷子</div>
     <div class="key"><i style="background:#c9a25c"></i>市中心</div>
@@ -52,58 +54,93 @@
 <script type="module">
 import { GROUND, cityMap } from './citygen.js';
 const $ = id => document.getElementById(id), cv = $('cv'), x = cv.getContext('2d');
-const GC = { [GROUND.road]: '#3b3f47', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2f343c', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45' };
-const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120] };
-let M = null, mode3d = true, showDead = false;
-const S = 7, FH = 4;   // 一格幾像素、一層樓往上幾像素（斜視）
+const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434' };
+const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156] };
+const ZN = { downtown: '市中心', midtown: '市區', residential: '住宅', industrial: '工業', monument: '圓環的紀念碑', highway: '高架道路（一段）' };
+let M = null, mode3d = true, showDead = false, wrecked = new Set();
+const S = 7, FH = 4;
+const topPad = () => mode3d ? 15 * FH + 10 : 0;
 function draw() {
-  const { W, H } = M, top = mode3d ? 15 * FH + 10 : 0;
+  const { W, H } = M, top = topPad();
   cv.width = W * S; cv.height = H * S + top;
   x.fillStyle = '#0b0d12'; x.fillRect(0, 0, cv.width, cv.height);
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     x.fillStyle = M.grid[r][c] === '#' ? '#20242c' : GC[M.ground[r][c]]; x.fillRect(c * S, r * S + top, S, S);
   }
-  // 路中間的虛線（幹道）
-  x.fillStyle = 'rgba(220,200,120,.35)';
-  for (const vx of M.arterials.vx) for (let r = 3; r < H - 3; r += 2) x.fillRect(vx * S - 1, r * S + top, 2, S * 0.6);
-  for (const hy of M.arterials.hy) for (let c = 3; c < W - 3; c += 2) x.fillRect(c * S, hy * S - 1 + top, S * 0.6, 2);
-  if (showDead) { x.fillStyle = 'rgba(255,60,60,.8)'; for (const i of M.deadCells) x.fillRect((i % M.W) * S, Math.floor(i / M.W) * S + top, S, S); }
+  // 車道線：只畫在只屬於一條路、不在圓環裡、也不是分隔島的格子（路口不畫）
+  const cover = new Uint8Array(W * H);
+  for (const o of M.roads) for (let r = o.y; r < o.y + o.h; r++) for (let c = o.x; c < o.x + o.w; c++) if (r >= 0 && c >= 0 && r < H && c < W) cover[r * W + c]++;
+  const inRound = (c, r) => M.roundabouts.some(o => Math.hypot(c + 0.5 - o.x, r + 0.5 - o.y) < o.R + 0.5);
+  const lineAt = (o, off, color, dash) => {
+    x.fillStyle = color;
+    const n = o.dir === 'v' ? H : W;
+    for (let i = 0; i < n; i++) {
+      if (dash && i % 2) continue;
+      const c = o.dir === 'v' ? o.x + Math.floor(off) : i, r = o.dir === 'v' ? i : o.y + Math.floor(off);
+      if (r < 0 || c < 0 || r >= H || c >= W || M.ground[r][c] !== GROUND.road || cover[r * W + c] !== 1 || inRound(c, r)) continue;
+      if (o.dir === 'v') x.fillRect((o.x + off) * S - 0.5, i * S + top + 1, 1.2, dash ? S * 0.7 : S); else x.fillRect(i * S + 1, (o.y + off) * S - 0.5 + top, dash ? S * 0.7 : S, 1.2);
+    }
+  };
+  const WH = 'rgba(230,230,230,.45)', YE = 'rgba(230,190,70,.7)';
+  for (const o of M.roads) {
+    if (o.type === 'blvd') { for (const k of [1, 2, 3, 7, 8, 9]) lineAt(o, k, WH, true); }
+    else if (o.type === 'hwy') { for (const k of [1, 2, 3, 8, 9, 10]) lineAt(o, k, WH, true); }
+    else if (o.type === 'avenue') { lineAt(o, 1, WH, true); lineAt(o, 2.4, YE, false); lineAt(o, 2.6, YE, false); lineAt(o, 4, WH, true); }
+    else lineAt(o, 2, YE, false);
+  }
+  // 圓環：繞一圈的車道線
+  for (const o of M.roundabouts) { x.strokeStyle = WH; x.setLineDash([4, 4]); x.beginPath(); x.arc(o.x * S, o.y * S + top, (o.island + (o.R - o.island) / 2) * S, 0, 7); x.stroke(); x.setLineDash([]); }
+  if (showDead) { x.fillStyle = 'rgba(255,60,60,.8)'; for (const i of M.deadCells) x.fillRect((i % W) * S, Math.floor(i / W) * S + top, S, S); }
   for (const p of M.props) {
     if (p.type === 'tree') { x.fillStyle = '#2c4a26'; x.beginPath(); x.arc(p.c * S + S / 2, p.r * S + S / 2 + top - (mode3d ? 3 : 0), S * 0.55, 0, 7); x.fill(); }
     else { x.fillStyle = ['#6b3a30', '#3a4a5c', '#55504a'][(p.c + p.r) % 3]; x.fillRect(p.c * S + 1, p.r * S + 2 + top, S - 2, S - 4); }
   }
-  // 建築：從後面（上面）往前畫；斜視 = 屋頂往上抬樓層數，補一面朝南的牆
+  // 建築：從後面往前畫；斜視 = 屋頂往上抬樓層數，補一面朝南的牆
   const order = M.buildings.map((b, i) => i).sort((a, b) => (M.buildings[a][1] + M.buildings[a][3]) - (M.buildings[b][1] + M.buildings[b][3]));
   for (const i of order) {
-    const [c, r, w, h, f] = M.buildings[i], [R, G, B] = ZC[M.zoneOfBuilding[i]], lift = mode3d ? f * FH : 0;
-    const k = 0.75 + Math.min(1, f / 12) * 0.35;
-    const X = c * S, Y = r * S + top;
+    const [c, r, w, h, f] = M.buildings[i], kind = M.kinds[i], X = c * S, Y = r * S + top;
+    if (wrecked.has(i)) {   // 打斷的高架：一堆瓦礫
+      x.fillStyle = '#6a6660'; x.fillRect(X, Y, w * S, h * S);
+      x.fillStyle = '#4c4945'; for (let q = 0; q < w * h; q++) x.fillRect(X + ((q * 37) % (w * S - 3)), Y + ((q * 53) % (h * S - 3)), 3, 3);
+      continue;
+    }
+    const [R, G, B] = ZC[kind], lift = mode3d ? f * FH : 0, k = 0.75 + Math.min(1, f / 12) * 0.35;
+    if (kind === 'highway') {
+      if (mode3d) {   // 高架：先畫地上的影子和柱子，再畫抬高的橋面
+        x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(X, Y, w * S, h * S);
+        x.fillStyle = '#5c6068'; for (let q = 1; q < w; q += 3) x.fillRect(X + q * S, Y + h * S - lift, S * 0.8, lift);
+      }
+      x.fillStyle = `rgb(${R},${G},${B})`; x.fillRect(X, Y - lift, w * S, h * S);
+      x.fillStyle = 'rgba(240,240,240,.5)'; x.fillRect(X, Y - lift + h * S / 2 - 0.5, w * S, 1);
+      x.fillStyle = '#b4b9c0'; x.fillRect(X, Y - lift, w * S, 1); x.fillRect(X, Y - lift + h * S - 1, w * S, 1);
+      continue;
+    }
     if (mode3d) {
-      x.fillStyle = `rgb(${R * 0.45 | 0},${G * 0.45 | 0},${B * 0.45 | 0})`; x.fillRect(X, Y + h * S - lift, w * S, lift);   // 南面的牆
-      x.fillStyle = 'rgba(255,230,150,.25)';   // 窗戶
-      for (let fl = 0; fl < f; fl++) for (let q = 0; q < w * 2; q++) if ((q + fl * 3 + c) % 3) x.fillRect(X + q * S / 2 + 1, Y + h * S - (fl + 1) * FH + 1, S / 2 - 2, FH - 2);
+      x.fillStyle = `rgb(${R * 0.45 | 0},${G * 0.45 | 0},${B * 0.45 | 0})`; x.fillRect(X, Y + h * S - lift, w * S, lift);
+      if (kind !== 'monument') { x.fillStyle = 'rgba(255,230,150,.25)'; for (let fl = 0; fl < f; fl++) for (let q = 0; q < w * 2; q++) if ((q + fl * 3 + c) % 3) x.fillRect(X + q * S / 2 + 1, Y + h * S - (fl + 1) * FH + 1, S / 2 - 2, FH - 2); }
     }
     x.fillStyle = `rgb(${R * k | 0},${G * k | 0},${B * k | 0})`; x.fillRect(X, Y - lift, w * S, h * S);
     x.strokeStyle = 'rgba(0,0,0,.45)'; x.strokeRect(X + 0.5, Y - lift + 0.5, w * S - 1, h * S - 1);
   }
   const s = M.stats;
-  $('stats').textContent = `種子 ${s.seed}\n建築 ${s.buildings} 棟（佔地 ${s.builtPct}%）\n  市中心 ${s.zones.downtown}・市區 ${s.zones.midtown}\n  住宅 ${s.zones.residential}・工業 ${s.zones.industrial}\n街區 ${s.blocks}・公園 ${s.parks}・廣場 ${s.plazas}\n最高 ${s.tallest} 層\n機體走得到的格子 ${s.reachCells}\n死角（碰不到的空地）${s.deadPct}%`;
+  $('stats').textContent = `種子 ${s.seed}\n建築 ${s.buildings} 棟（佔地 ${s.builtPct}%）\n  市中心 ${s.zones.downtown}・市區 ${s.zones.midtown}\n  住宅 ${s.zones.residential}・工業 ${s.zones.industrial}\n道路佔 ${s.roadPct}%（含分隔島）\n圓環 ${s.roundabouts}・高架 ${s.highway} 段\n街區 ${s.blocks}・公園 ${s.parks}・廣場 ${s.plazas}\n最高 ${s.tallest} 層\n機體走得到的格子 ${s.reachCells}（${s.connected ? '全部連通' : '有走不到的地方'}）\n死角（碰不到的空地）${s.deadPct}%`;
 }
-function gen(seed) { M = cityMap(seed); $('seed').value = seed; draw(); }
+function gen(seed) { M = cityMap(seed); wrecked = new Set(); $('seed').value = seed; draw(); }
 $('go').onclick = () => gen(+$('seed').value || 1);
 $('rnd').onclick = () => gen(Math.floor(Math.random() * 1e6));
 $('v2d').onclick = () => { mode3d = false; $('v2d').classList.add('on'); $('v3d').classList.remove('on'); draw(); };
 $('v3d').onclick = () => { mode3d = true; $('v3d').classList.add('on'); $('v2d').classList.remove('on'); draw(); };
 $('dead').onclick = () => { showDead = !showDead; $('dead').classList.toggle('on', showDead); draw(); };
+// 示意：隨機打斷兩段高架（變成瓦礫 → 那裡就走得過去）
+$('wreck').onclick = () => { const hw = M.kinds.map((k, i) => k === 'highway' ? i : -1).filter(i => i >= 0 && !wrecked.has(i)); for (let n = 0; n < 2 && hw.length; n++) wrecked.add(hw.splice(Math.floor(Math.random() * hw.length), 1)[0]); draw(); };
 cv.onmousemove = e => {
-  const top = mode3d ? 15 * FH + 10 : 0, rc = cv.getBoundingClientRect(), mx = (e.clientX - rc.left) * cv.width / rc.width, my = (e.clientY - rc.top) * cv.height / rc.height;
-  let hit = -1;   // 斜視：從前面的往後找（屋頂被抬高了）
+  const top = topPad(), rc = cv.getBoundingClientRect(), mx = (e.clientX - rc.left) * cv.width / rc.width, my = (e.clientY - rc.top) * cv.height / rc.height;
+  let hit = -1;
   for (let i = M.buildings.length - 1; i >= 0; i--) {
     const [c, r, w, h, f] = M.buildings[i], lift = mode3d ? f * FH : 0;
-    if (mx >= c * S && mx < (c + w) * S && my >= r * S + top - lift && my < (r + h) * S + top) { if (hit < 0 || M.buildings[i][1] + M.buildings[i][3] > M.buildings[hit][1] + M.buildings[hit][3]) hit = i; }
+    if (mx >= c * S && mx < (c + w) * S && my >= r * S + top - lift && my < (r + h) * S + top) { if (hit < 0 || r + h > M.buildings[hit][1] + M.buildings[hit][3]) hit = i; }
   }
-  const Z = { downtown: '市中心', midtown: '市區', residential: '住宅', industrial: '工業' };
-  $('hover').textContent = hit < 0 ? '' : `${Z[M.zoneOfBuilding[hit]]}・${M.buildings[hit][2]} × ${M.buildings[hit][3]} 格・${M.buildings[hit][4]} 層`;
+  $('hover').textContent = hit < 0 ? '' : `${ZN[M.kinds[hit]]}・${M.buildings[hit][2]} × ${M.buildings[hit][3]} 格・${M.buildings[hit][4]} 層${wrecked.has(hit) ? '（已打斷）' : ''}`;
 };
 gen(+new URLSearchParams(location.search).get('seed') || 1);
 </script>
