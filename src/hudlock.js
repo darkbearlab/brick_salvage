@@ -5,7 +5,7 @@
 //   飛彈鎖上：紅色實線方框 + 裡面的菱形 + 「LOCK」；看不到但還保持中 → 閃
 //   每個框的右下角寫距離（公尺，1 格 ≈ 3.5 公尺）
 import * as THREE from 'three';
-import { camera } from './core.js';
+import { G, camera } from './core.js';
 import { lensNdc } from './lens.js';
 import { sensors } from './sensors.js';
 
@@ -55,4 +55,36 @@ export function drawLockHud(show, p, arm) {
     }
   }
   for (; i < pool.length; i++) if (pool[i].d.style.display !== 'none') pool[i].d.style.display = 'none';
+  drawHitTags(show && p?.alive);
+}
+
+// ---------- 飛彈命中：目標身上跳一個「HIT」（2026-12-06）----------
+// weapons.js impact() 在玩家的飛彈直接命中時呼叫 G.onMissileHit(目標)；同一台 0.7 秒內再中 → 同一個字變「HIT ×2」
+// 只做命中，不做 MISS（打空的太多，會一直跳）
+const HIT_T = 0.8, hitPool = [], hitList = [];
+G.onMissileHit = o => {
+  const h = hitList.find(h => h.o === o && performance.now() - h.t0 < 700);
+  if (h) { h.n++; h.t0 = performance.now(); return; }
+  hitList.push({ o, x: o.x, z: o.z, y: 1.2 * (o.k ?? 1) + (o.flyH ?? 0), n: 1, t0: performance.now(), txt: '' });
+};
+function hitEl(i) {
+  while (hitPool.length <= i) { const d = document.createElement('div'); d.className = 'hitTag'; root.appendChild(d); hitPool.push(d); }
+  return hitPool[i];
+}
+export function drawHitTags(show) {
+  const now = performance.now();
+  let i = 0;
+  for (let k = hitList.length - 1; k >= 0; k--) {
+    const h = hitList[k], age = (now - h.t0) / 1000;
+    if (age > HIT_T || !show) { hitList.splice(k, 1); continue; }
+    if (h.o.alive) { h.x = h.o.x; h.z = h.o.z; }   // 跟著目標走；打爆了就停在最後的位置
+    V.set(h.x, h.y, h.z).project(camera);
+    if (V.z > 1) continue;
+    lensNdc(V);
+    const sx = (V.x + 1) / 2 * innerWidth, sy = (1 - V.y) / 2 * innerHeight - 34 - age * 26;
+    const d = hitEl(i++), txt = h.n > 1 ? `HIT ×${h.n}` : 'HIT';
+    if (d.textContent !== txt) d.textContent = txt;
+    d.style.cssText = `display:block;transform:translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) translate(-50%,-50%);opacity:${Math.min(1, (HIT_T - age) / 0.3).toFixed(2)}`;
+  }
+  for (; i < hitPool.length; i++) if (hitPool[i].style.display !== 'none') hitPool[i].style.display = 'none';
 }

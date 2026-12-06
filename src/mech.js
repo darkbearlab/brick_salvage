@@ -889,11 +889,12 @@ function breakPart(m, name, dx, dz) {
 const RR = (a, b) => a + Math.random() * (b - a);
 function gruntBoom(m, dx, dz) {
   const x = m.x, z = m.z, y = m.model.hipY * m.k + 0.4;
-  explosion(x, y, z, 1.15);
-  setTimeout(() => explosion(x + RR(-0.5, 0.5), y - 0.2, z + RR(-0.5, 0.5), 0.75), 120);
-  // 火花：很多、很快、往四面八方（偏向被打的方向）噴，落地會彈
-  for (let i = 0; i < 160; i++) {
-    const a = Math.random() * Math.PI * 2, el = RR(0.1, 1.25), sp = RR(6, 17);
+  // 2026-12-06：收斂一點（一大群一直死，畫面會被火球蓋滿）：火球 1.15 + 0.75 → 0.7 + 0.4、火花 160 → 60、碎片和地上的火也少一點
+  explosion(x, y, z, 0.7);
+  setTimeout(() => explosion(x + RR(-0.4, 0.4), y - 0.2, z + RR(-0.4, 0.4), 0.4), 120);
+  // 火花：往四面八方（偏向被打的方向）噴，落地會彈
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * Math.PI * 2, el = RR(0.1, 1.25), sp = RR(5, 12);
     spawnGlow({ x: x + RR(-0.2, 0.2), y: y + RR(-0.2, 0.3), z: z + RR(-0.2, 0.2),
       vx: Math.cos(a) * Math.cos(el) * sp + dx * 3, vy: Math.sin(el) * sp, vz: Math.sin(a) * Math.cos(el) * sp + dz * 3,
       life: RR(0.5, 1.3), s0: RR(0.07, 0.14), s1: 0.02, ramp: RAMP.spark, g: 18, drag: 0.8, bounce: true });
@@ -933,16 +934,16 @@ function destroyMech(m, dx, dz, cause = 'torso') {
   // 蟲群：不爆炸，剩下的蟲各自碎掉（ai.js 的 onDeath）
   if (m.swarm) { m.onDeath?.(m); return; }
   // 雜魚：碎片燒得焦黑、三成還著火（被火焰籠罩的感覺）
-  const fxOpts = m.grunt ? { char: 0.72, burn: 0.3 } : null;
-  for (const k in m.parts) if (m.parts[k].g.visible) voxelBurst(m.parts[k].g, m.grunt ? 55 : 40, 7, m.x, m.z, dx * 3, dz * 3, fxOpts);
+  const fxOpts = m.grunt ? { char: 0.72, burn: 0.15 } : null;
+  for (const k in m.parts) if (m.parts[k].g.visible) voxelBurst(m.parts[k].g, m.grunt ? 35 : 40, 7, m.x, m.z, dx * 3, dz * 3, fxOpts);
   burst(m.x, 1, m.z, [0x2a2a2e, 0x1a1a1e, m.colors.accent], 14, 7);
   if (m.grunt) {
     // 雜魚：不停格、不慢動作（一大群一直死），但要炸得好看：兩段爆炸 + 一大把往外噴的火花和火塊
     gruntBoom(m, dx, dz);
-    burnAt(m.x, 0.25, m.z, 3.5, 0.9);
+    burnAt(m.x, 0.25, m.z, 2.2, 0.7);
     scene.remove(m.model.root);
     sfx.explode();
-    addTrauma(0.35);
+    addTrauma(0.22);
     m.onDeath?.(m);
     return;
   }

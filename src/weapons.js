@@ -665,6 +665,7 @@ function impact(s, o, nx, nz, dmg, forced, struck = null) {
   if (s.type === 'energy') sparks(s.x, s.y, s.z, 0x60e0ff, 6, -nx, -nz);
   r && r.eff < 1 ? sfx.armorHit() : sfx.hit();
   if (o.isPlayer) addTrauma(0.12 + s.kb * 0.04);
+  if (r && s.owner?.isPlayer && (s.kind === 'missile' || s.kind === 'vmissile' || s.kind === 'split')) G.onMissileHit?.(o);   // 玩家的飛彈直接命中 → HIT 字樣（hudlock.js；只有畫面，模擬裡沒掛）
   return r;
 }
 // 爆風打哪裡：落地爆炸的拋射彈（燒夷彈、榴彈、迫擊砲…，武器的 hit.ground）有機會打在腳上，其他打軀幹；雜魚、會飛的、腳壞了、炸在建築上 = 軀幹

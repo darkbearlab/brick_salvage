@@ -576,3 +576,6 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 @keyframes combatMsg { 0% { opacity: 0; letter-spacing: 0; } 8% { opacity: 1; } 14% { opacity: .3; } 20% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 #combatMsg.show i { animation: combatLine .35s ease-out both; }
 @keyframes combatLine { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* 飛彈命中的 HIT（src/hudlock.js drawHitTags）：細線框的小字，往上飄、淡出 */
+.hitTag { position: absolute; left: 0; top: 0; display: none; padding: 1px 6px; font: 400 12px var(--hudFont); letter-spacing: .25em; color: #fff; border: 1px solid rgba(255, 255, 255, .75); background: rgba(4, 12, 18, .35); text-shadow: 0 0 4px rgba(0, 0, 0, .9); white-space: nowrap; }
