@@ -42,7 +42,8 @@ export function revealAll() { seen?.fill(1); }   // 除錯用
 export function hideMinimap() { el.classList.add('hidden'); base = null; bases = []; }
 export function setMinimapLayer(k) { if (bases[k]) base = bases[k]; }
 
-export function updateMinimap(dt, player, enemies, squads, ex = null) {
+// marks：市區目標戰的標記（objectives.js objMarks）：據點 = 圈 + 字母 + 讀條、信號彈 = 閃的菱形；範圍外的貼在圓邊上指方向
+export function updateMinimap(dt, player, enemies, squads, ex = null, marks = null) {
   if (!base) return;
   // 揭開
   const pc = tileC(player.x) / CELL, pr = tileR(player.z) / CELL, rr = REVEAL / CELL;
@@ -98,6 +99,24 @@ export function updateMinimap(dt, player, enemies, squads, ex = null) {
       g.fillStyle = { idle: '#a04030', ready: '#ff9030', boss: '#ff3020', open: '#60f0ff' }[ex.portal.state];
       g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath();
       if (ex.layer === undefined || ex.portal.layer === ex.layer) g.fill(); else { g.strokeStyle = g.fillStyle; g.lineWidth = 1.5; g.stroke(); }
+    }
+  }
+  if (marks) {
+    const cx = el.width / 2, cy = el.height / 2;
+    for (const m of marks) {
+      let [x, y] = P(m.x, m.z);
+      const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1e-6, out = l > cx - 9;
+      if (out) { x = cx + dx / l * (cx - 9); y = cy + dy / l * (cy - 9); }
+      if (m.kind === 'flare') {
+        if (Math.floor(performance.now() / 180) % 2) continue;
+        g.fillStyle = m.color; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.fill();
+        continue;
+      }
+      const r = out ? 5 : 6.5;
+      g.fillStyle = 'rgba(7,8,11,0.75)'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      if (m.prog > 0) { g.fillStyle = '#60d0ff55'; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + m.prog * Math.PI * 2); g.fill(); }
+      g.strokeStyle = m.color; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = m.color; g.font = '600 9px Bahnschrift, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.label ?? '', x, y + 0.5);
     }
   }
   g.fillStyle = '#ff5040';

@@ -26,6 +26,10 @@ const { FORCES, FORMS, groupSpots, makeWaves, resupply, startWaves, stepWaves, w
 const { setPilot } = await import('../../src/pilot.js');
 const T = await import('../../src/theseus.js');
 const { inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
+const { OBJ, objEnemyPost, objPost, startObjective, stepObjective } = await import('../../src/objectives.js');
+// --objset capT=14,gap=15：試目標戰的數值（objectives.js OBJ）
+if (args.objset) for (const kv of String(args.objset).split(',')) { const [k, v] = kv.split('='); if (k in OBJ) OBJ[k] = +v; }
+const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 // --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
 if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });
@@ -46,9 +50,11 @@ function fight(c, lo, seed) {
   resetBuildings();
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true;
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard; AI.onEnemyDeath = null;
-  const list = typeof c.waves === 'function' ? c.waves() : c.waves, W = list ? startWaves(list) : null, D = c.diff, dummy = { x: 0, z: 0, alive: true, team: 'none' };
+  // 市區的小兵戰 = 目標戰（objectives.js）：c.obj，沒給就用 --obj（預設 capture；--obj none = 照分波清完）
+  const list = typeof c.waves === 'function' ? c.waves() : c.waves, obj = c.obj ?? (MAP.city && list && !c.aces?.length && args.obj !== 'none' ? (args.obj ?? 'capture') : null);
+  const W = list && !obj ? startWaves(list) : null, D = c.diff, dummy = { x: 0, z: 0, alive: true, team: 'none' };
   // --me auto：跟遊戲的自動駕駛一樣（main.js spawnPlayer 做出玩家機體 → ai.js takeOver + pilot.js）；預設 = spawnEnemy 做出來的我方
-  const at = W && !c.aces?.length && MAP.start ? { ...MAP.start } : { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 };
+  const at = (W || obj) && !c.aces?.length && MAP.start ? { ...MAP.start } : { x: W && !c.aces?.length ? 0 : -MAP.side, z: 0 };
   const me = args.me === 'auto' ? (() => { const m = makeMech({ team: 'player', colors: { accent: 0, glow: 0 }, loadout: lo, ...at, yaw: Math.PI / 2 }); m.isPlayer = true; m.guns = makeGuns(lo); m.dmgMul = 1; m.rateMul = 1; m.lockMul = 1; takeOver(m); return m; })()
     : spawnEnemy(dummy, lo, at, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
@@ -62,9 +68,12 @@ function fight(c, lo, seed) {
     pts.forEach((p, i) => { const e = spawnEnemy(me, gruntOf(g.units[i]), p, { team: 'enemy', diff: c.gruntDiff ?? D, noDrop: true, grunt: true }); e.squad = S; S.members.push(e); reds.push(e); });
     return pts.length;
   };
+  const O = obj ? startObjective(obj, MAP, me, list) : null, post = O ? e => objPost(O, e, reds) : null;
+  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: c.gruntDiff ?? D, noDrop: true, grunt: !k.elite }); reds.push(e); return e; };
   let t = 0, peak = 0;
-  while (t < MAX_T && me.alive && (reds.some(e => e.alive) || W && !W.done)) {
+  while (t < MAX_T * (O ? 1.5 : 1) && me.alive && (O ? !O.done : reds.some(e => e.alive) || W && !W.done)) {
     G.now += DT; t += DT;
+    if (O) { stepObjective(O, DT, { me, foes: reds, spawn: ospawn, remove: e => removeMech(e) }); O.events.length = 0; }
     if (W && t >= (c.delay ?? 0)) stepWaves(W, DT, reds.filter(e => e.alive && e.squad?.wave).length, spawn);   // 王牌 + 增援：波次只看小兵剩幾台
     for (const e of reds) if (e.alive) resupply(e);
     peak = Math.max(peak, reds.filter(e => e.alive).length);
@@ -72,16 +81,17 @@ function fight(c, lo, seed) {
       if (!e.alive && !e.fall) continue;
       let near = null, bd = Infinity;
       if (e === me) { for (const o of reds) if (o.alive) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; near = o; } } } else near = me;
-      if (near) { e.foe = near; stepMech(e, DT, near); }
+      if (near) { e.foe = near; stepMech(e, DT, near, e === me ? post : O?.convoy ? q => objEnemyPost(O, q) : null); }
+      else if (e === me && post) stepMech(e, DT, NOBODY, post);
     }
     collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }
-  const win = me.alive && !reds.some(e => e.alive) && (!W || W.done);
+  const win = me.alive && (O ? O.done : !reds.some(e => e.alive) && (!W || W.done));
   const hp = Object.values(me.parts).reduce((a, q) => a + Math.max(0, q.hp), 0), broke = Object.values(me.parts).filter(q => q.broken).length;
   const ammo = Object.values(me.guns).filter(g => Number.isFinite(g.max) && g.max > 0).map(g => 1 - g.ammo / g.max);
-  return { win: win ? 1 : 0, loss: Math.min(1, 1 - hp / base), t, broke, timeout: me.alive && !win ? 1 : 0, n: list ? waveUnits(list) : reds.length, ammo: ammo.length ? ammo.reduce((a, b) => a + b, 0) / ammo.length : 0, peak, kills: reds.filter(e => !e.alive).length };
+  return { win: win ? 1 : 0, loss: Math.min(1, 1 - hp / base), t, broke, timeout: me.alive && !win ? 1 : 0, n: list && !O ? waveUnits(list) : reds.length, ammo: ammo.length ? ammo.reduce((a, b) => a + b, 0) / ammo.length : 0, peak, kills: reds.filter(e => !e.alive).length };
 }
 const WMAPS = Object.keys(TH_MAPS).filter(id => id !== 'ace'), FKEYS = Object.keys(FORCES);
 const rows = [];
@@ -109,6 +119,8 @@ const EXP = {
     for (const [w, z] of [[2, [6, 6]], [3, [4, 4]], [4, [3, 3]], [6, [2, 2]]]) run('same12', `同樣 12 台：${w} 波 × ${z[0]} 台`, k => ({ ...waves({ ...STD, waves: w, size: z }, P0, { force: 'mixed' })(k) })); },
   power() { for (const p of [0, 0.15, 0.3, 0.5, 0.75, 1]) run('power', `強度 ${Math.round(100 * p)}%`, waves(STD, p)); for (const t of [1, 2, 3]) run('tier', `第 ${t} 階小隊`, waves({ ...STD, tier: t })); },
   form() { for (const f of Object.keys(FORMS)) run('form', `${FORMS[f].name}（每波 3 台）`, withForm(f, { tier: 2, waves: 4, size: [3, 3] })); },
+  // 市區目標戰：每種部隊、第 1 / 5 / 8 關的強度（--obj 指定目標）；比較：同一張市區照分波清完（--obj none）
+  obj() { for (const s of [T.STAGES[0], T.STAGES[4], T.STAGES[7]]) for (const f of FKEYS) run('obj', `${args.obj ?? 'capture'}・${FORCES[f].name}・強度 ${Math.round(s.power * 100)}%`, k => waves(s, s.power, { force: f, map: mapOf('city', k) })(k)); },
   terrain() { for (const t of ['cover', 'chasm', 'mixed', 'city']) for (const f of FKEYS) run('terrain', `${TH_TERRAINS[t]}・${FORCES[f].name}`, k => waves(STD, P0, { force: f, map: mapOf(t, k) })(k)); },
   squad() { for (const s of Object.keys(SQUADS).filter(s => !SQUADS[s].sealed && !SQUADS[s].hold)) { const U = packUnits(SQUADS, s); run('squad', `${SQUADS[s].name}（${U.map(u => gruntOf(u).name + (u.endsWith('*') ? '★' : '')).join('、')}）`, k => ({ map: WMAPS[k % WMAPS.length], diff: waveDiff(DIFFS, P0), waves: [0, 2, 4].map(a => ({ form: 'front', base: a + k, groups: [{ squad: s, units: U, a: a + k, t: 0 }] })) })); } },
   ace() { for (const P of CQ_ACES) for (const d of ['easy', 'normal']) run('ace', `${P.name}（第 ${P.tier} 階・${DIFFS[d].name}）`, k => ({ map: mapOf('ace', k), diff: DIFFS[d], aces: [P], grunts: [] })); },

@@ -5,6 +5,7 @@
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
 import { TH_TERRAINS, thMapDef } from './blockgen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
+import { OBJ_KINDS } from './objectives.js';
 import { GLIDE } from './mech.js';
 import { sfx } from './audio.js';
 import { VIEW_NAMES } from './camview.js';
@@ -93,8 +94,9 @@ const terrainName = map => TH_TERRAINS[thMapDef(map)?.terrain] ?? '';
 const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有', city: '寬馬路和整排大樓；高架橋打斷前過不去，外圍是空氣牆' };
 function wavesCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
-  return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.waves.length} 波共 ${waveUnits(c.waves)} 台</span></div>
-    <small>${F.desc}<br>${TERRAIN_DESC[thMapDef(c.map).terrain]}<br>兵種　${names.join('、')}<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}</small>${rewardHtml(c.reward)}
+  const O = c.obj && OBJ_KINDS[c.obj];   // 市區的目標戰：達成目標就過關，敵人照時間從入口一批一批進來
+  return `<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}${O ? `・${O.name}` : ''}</b><span>強度 ${powerText(c.power)}・${O ? `每批 ${Math.round(waveUnits(c.waves) / G.length * 10) / 10} 台・定時增援` : `${c.waves.length} 波共 ${waveUnits(c.waves)} 台`}</span></div>
+    <small>${O ? `目標　${O.desc}<br>` : ''}${F.desc}<br>${TERRAIN_DESC[thMapDef(c.map).terrain]}<br>兵種　${names.join('、')}${O ? '' : `<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}`}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
 function middleHtml() {
@@ -198,7 +200,7 @@ const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DIFF_NAMES = { easy: '新手', normal: '普通', hard: '強敵' };
 export const recordTitle = r => `過了 ${esc(r.cleared)} / ${esc(r.stages ?? 5)} 關・${VIEW_NAMES[r.view] ?? '視角不明'}`;
 export function recordHtml(r, title = true) {
-  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.kind === 'waves' ? `${esc(FORCES[q.force]?.name ?? '小兵')}・${esc(terrainName(q.map))}・${esc(q.waves)} 波` : q.aces.map(esc).join(' ＋ ')}（${q.kind === 'waves' ? `強度 ${powerText(q.power)}` : DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
+  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.kind === 'waves' ? `${esc(FORCES[q.force]?.name ?? '小兵')}・${esc(terrainName(q.map))}・${q.obj && OBJ_KINDS[q.obj] ? esc(OBJ_KINDS[q.obj].name) : `${esc(q.waves)} 波`}` : q.aces.map(esc).join(' ＋ ')}（${q.kind === 'waves' ? `強度 ${powerText(q.power)}` : DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
   const part = (s, p) => p ? esc(T.partName(s, p.id)) : '—';
   const rows = T.ALL_SLOTS.filter(s => r.first[s] || r.last[s]).map(s => `<tr><td>${T.SLOT_LABEL[s]}</td><td>${part(s, r.first[s])}</td><td>${part(s, r.last[s])}</td><td>${r.last[s] ? esc(origin(r.last[s])) : ''}</td></tr>`).join('');
   return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;

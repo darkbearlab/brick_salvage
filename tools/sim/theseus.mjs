@@ -23,6 +23,8 @@ const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWa
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const T = await import('../../src/theseus.js');
 const { combatZone, inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
+const { OBJ, OBJ_KINDS, objEnemyPost, objOpen, objPost, startObjective, stepObjective } = await import('../../src/objectives.js');
+const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 if (args.keep) RULES.keep = +args.keep;
@@ -303,6 +305,26 @@ async function rulesTest() {
         if (zw < 120 || zw > 175 || zh < 95 || zh > 120 || !inCombatZone(s.x, s.z, 10) || !openAt(s.x, s.z) || miss || out || A.buildings.length < 40) bad.push(`${id} 區域 ${zw.toFixed(0)}×${zh.toFixed(0)} 放不下 ${miss} 出界 ${out} 建築 ${A.buildings.length}`);
       }
       check('地圖 市區：作戰區域大小、出發點、空降都在空氣牆裡面', !bad.length, bad.join('；'));
+      // 目標戰（objectives.js）：每種目標在幾張市區上都擺得出來、開場的守備和固定目標生得出來、都在空氣牆裡面
+      bad = [];
+      for (const id of ['city', 'city#977', 'city#2654436738']) for (const kind of Object.keys(OBJ_KINDS)) {
+        const A = useMap(id), s = A.start, waves = makeWaves({ tier: 2, waves: 5, size: [4, 6] }, 'mixed', mulberry(5));
+        for (const m of mechs.slice()) removeMech(m); enemies.length = 0;
+        const O = startObjective(kind, A, s, waves, mulberry(7)), got = [];
+        stepObjective(O, 0.1, { me: { x: s.x, z: s.z, alive: true }, foes: got, spawn: (k, p) => { const e = spawnEnemy({ x: s.x, z: s.z, alive: true, team: 'none' }, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', noDrop: true, grunt: !k.elite }); got.push(e); return e; } });
+        const pts = kind === 'capture' ? O.sites : kind === 'destroy' ? O.targets.map(t => t.e) : kind === 'garrison' ? [O.fort.core, O.fort.gen] : [O.convoy.from, O.convoy.to];
+        const far = kind === 'convoy' ? Math.hypot(O.convoy.from.x - O.convoy.to.x, O.convoy.from.z - O.convoy.to.z) : 99;
+        const need = { capture: OBJ.sites, destroy: OBJ.targets, garrison: 2, convoy: 2 }[kind];
+        const why = [];
+        if (O.entries.length < 6) why.push(`入口 ${O.entries.length}`);
+        if (pts.filter(p => p && inCombatZone(p.x, p.z)).length !== need) why.push('目標不夠或在牆外');
+        if (kind !== 'convoy' && !got.length) why.push('沒有守備');
+        if (got.some(e => !inCombatZone(e.x, e.z, 0.5) || !Number.isFinite(e.parts.torso.max))) why.push('生在牆外或耐久壞掉');
+        if (far < 80) why.push(`車隊路線太短 ${far.toFixed(0)}`);
+        if (why.length) bad.push(`${id} ${kind}：${why.join('、')}`);
+        for (const m of mechs.slice()) removeMech(m); enemies.length = 0;
+      }
+      check('目標戰：四種目標都擺得出來（入口、據點 / 目標 / 駐防點 / 車隊路線、守備）', !bad.length, bad.join('；'));
     }
     // 坑洞只擋移動；岩石都擋
     const A = useMap('chasm1'), [c, r2, w, h] = A.pits[0], z = r2 + Math.floor(h / 2) - H / 2 + 0.5, x0 = c - W / 2 - 2, B = useMap('mixed1').rocks[0];
@@ -398,12 +420,13 @@ function fight(R, c) {
   for (const m of mechs.slice()) removeMech(m);
   enemies.length = 0;
   clearShots(); clearWrecks(); clearDevices();
-  const MAP = useMap(c.map), waves = c.kind === 'waves' ? startWaves(c.waves) : null;
+  const MAP = useMap(c.map), obj = c.kind === 'waves' && c.obj, waves = c.kind === 'waves' && !obj ? startWaves(c.waves) : null;   // 市區的目標戰（objectives.js）：不照分波
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true; killed = [];
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
   const dummy = { x: 0, z: 0, alive: true, team: 'none' }, D = c.kind === 'waves' ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   const me = spawnEnemy(dummy, T.loadoutOf(R), MAP.start ?? { x: waves ? 0 : -MAP.side, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
   setHalfBase(me);
+  const O = obj ? startObjective(obj, MAP, me, c.waves) : null, post = O ? e => objPost(O, e, reds) : null;
   const reds = c.aces.map((P, i) => { const e = spawnEnemy(me, P, { x: MAP.side, z: (i - (c.aces.length - 1) / 2) * 8 }, { team: 'enemy', diff: D, noDrop: true }); setHalfBase(e); return e; });
   c.grunts.forEach((k, i) => reds.push(spawnEnemy(me, gruntOf(k), { x: MAP.side - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { team: 'enemy', diff: D, noDrop: true, grunt: true })));
   let t = 0;
@@ -412,21 +435,24 @@ function fight(R, c) {
     pts.forEach((p, i) => { const e = spawnEnemy(me, gruntOf(g.units[i]), p, { team: 'enemy', diff: D, noDrop: true, grunt: true }); e.squad = S; S.members.push(e); reds.push(e); });
     return pts.length;
   };
-  while (t < (waves ? MAX_T * 1.5 : MAX_T) && me.alive && (reds.some(e => e.alive) || waves && !waves.done)) {
+  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); return e; };
+  while (t < (waves || O ? MAX_T * 1.5 : MAX_T) && me.alive && (O ? !O.done : reds.some(e => e.alive) || waves && !waves.done)) {
     G.now += DT; t += DT;
     if (waves) { stepWaves(waves, DT, reds.filter(e => e.alive).length, spawn); peak = Math.max(peak, reds.filter(e => e.alive).length); }
+    if (O) { stepObjective(O, DT, { me, foes: reds, spawn: ospawn, remove: e => removeMech(e) }); O.events.length = 0; peak = Math.max(peak, reds.filter(e => e.alive).length); }
     for (const e of reds) if (e.alive) resupply(e);
     for (const e of [me, ...reds]) {
       if (!e.alive) continue;
       let near = null, bd = Infinity;
       if (e === me) { for (const o of reds) if (o.alive) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; near = o; } } } else near = me;
-      if (near) { e.foe = near; stepMech(e, DT, near); }
+      if (near) { e.foe = near; stepMech(e, DT, near, e === me ? post : O?.convoy ? q => objEnemyPost(O, q) : null); }
+      else if (e === me && post) stepMech(e, DT, NOBODY, post);
     }
     collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
   }
-  const win = me.alive && !reds.some(e => e.alive) && (!waves || waves.done);
+  const win = me.alive && (O ? O.done : !reds.some(e => e.alive) && (!waves || waves.done));
   if (win) T.readBack(R, me);
   return { win, timeout: me.alive && !win, t, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
 }

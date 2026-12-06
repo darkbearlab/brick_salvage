@@ -14,6 +14,7 @@
 import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
 import { TH_MAPS, mapKey, thMapId } from './blockgen.js';
+import { OBJ_KINDS } from './objectives.js';
 import { FORCES, makeWaves, waveUnits } from './thwaves.js';
 
 export const RULES = {
@@ -399,7 +400,9 @@ export function choices(R, rand = Math.random) {
   if (S.kind === 'waves') {
     const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, ids = shuffle(Object.keys(TH_MAPS).filter(id => id !== 'ace' && id !== mapKey(last ?? '')), rand);
     const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain);
-    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), reward: rewards[i] }));
+    // 市區（2026-12-06）：每一場有一個目標（objectives.js OBJ_KINDS），達成就過關；舊地圖照樣清完每一波
+    const objOf = key => TH_MAPS[key].city ? (() => { const K = Object.keys(OBJ_KINDS); return K[Math.floor(rand() * K.length)]; })() : null;
+    return [a, b].map((key, i) => ({ kind: 'waves', map: thMapId(key, Math.floor(rand() * 2 ** 31)), power: S.power, aces: [], grunts: [], force: forces[i], waves: makeWaves(S, forces[i], rand), obj: objOf(key), reward: rewards[i] }));
   }
   for (let n = 0; n < 2; n++) {
     const aces = [];
@@ -415,7 +418,7 @@ export function choices(R, rand = Math.random) {
 export function choose(R, c) {
   for (const P of c.aces) R.used.push(P.name);
   const r = { stage: R.stage, kind: c.kind, map: c.map, aces: c.aces.map(P => P.name), grunts: c.grunts.length };
-  if (c.kind === 'waves') Object.assign(r, { power: c.power, force: c.force, waves: c.waves.length, grunts: waveUnits(c.waves) });
+  if (c.kind === 'waves') Object.assign(r, { power: c.power, force: c.force, waves: c.waves.length, grunts: waveUnits(c.waves), obj: c.obj ?? null });
   else r.diff = c.diff;
   R.route.push(r);
 }

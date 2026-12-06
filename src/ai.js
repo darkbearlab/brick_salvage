@@ -951,7 +951,8 @@ function recall(e, tgt, dist, dt) {
     }
   }
   const Q = e.squad;
-  if (Q?.hunt && tgt.isPlayer) return { x: tgt.x, z: tgt.z };   // 遠征的增援：被叫來的，知道大概在哪 → 直接找過去
+  if (Q?.hunt && tgt.isPlayer && !Q.obj) return { x: tgt.x, z: tgt.z };   // 遠征的增援：被叫來的，知道大概在哪 → 直接找過去
+  if (Q?.obj) return Q.hunt ? { x: tgt.x, z: tgt.z } : { x: Q.x, z: Q.z, free: true };   // 市區目標戰的增援（objectives.js）：獵殺的直接找過去，其他的照正常速度趕去目標（模擬裡的我方不是 isPlayer 也一樣）
   if (Q && Q.x != null && tgt.isPlayer) return { x: Q.x, z: Q.z, slow: true, free: true };
   return { x: tgt.x, z: tgt.z, slow: true, free: true };
 }
