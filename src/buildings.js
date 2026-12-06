@@ -38,6 +38,10 @@ const STYLES = [
   { wall: 0x9a948a, wall2: 0x8a847a, band: 0x5e5a54, glass: 0x22303e, lit: 0xd8b860, roof: 0x5a5650 },
   { wall: 0x7c8590, wall2: 0x6e7782, band: 0x454b54, glass: 0x1a2632, lit: 0x9cc8e0, roof: 0x4a4e56 },
   { wall: 0xa47a5c, wall2: 0x946c50, band: 0x5a4234, glass: 0x24282e, lit: 0xe0a050, roof: 0x4e3e34 },
+  // 2026-12-07 第二批地圖（wildgen.js）：3 砂岩（沙漠、廢城）、4 玻璃帷幕（賭城的度假村）、5 木造（林道的木屋）
+  { wall: 0xc2a67c, wall2: 0xb09470, band: 0x8a6e4e, glass: 0x2e2a26, lit: 0xc89048, roof: 0x7a6248 },
+  { wall: 0x3a3450, wall2: 0x463e5e, band: 0xc8a050, glass: 0x24486a, lit: 0xf070c8, roof: 0x2c2838 },
+  { wall: 0x7a5636, wall2: 0x6a4a2e, band: 0x4a3420, glass: 0x22201c, lit: 0xe0a050, roof: 0x4a3a30 },
 ];
 
 const CHUNK = 16;
@@ -68,13 +72,14 @@ export function setLayout(list, rocks = [], raw = false) { LAYOUT = [...(raw ? l
 export const ROCK = { hpBase: 120, hpPer: 2.2, dmgK: 0.75, radK: 0.7, chipDmg: 24, breakAt: 0.15 };
 const rhash = (c, r) => { let h = (c * 374761393 + r * 668265263) | 0; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967296; };
 const ROCK_S = {};
-function eachRockVox([c0, r0, w, h], emit, color) {
+function eachRockVox(E, emit, color) {
+  const [c0, r0, w, h] = E;
   const gw = w * N, gh = h * N;
   const hc = (gx, gz) => {
     if (gx < 0 || gz < 0 || gx >= gw || gz >= gh) return 0;
     const tc = c0 + Math.floor(gx / N), tr = r0 + Math.floor(gz / N);
     const ex = gx === 0 || gx === gw - 1, ez = gz === 0 || gz === gh - 1;
-    return Math.round((2 + rhash(tc, tr) * 1.8) / V) - (rhash(gx + c0 * 31, gz + r0 * 17) < 0.35 ? 1 : 0) - (ex && ez ? 3 : ex || ez ? 1 : 0);
+    return Math.round((2 + rhash(tc, tr) * 1.8) * (E.sand ? 0.5 : 1) / V) - (rhash(gx + c0 * 31, gz + r0 * 17) < 0.35 ? 1 : 0) - (ex && ez ? 3 : ex || ez ? 1 : 0);
   };
   const tileL = new Map();
   for (let gx = 0; gx < gw; gx++) for (let gz = 0; gz < gh; gz++) { const k = Math.floor(gx / N) * 64 + Math.floor(gz / N); tileL.set(k, Math.max(tileL.get(k) ?? 0, hc(gx, gz))); }
@@ -148,7 +153,18 @@ function eachMonVox([c0, r0], emit, color) {
   }
 }
 // color = false（無頭）：不算顏色、不吃亂數（亮燈的窗戶是亂數挑的）
+// 半埋（E.sink 層埋在沙裡：下面那幾排不蓋，整棟往下移）、傾斜（E.lean = [每往上 1 格往旁邊偏幾格]；只有外觀，碰撞還是原本那幾格）、
+//   沙丘（E.sand：岩石的樣子但矮一點、沙色）—— 2026-12-07 沙埋廢城、城郊
+const sandHex = c => { const k = ((c >> 16) & 255) / 104; return col.setRGB(Math.min(1, 0.78 * k), Math.min(1, 0.67 * k), Math.min(1, 0.47 * k), THREE.SRGBColorSpace).getHex(); };
 function eachVox(E, emit, color = true) {
+  if (E.sink || E.lean || E.sand) {
+    const sk = (E.sink ?? 0) * FLOOR, lx = E.lean?.[0] ?? 0, lz = E.lean?.[1] ?? 0, inner = emit;
+    emit = (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
+      if (y < sk) return;
+      const h = (y - sk + 0.5) * V;
+      inner(tc, tr, gx, y - sk, gz, x + h * lx, h, z + h * lz, E.sand && color ? sandHex(c) : c, roof, S, L - sk);
+    };
+  }
   if (E.rock) return eachRockVox(E, emit, color);
   if (E.hwy) return eachHwyVox(E, emit, color);
   if (E.monument) return eachMonVox(E, emit, color);
@@ -245,15 +261,15 @@ function buildHeadless() {
 // 無頭的方塊：座標從那一棟的角落 + 格子位置算（跟 eachVox 同一個算式），少存三個浮點數（大地圖打壞很多棟時記憶體差一倍）
 class HVox {
   constructor(t, B, gx, gy, gz, k) { this.alive = true; this.t = t; this.B = B; this.gx = gx; this.gy = gy; this.gz = gz; this.k = k; this.c = 0; }
-  get x() { return this.B.x0 + (this.gx + 0.5) * V; }
+  get x() { return this.B.x0 + (this.gx + 0.5) * V + this.y * this.B.lx; }
   get y() { return (this.gy + 0.5) * V; }
-  get z() { return this.B.z0 + (this.gz + 0.5) * V; }
+  get z() { return this.B.z0 + (this.gz + 0.5) * V + this.y * this.B.lz; }
 }
 function ensureVox(t) {
   if (t.vox && t.Bs.every(B => B.vox)) return;
   for (const B of t.Bs) {
     if (B.vox) continue;
-    B.vox = []; B.x0 = toWorldX(B.E[0]) - 0.5; B.z0 = toWorldZ(B.E[1]) - 0.5;
+    B.vox = []; B.x0 = toWorldX(B.E[0]) - 0.5; B.z0 = toWorldZ(B.E[1]) - 0.5; B.lx = B.E.lean?.[0] ?? 0; B.lz = B.E.lean?.[1] ?? 0;
     for (const tt of B.tiles) tt.vox ??= [];
     eachVox(B.E, (tc, tr, gx, y, gz, x, yy, z, c, roof) => {
       const tt = tiles.get(key(tc, tr)), v = new HVox(tt, B, gx, y, gz, roof ? 10 : 4);

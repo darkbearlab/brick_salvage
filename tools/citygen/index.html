@@ -64,8 +64,8 @@
 import { GROUND, cityMap } from '../../src/citygen.js';
 const $ = id => document.getElementById(id), cv = $('cv'), x = cv.getContext('2d');
 const base = document.createElement('canvas'), bx = base.getContext('2d');
-const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434' };
-const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156] };
+const GC = { [GROUND.road]: '#33373e', [GROUND.walk]: '#5a5e66', [GROUND.park]: '#3f5a34', [GROUND.plaza]: '#77706a', [GROUND.lot]: '#2a2e35', [GROUND.vacant]: '#5b5146', [GROUND.yard]: '#4a4f45', [GROUND.median]: '#3d5434', [GROUND.island]: '#3d5434', [GROUND.water]: '#1e4256', [GROUND.sand]: '#a89670', [GROUND.track]: '#6e5a42', [GROUND.rock]: '#7a5e4a', [GROUND.cliff]: '#4a3428', [GROUND.woods]: '#1c3018', [GROUND.forest]: '#33482a' };
+const ZC = { downtown: [201, 162, 92], midtown: [143, 163, 187], residential: [184, 140, 112], industrial: [127, 138, 120], monument: [210, 205, 190], highway: [141, 147, 156], container: [150, 100, 80], shack: [150, 120, 90], boulder: [120, 90, 70], dune: [190, 170, 120], cabin: [140, 100, 60], hall: [160, 110, 70], sawmill: [120, 120, 110], logs: [130, 90, 50], casino: [90, 70, 130], resort: [150, 170, 220], motel: [190, 130, 100], garage: [130, 130, 130], chapel: [230, 220, 210], gas: [200, 80, 60] };
 const ZN = { downtown: '市中心', midtown: '市區', residential: '住宅', industrial: '工業', monument: '圓環的紀念碑', highway: '高架道路（一段）' };
 let M = null, mode3d = true, showDead = false, wrecked = new Set(), blocked = null;
 const S = 6, FH = 3.5;   // 一格幾像素、一層樓往上幾像素（斜視）
@@ -76,7 +76,7 @@ function render() {
   const { W, H } = M, top = topPad(), g = bx;
   base.width = W * S; base.height = H * S + top;
   g.fillStyle = '#0b0d12'; g.fillRect(0, 0, base.width, base.height);
-  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { g.fillStyle = M.grid[r][c] === '#' ? '#20242c' : GC[M.ground[r][c]]; g.fillRect(c * S, r * S + top, S, S); }
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { g.fillStyle = M.grid[r][c] === '#' && !GC[M.ground[r][c]] ? '#20242c' : GC[M.ground[r][c]] ?? '#f0f'; g.fillRect(c * S, r * S + top, S, S); }
   const cover = new Uint8Array(W * H);
   for (const o of M.roads) for (let r = o.y; r < o.y + o.h; r++) for (let c = o.x; c < o.x + o.w; c++) if (r >= 0 && c >= 0 && r < H && c < W) cover[r * W + c]++;
   const inRound = (c, r) => M.roundabouts.some(o => Math.hypot(c + 0.5 - o.x, r + 0.5 - o.y) < o.R + 0.5);
@@ -111,7 +111,7 @@ function render() {
       g.fillStyle = '#4c4945'; for (let q = 0; q < w * h; q++) g.fillRect(X + ((q * 37) % (w * S - 3)), Y + ((q * 53) % (h * S - 3)), 3, 3);
       continue;
     }
-    const [R, G, B] = ZC[kind], lift = mode3d ? f * FH : 0, k = 0.75 + Math.min(1, f / 12) * 0.35;
+    const [R, G, B] = ZC[kind] ?? [255, 0, 255], lift = mode3d ? f * FH : 0, k = 0.75 + Math.min(1, f / 12) * 0.35;
     if (kind === 'highway') {
       if (mode3d) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(X, Y, w * S, h * S); g.fillStyle = '#5c6068'; for (let q = 1; q < w; q += 3) g.fillRect(X + q * S, Y + h * S - lift, S * 0.8, lift); }
       g.fillStyle = `rgb(${R},${G},${B})`; g.fillRect(X, Y - lift, w * S, h * S);
@@ -228,7 +228,8 @@ addEventListener('keydown', e => { if (!drive.on) return; if (e.key === 'Escape'
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
-function gen(seed) { M = cityMap(seed); wrecked = new Set(); $('seed').value = seed; render(); if (drive.on) startDrive(); }
+const LAY = new URLSearchParams(location.search).get('layout');   // ?layout=canyon：固定骨架
+function gen(seed) { M = cityMap(seed, LAY ? { layout: LAY } : {}); wrecked = new Set(); $('seed').value = seed; render(); if (drive.on) startDrive(); }
 $('go').onclick = () => gen(+$('seed').value || 1);
 $('rnd').onclick = () => gen(Math.floor(Math.random() * 1e6));
 $('v2d').onclick = () => { mode3d = false; $('v2d').classList.add('on'); $('v3d').classList.remove('on'); render(); };

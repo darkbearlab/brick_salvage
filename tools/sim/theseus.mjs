@@ -11,22 +11,24 @@ const { arenaMap, loadMap } = await import('../../src/arena.js');
 const { ARENA_LAYOUT, resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
 const { hitMech, collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
 const { clearShots, makeGuns, updateShots } = await import('../../src/weapons.js');
-const { AI, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
+const { AI, AI_TUNE, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { BOOSTERS, CQ_ACES, GENERATORS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
-const { TH_ARENA, TH_MAPS, TH_TERRAINS, TH_WAVE_MAPS, mapKey, thMapDef, theseusArena, theseusMap } = await import('../../src/blockgen.js');
+const { TH_ARENA, TH_MAPS, TH_TERRAINS, TH_WAVE_MAPS, mapKey, thMapDef, thMapId, theseusArena, theseusMap } = await import('../../src/blockgen.js');
 const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWaves, waveDiff, waveUnits } = await import('../../src/thwaves.js');
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
+const { LAYOUT_NAMES, layoutOf } = await import('../../src/citygen.js');
 const T = await import('../../src/theseus.js');
 const { combatZone, inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
 const { OBJ, OBJ_KINDS, objEnemyPost, objOpen, objPost, startObjective, stepObjective } = await import('../../src/objectives.js');
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
+if (args.sense) AI_TUNE.sense = 'player';   // --sense：測試駕駛會躲照射 / 鎖定（ai.js sensePick、laseDodge）
 if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
@@ -308,7 +310,7 @@ async function rulesTest() {
       check('地圖 市區：作戰區域大小、出發點、空降都在空氣牆裡面', !bad.length, bad.join('；'));
       // 目標戰（objectives.js）：每種目標在幾張市區上都擺得出來、開場的守備和固定目標生得出來、都在空氣牆裡面
       bad = [];
-      for (const id of ['city', 'city#977', 'city#2654436738']) for (const kind of Object.keys(OBJ_KINDS)) {
+      for (const id of ['city', 'city#977', 'city#2654436738', 'city#2', 'city#5', 'city#20', 'city#25']) for (const kind of Object.keys(OBJ_KINDS)) {   // 2026-12-07：峽谷（city = 種子 1）、城郊、賭城、林道、沙埋廢城
         const A = useMap(id), s = A.start, waves = makeWaves({ tier: 2, waves: 5, size: [4, 6] }, 'mixed', mulberry(5));
         for (const m of mechs.slice()) removeMech(m); enemies.length = 0;
         const O = startObjective(kind, A, s, waves, mulberry(7)), got = [];
@@ -468,14 +470,19 @@ const total = R => { let a = 0, b = 0; for (const s of T.PART_SLOTS) if (R.slots
 // ---------- 一輪一輪打 ----------
 const S = Array.from({ length: RULES.stages }, () => ({ n: 0, win: 0, t: 0, start: 0, end: 0, gain: 0, loot: 0, swaps: 0, orig: 0, after: 0, kills: {}, broke: 0, timeout: 0, torso: 0, aces: 0, salvN: 0, salvK: 0, salvLow: 0, need: 0, have: 0 }));
 let full = 0, backups = 0, origEnd = 0, zero = 0;
+const LAYS = args.layouts ? String(args.layouts).split(',') : null;
+const BYL = {};   // --bylayout：每種市區骨架 × 王牌 / 小兵（目標）的勝率、失去耐久
+const bylAdd = (c, a, b, f) => { const D = thMapDef(c.map); if (!D?.city) return; const k = `${LAYOUT_NAMES[layoutOf(D.seed)]}・${c.kind === 'ace' ? '王牌' : c.obj ?? '分波'}`, o = BYL[k] ??= { n: 0, win: 0, lost: 0, dead: 0, t: 0 }; o.n++; o.t += f.t; if (f.win) { o.win++; o.lost += a - b; } else if (!f.timeout) o.dead++; };
 for (let run = 0; run < RUNS; run++) {
   Math.random = mulberry(SEED * 1000 + run);
   const R = T.newRun();
   for (R.stage = 1; R.stage <= RULES.stages; R.stage++) {
     const s = S[R.stage - 1], c = T.choices(R)[0];
+    if (LAYS) { const D = thMapDef(c.map); if (D?.city && !LAYS.includes(layoutOf(D.seed))) { let sd = D.seed + 1; while (!LAYS.includes(layoutOf(sd))) sd++; c.map = thMapId('city', sd); } }   // --layouts canyon,forest：只打這幾種骨架
     T.choose(R, c); s.n++; s.start += total(R);
-    const f = fight(R, c);
+    const a0 = total(R), f = fight(R, c);
     s.t += f.t; if (f.timeout) s.timeout++;
+    if (args.bylayout) bylAdd(c, a0, f.win ? total(R) : a0, f);
     if (!f.win) break;
     s.win++; s.end += total(R);
     for (const I of f.infos) for (const q of I.parts) if (q.id && T.PART_SLOTS.includes(q.slot)) { s.salvN++; s.salvK += Math.min(1, q.k); if (q.k < 0.2) s.salvLow++; }   // 王牌身上拿得到的部位剩幾成
@@ -496,6 +503,7 @@ for (let run = 0; run < RUNS; run++) {
 }
 const p = v => `${Math.round(100 * v)}%`;
 console.log(`小兵戰同時在場最多 ${peak} 台`);
+if (args.bylayout) for (const k of Object.keys(BYL).sort()) { const o = BYL[k]; console.log(`${k.padEnd(12, '　')} ${o.n} 場　贏 ${Math.round(100 * o.win / o.n)}%　陣亡 ${o.dead}　贏的平均失去耐久 ${o.win ? Math.round(100 * o.lost / o.win) : '-'}%　${Math.round(o.t / o.n)} 秒`); }
 if (args.brief) { console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　` + S.map((s, i) => `${T.STAGES[i].kind === 'ace' ? '王' : '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
 console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 ${p(RULES.keep)}・復原 ×${RULES.revive}　打完 ${RULES.stages} 場 ${full} 輪（${p(full / RUNS)}）　備用零件 ${backups} 次`);
 S.forEach((s, i) => {

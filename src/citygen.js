@@ -18,25 +18,38 @@
 // 2026-12-06 交戰距離拉長（heavy.js HEAVY.long）之後地圖不夠大：作戰區域 144 × 108 → 216 × 162（面積 2.25 倍）、整張 288 × 216 → 360 × 270（區域外面還留 35 格以上的城市）
 export const CITY = { W: 360, H: 270, zoneW: 216, zoneH: 162, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10, deck: false };
 
-export const GROUND = { road: 0, walk: 1, park: 2, plaza: 3, lot: 4, vacant: 5, yard: 6, median: 7, island: 8, water: 9 };
+export const GROUND = { road: 0, walk: 1, park: 2, plaza: 3, lot: 4, vacant: 5, yard: 6, median: 7, island: 8, water: 9, sand: 10, track: 11, rock: 12, cliff: 13, woods: 14, forest: 15 };
+// 野外的地面（2026-12-07）：sand 沙地、track 土路（車道，但不是柏油）、rock 峽谷底的岩地、forest 疏林的林地（走得過去，樹踩得扁）
+//   cliff 懸崖、woods 密林：走不過去、打不壞、擋子彈和視線（遊戲格子 '#'；cityart.js 畫成岩壁、樹冠）
+export const BLOCK_G = new Set([GROUND.cliff, GROUND.woods]);
 // 骨架（2026-12-07）：每一場照種子抽一種，再照種子隨機生成細節
 //   core 市中心（原本的：中央大圓環、大道 + 幹道）；river 河岸（一條河蜿蜒橫過，只有 3 座橋）；port 港區（一邊是海，碼頭、貨櫃、倉庫）
 //   oldtown 舊城（沒有大道、街區小、巷子窄、中間一座廣場）；grid 新市鎮（整齊的棋盤路網 + 一條斜穿的大道）
 //   水面在遊戲格子是 'v'（懸空）：走不過去（會飛的可以）、子彈和視線過得去；cityart.js 在下面鋪水
-export const LAYOUTS = ['core', 'river', 'port', 'oldtown', 'grid'];
-export const LAYOUT_NAMES = { core: '市中心', river: '河岸', port: '港區', oldtown: '舊城', grid: '新市鎮' };
-const LAYOUT_OPT = { oldtown: { maxBlock: 16, minBlock: 7, street: 3, jit: 8 }, grid: { maxBlock: 24, minBlock: 10 } };
+// 2026-12-07 第二批（野外和特殊的城市，wildgen.js）：canyon 峽谷、outskirts 城郊（市區往沙漠漸漸變矮變疏）、strip 賭城大道、
+//   forest 林道（密林裡的道路、空地、小村）、buried 沙埋廢城（半埋、傾斜的廢墟）
+export const LAYOUTS = ['core', 'river', 'port', 'oldtown', 'grid', 'canyon', 'outskirts', 'strip', 'forest', 'buried'];
+export const LAYOUT_NAMES = { core: '市中心', river: '河岸', port: '港區', oldtown: '舊城', grid: '新市鎮', canyon: '峽谷', outskirts: '城郊', strip: '賭城大道', forest: '林道', buried: '沙埋廢城' };
+export const WILD = new Set(['canyon', 'forest', 'strip']);   // 整張自己畫（wildgen.js wildMap）；outskirts、buried 是城市再加工（wildgen.js postCity）
+export const CITY_LIKE = new Set(['core', 'river', 'port', 'oldtown', 'grid', 'outskirts', 'strip']);   // 出擊選單叫「市區・…」的
+const LAYOUT_OPT = { oldtown: { maxBlock: 16, minBlock: 7, street: 3, jit: 8 }, grid: { maxBlock: 24, minBlock: 10 }, buried: { maxBlock: 24, minBlock: 10 } };
+// 城市再加工的骨架：先照哪一種城市蓋
+const BASE_OF = { outskirts: 'core', buried: 'grid' };
 export const layoutOf = seed => LAYOUTS[Math.floor(rng(seed * 7 + 3)() * LAYOUTS.length)];
 const ZONES = ['downtown', 'midtown', 'residential', 'industrial'];
+import { desertT, postCity, wildMap } from './wildgen.js';
 
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
 export function cityMap(seed = 1, opt = {}) {
-  const layout = opt.layout ?? layoutOf(seed);
-  const C = { ...CITY, ...LAYOUT_OPT[layout], ...opt }, { W, H } = C, R = rng(seed);
+  const want = opt.layout ?? layoutOf(seed);
+  if (WILD.has(want)) return wildMap(seed, want, { ...CITY, ...opt });
+  const layout = BASE_OF[want] ?? want;
+  const C = { ...CITY, ...LAYOUT_OPT[want], ...LAYOUT_OPT[layout], ...opt }, { W, H } = C, R = rng(seed);
+  if (want === 'outskirts') C.zoneT = desertT(seed, C);   // 城郊：分區照離沙漠多遠
   const ri = (a, b) => a + Math.floor(R() * (b - a + 1)), pick = a => a[Math.floor(R() * a.length)];
   const ground = Array.from({ length: H }, () => new Array(W).fill(GROUND.road));
   const zone = Array.from({ length: H }, () => new Array(W).fill(''));
@@ -90,6 +103,7 @@ export function cityMap(seed = 1, opt = {}) {
   // 3. 分區
   const zoneOf = b => {
     if (water?.shoreDist && water.shoreDist(b[0] + b[2] / 2, b[1] + b[3] / 2) < 40) return R() < 0.8 ? 'industrial' : 'midtown';   // 港邊：倉庫
+    if (C.zoneT) { const t = C.zoneT(b[0] + b[2] / 2, b[1] + b[3] / 2, cx, cy) + (R() - 0.5) * 0.08; return t < 0.12 ? (R() < 0.6 ? 'downtown' : 'midtown') : t < 0.3 ? (R() < 0.7 ? 'midtown' : 'downtown') : t < 0.5 ? (R() < 0.6 ? 'residential' : 'midtown') : R() < 0.35 ? 'industrial' : 'residential'; }   // 城郊：照離沙漠那邊多遠分區（wildgen.js）
     if (layout === 'oldtown') { const d0 = Math.hypot((b[0] + b[2] / 2 - cx) / (C.zoneW / 2), (b[1] + b[3] / 2 - cy) / (C.zoneH / 2)); return d0 < 0.8 ? 'midtown' : 'residential'; }   // 舊城：整片 2～5 層的老街屋
     const d = Math.hypot((b[0] + b[2] / 2 - cx) / (C.zoneW / 2), (b[1] + b[3] / 2 - cy) / (C.zoneH / 2)) + (R() - 0.5) * 0.15;
     if (d < 0.48) return 'downtown';
@@ -219,8 +233,15 @@ export function cityMap(seed = 1, opt = {}) {
   // 路上的廢車（照車道擺，預覽用）
   for (let i = 0; i < 90 * W * H / (144 * 108); i++) { const cc = ri(C.edge, W - C.edge - 1), r = ri(C.edge, H - C.edge - 1); if (ground[r][cc] === GROUND.road && !nearRound(cc, r, 0)) props.push({ type: 'car', c: cc, r }); }
 
+  if (want !== layout) postCity(want, { seed, W, H, C, ground, zone, setG, buildings, kinds, blocks, props, roads, rounds, cx, cy, clearOn, R, ri, pick });
+  return finishMap({ seed, layout: want, W, H, C, ground, zone, buildings, kinds, blocks, props, roads, rounds, cx, cy, clearOn, parks, plazas, hwyN });
+}
+
+// ---------- 收尾（2026-12-07 抽出來：市區和野外的骨架共用）：輸出成遊戲的格子、作戰區域、修補走不到的地方、統計 ----------
+// 不能走的地面：懸崖 / 密林（BLOCK_G）→ '#'（打不壞、擋子彈和視線）；水 → 'v'
+export function finishMap({ seed, layout, W, H, C, ground, zone, buildings, kinds, blocks, props, roads, rounds, cx, cy, clearOn, parks = 0, plazas = 0, hwyN = 0, extra = {} }) {
   // 輸出成遊戲的格子
-  const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : ground[r][c] === GROUND.water ? 'v' : [GROUND.park, GROUND.median, GROUND.island].includes(ground[r][c]) ? 'd' : ground[r][c] === GROUND.vacant ? 'r' : '.'));
+  const grid = Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (r === 0 || c === 0 || r === H - 1 || c === W - 1) ? '#' : ground[r][c] === GROUND.water ? 'v' : BLOCK_G.has(ground[r][c]) ? '#' : [GROUND.park, GROUND.median, GROUND.island].includes(ground[r][c]) ? 'd' : ground[r][c] === GROUND.vacant ? 'r' : '.'));
 
   // 作戰區域：以市中心為中心的 zoneW × zoneH（不超出地圖）
   //   四個邊對齊到最近的一條路的中線（±14 格內）→ 空氣牆沿著馬路走，不會切過建築、圍出小死角；大小還是差不多
@@ -289,7 +310,7 @@ export function cityMap(seed = 1, opt = {}) {
     reachCells: reach, connected: reach === okCells, strandedPct: +(100 * (okCells - reach) / Math.max(1, okCells)).toFixed(1), deadPct: +(100 * dead / Math.max(1, open)).toFixed(1),
   };
   stats.layout = layout;
-  return { id: `city#${seed}`, layout, W, H, combat, grid, ground, zone, buildings, kinds, blocks, props, roads, roundabouts: rounds, deadCells, center: [cx, cy], stats };
+  return { ...extra, id: `city#${seed}`, layout, W, H, combat, grid, ground, zone, buildings, kinds, blocks, props, roads, roundabouts: rounds, deadCells, center: [cx, cy], stats };
 }
 
 // ---------- 水（2026-12-07）----------

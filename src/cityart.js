@@ -9,9 +9,12 @@
 import * as THREE from 'three';
 import { HEADLESS, UNIT_BOX } from './core.js';
 import { GROUND, cityMap } from './citygen.js';
+import { fogMaterial } from './fog.js';
 
 const hash = (c, r, s = 0) => { const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
-const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0, container: () => 0 };
+const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0, container: () => 0,
+  // 第二批地圖（wildgen.js）：3 砂岩、4 玻璃帷幕、5 木造
+  shack: u => (u < 0.5 ? 3 : 0), cabin: () => 5, hall: () => 5, sawmill: () => 0, logs: () => 5, casino: () => 4, resort: () => 4, motel: () => 2, garage: () => 0, chapel: () => 3, gas: () => 1 };
 
 const START_IN = 16;   // 出發點離作戰區域邊界幾格
 export function cityGameMap(seed = 1) {
@@ -23,7 +26,10 @@ export function cityGameMap(seed = 1) {
     let E;
     if (kind === 'highway') E = Object.assign([c, r, w, h, 2, 0], { hwy: true });
     else if (kind === 'monument') E = Object.assign([c, r, w, h, 4, 0], { monument: true });
-    else E = [c, r, w, h, f, STYLE[kind](hash(c, r, 9))];
+    else if (kind === 'boulder' || kind === 'dune') E = Object.assign([c, r, w, h, 0, 0], { rock: true, sand: kind === 'dune' });   // 打得碎的大石頭、沙丘
+    else E = [c, r, w, h, f, b.style ?? STYLE[kind](hash(c, r, 9))];
+    if (b.sink) E.sink = Math.min(b.sink, Math.max(0, E[4] - 1));   // 沙埋廢城：半埋、傾斜
+    if (b.lean) E.lean = b.lean;
     (overlap(b) ? inside : outside).push({ E, kind });
   });
   const map = {
@@ -39,7 +45,7 @@ export function cityGameMap(seed = 1) {
   const [cx, cy] = M.center, k = Math.floor(hash(seed, 7, 3) * 4), sx = k & 1 ? Z.x + Z.w - START_IN : Z.x + START_IN, sy = k & 2 ? Z.y + Z.h - START_IN : Z.y + START_IN;
   let best = null, bd = Infinity;
   for (let r = Z.y + 6; r <= Z.y + Z.h - 7; r++) for (let c = Z.x + 6; c <= Z.x + Z.w - 7; c++) {   // 整個作戰區域找最近的（港區的角落可能在海上）
-    if (M.grid[r][c] !== '.' || M.ground[r][c] !== GROUND.road) continue;
+    if (M.grid[r][c] !== '.' || (M.ground[r][c] !== GROUND.road && M.ground[r][c] !== GROUND.track)) continue;   // 野外：土路也算
     let ok = true;
     for (let dr = -2; dr <= 2 && ok; dr++) for (let dc = -2; dc <= 2 && ok; dc++) if (M.grid[r + dr]?.[c + dc] !== '.') ok = false;   // 周圍 5 × 5 都空（機體寬 1.7 格）
     const d = Math.hypot(c - sx, r - sy);
@@ -66,15 +72,43 @@ export function cityGameMap(seed = 1) {
 const FLOOR_H = {
   [GROUND.road]: -0.08, [GROUND.walk]: -0.04, [GROUND.plaza]: -0.04, [GROUND.yard]: -0.04, [GROUND.lot]: -0.07,
   [GROUND.median]: -0.03, [GROUND.island]: -0.03, [GROUND.park]: -0.035, [GROUND.vacant]: -0.06,
+  [GROUND.sand]: -0.05, [GROUND.track]: -0.075, [GROUND.rock]: -0.06, [GROUND.forest]: -0.045,
 };
 
 // ---------- 地板貼圖 ----------
 function paintFloor(M, g, PX) {
-  const { W, H } = M, q = PX / 14;
+  const { W, H } = M, q = PX / 14, wild = M.layout === 'canyon' || M.layout === 'forest';
   const isRoad = (c, r) => M.ground[r]?.[c] === GROUND.road;
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const t = M.ground[r][c], x = c * PX, y = r * PX, u = hash(c, r), v = hash(c, r, 1);
+    if (t === GROUND.cliff) { const k = Math.floor(u * 10); g.fillStyle = `rgb(${104 + k},${72 + k},${54 + k})`; g.fillRect(x, y, PX, PX); continue; }
+    if (t === GROUND.woods) { const k = Math.floor(u * 8); g.fillStyle = `rgb(${30 + k},${46 + k},${26 + k})`; g.fillRect(x, y, PX, PX); continue; }
     if (M.grid[r][c] === '#') { g.fillStyle = '#2a2d32'; g.fillRect(x, y, PX, PX); continue; }
+    // 野外的地面（2026-12-07）：沙地（風紋）、土路（車轍）、峽谷的岩地（裂紋）、林地（落葉）；野外的「廣場」是夯實的泥地
+    if (t === GROUND.sand) {
+      const k = Math.floor(u * 8); g.fillStyle = `rgb(${190 + k},${168 + k},${124 + k})`; g.fillRect(x, y, PX, PX);
+      g.fillStyle = 'rgba(140,110,70,.28)'; g.fillRect(x, y + ((r * 5 + c * 3) % 7) * PX / 7, PX, Math.max(1, q));
+      continue;
+    }
+    if (t === GROUND.track) {
+      const k = Math.floor(u * 8); g.fillStyle = `rgb(${118 + k},${96 + k},${70 + k})`; g.fillRect(x, y, PX, PX);
+      if (v < 0.4) { g.fillStyle = 'rgba(60,44,30,.35)'; g.fillRect(x + u * PX * 0.6, y + v * PX * 2, 3 * q, 2 * q); }
+      continue;
+    }
+    if (t === GROUND.rock) {
+      const k = Math.floor(u * 10); g.fillStyle = `rgb(${146 + k},${108 + k},${82 + k})`; g.fillRect(x, y, PX, PX);
+      if (v < 0.3) { g.fillStyle = 'rgba(70,44,30,.4)'; g.fillRect(x + ((c * 5) % 11) * q, y, Math.max(1, q), PX * 0.6); }
+      continue;
+    }
+    if (t === GROUND.forest) {
+      const k = Math.floor(u * 10); g.fillStyle = `rgb(${56 + k},${68 + k},${40 + k})`; g.fillRect(x, y, PX, PX);
+      if (v < 0.5) { g.fillStyle = v < 0.25 ? 'rgba(110,80,40,.4)' : 'rgba(30,44,20,.45)'; g.fillRect(x + u * PX * 0.6, y + v * PX, 3 * q, 3 * q); }
+      continue;
+    }
+    if (t === GROUND.plaza && wild) {
+      const k = Math.floor(u * 8); g.fillStyle = `rgb(${150 + k},${128 + k},${98 + k})`; g.fillRect(x, y, PX, PX);
+      continue;
+    }
     if (t === GROUND.road || t === GROUND.lot) {
       const k = 50 + Math.floor(u * 6); g.fillStyle = `rgb(${k},${k + 2},${k + 6})`; g.fillRect(x, y, PX, PX);
       // 柏油的小補丁、油漬
@@ -132,6 +166,8 @@ function paintFloor(M, g, PX) {
   for (const o of M.roads) {
     if (o.type === 'blvd') { for (const k of [1, 2, 3, 7, 8, 9]) line(o, k, WH, true); }
     else if (o.type === 'hwy') { for (const k of [1, 2, 3, 8, 9, 10]) line(o, k, WH, true); }
+    else if (o.type === 'strip') { for (const k of [2, 4, 12, 14]) line(o, k, WH, true); }   // 賭城大道：兩邊各三線
+    else if (o.type === 'track') { /* 只是入口的記號 */ }
     else if (o.type === 'avenue') { line(o, 1, WH, true); line(o, 2.42, YE, false); line(o, 2.58, YE, false); line(o, 4, WH, true); }
     else { line(o, 1.94, YE, false); line(o, 2.06, YE, false); }
   }
@@ -203,7 +239,8 @@ function cityClutter(M) {
 }
 
 // ---------- 作戰區域外面：便宜的方塊城市 ----------
-const ZC = { container: 0x7a5a48, downtown: 0x9a8a6a, midtown: 0x7c8590, residential: 0x8e7462, industrial: 0x7a8072, monument: 0xc9c3b4 };
+const ZC = { container: 0x7a5a48, downtown: 0x9a8a6a, midtown: 0x7c8590, residential: 0x8e7462, industrial: 0x7a8072, monument: 0xc9c3b4,
+  shack: 0x9a8264, boulder: 0x7a5c46, dune: 0xc4a878, cabin: 0x7a5636, hall: 0x7a5636, sawmill: 0x7a8072, logs: 0x6a4a2e, casino: 0x3a3450, resort: 0x4a6a8a, motel: 0xa47a5c, garage: 0x8a8a8a, chapel: 0xd8ccb8, gas: 0xb85a40 };
 function decor(M, outside) {
   if (HEADLESS) return [];
   const { W, H } = M, boxes = [];
@@ -220,10 +257,11 @@ function decor(M, outside) {
       }
       continue;
     }
-    const hgt = f + 0.25, col = ZC[kind] ?? 0x888888;
+    if (E.rock) { const hh = E.sand ? 1.2 : 2.6; box(x, hh / 2, z, w, hh, h, ZC[kind] ?? 0x7a5c46); continue; }
+    const f2 = Math.max(1, f - (E.sink ?? 0)), hgt = f2 + 0.25, col = ZC[kind] ?? 0x888888;
     box(x, hgt / 2, z, w, hgt, h, col);
     box(x, hgt + 0.04, z, w - 0.3, 0.08, h - 0.3, 0x4a4844);                          // 屋頂
-    for (let k = 0; k < f; k++) if (kind !== 'industrial' || k === 0) box(x, k + 0.55, z, w + 0.04, 0.32, h + 0.04, k === 0 ? 0x2a2e34 : 0x30363e);   // 每層一圈窗帶
+    for (let k = 0; k < f2; k++) if (kind !== 'industrial' || k === 0) box(x, k + 0.55, z, w + 0.04, 0.32, h + 0.04, k === 0 ? 0x2a2e34 : 0x30363e);   // 每層一圈窗帶
   }
   // 水面（河岸、港區，2026-12-07）：水的格子在遊戲裡是懸空 'v'（地板挖掉）→ 下面鋪一層水；一列一列合併成長條
   //   橋（路的格子旁邊就是水）和碼頭邊：一道矮護欄（只是外觀，水本來就走不過去）
@@ -243,6 +281,60 @@ function decor(M, outside) {
     if (isW(c + 1, r)) box(x + 0.45, 0.22, z, 0.1, 0.44, 1, rail);
   }
   const mesh = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, boxes.length));
+  const m4 = new THREE.Matrix4(), col = new THREE.Color();
+  boxes.forEach(([x, y, z, sx, sy, sz, c], i) => { m4.makeScale(sx, sy, sz).setPosition(x, y, z); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, col.setHex(c)); });
+  mesh.count = boxes.length;
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.computeBoundingSphere();
+  return [mesh, ...wildDecor(M)];
+}
+
+// ---------- 懸崖、密林（2026-12-07，峽谷、林道）----------
+// 地圖格子是 '#'（打不壞、擋子彈和視線）；arena.js 不畫城市地圖的 '#' → 這裡畫：
+//   懸崖：靠谷底 3 格內每格一根岩柱，越往裡越高（5 → 10 格，一階一階的崖壁）；再裡面每一列合併成一長條（崖頂）
+//   密林：靠空地 2 格內每格一棵樹（樹幹 + 樹冠，高低、顏色不一）；再裡面每一列合併成一長條樹冠
+//   材質跟建築一樣會在擋到鏡頭的時候鏤空（fog.js FOG_CUT）
+function wildDecor(M) {
+  const { W, H } = M, isB = (c, r) => M.ground[r]?.[c] === GROUND.cliff || M.ground[r]?.[c] === GROUND.woods;
+  if (!M.ground.some(row => row.some((t, c) => t === GROUND.cliff || t === GROUND.woods))) return [];
+  const D = new Uint8Array(W * H).fill(255), q = [];
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (!isB(c, r)) { D[r * W + c] = 0; q.push(r * W + c); }
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], c = i % W, r = (i - c) / W, d = D[i] + 1;
+    if (d > 4) continue;
+    for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) { const j = y * W + x; if (x >= 0 && y >= 0 && x < W && y < H && D[j] > d) { D[j] = d; q.push(j); } }
+  }
+  const boxes = [], box = (x, y, z, sx, sy, sz, c) => boxes.push([x, y, z, sx, sy, sz, c]);
+  const wx = c => c + 0.5 - W / 2, wz = r => r + 0.5 - H / 2, cl = new THREE.Color();
+  const rgb = (r, g, b) => cl.setRGB(r, g, b, THREE.SRGBColorSpace).getHex();
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const t = M.ground[r][c], d = D[r * W + c];
+    if (t !== GROUND.cliff && t !== GROUND.woods) continue;
+    const u = hash(c, r, 11), v = hash(c, r, 12);
+    if (t === GROUND.cliff) {
+      if (d <= 3) {
+        // 崖壁：每格一塊寬窄、高低、位置都不一的岩塊（彼此重疊，不會看起來像一排柵欄）；上面再疊一塊小一點的（崖頂參差）
+        const hgt = 3 + d * 2 + u * 1.2, k = 0.88 + v * 0.24, sz = 1.25 + v * 0.5, band = hash(0, Math.floor(hgt * 2), 13);
+        box(wx(c) + (v - 0.5) * 0.5, hgt / 2, wz(r) + (u - 0.5) * 0.5, sz, hgt, sz, rgb((0.48 + band * 0.08) * k, (0.32 + band * 0.05) * k, 0.23 * k));
+        if (u > 0.45) box(wx(c) + (u - 0.5) * 0.6, hgt + 0.35, wz(r) + (v - 0.5) * 0.6, sz * 0.6, 0.7 + v, sz * 0.6, rgb(0.56 * k, 0.39 * k, 0.28 * k));
+      } else {
+        let e = c; while (e < W && M.ground[r][e] === GROUND.cliff && D[r * W + e] > 3) e++;
+        box((c + e) / 2 - W / 2, 5.4, wz(r), e - c, 10.8, 1, rgb(0.46, 0.31, 0.22));
+        c = e - 1;
+      }
+    } else {
+      if (d <= 2) {
+        const th = 1.4 + u * 1.2, cw = 1.2 + v * 0.6, k = 0.75 + u * 0.4;
+        box(wx(c), th / 2, wz(r), 0.22, th, 0.22, 0x4a3424);
+        box(wx(c) + (u - 0.5) * 0.3, th + 0.7, wz(r) + (v - 0.5) * 0.3, cw, 1.6 + v * 0.8, cw, rgb(0.16 * k, 0.3 * k, 0.13 * k));
+      } else {
+        let e = c; while (e < W && M.ground[r][e] === GROUND.woods && D[r * W + e] > 2) e++;
+        box((c + e) / 2 - W / 2, 2.9, wz(r), e - c, 1.8, 1, rgb(0.13, 0.24, 0.11));
+        c = e - 1;
+      }
+    }
+  }
+  const mesh = new THREE.InstancedMesh(UNIT_BOX, fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), undefined, true), Math.max(1, boxes.length));
   const m4 = new THREE.Matrix4(), col = new THREE.Color();
   boxes.forEach(([x, y, z, sx, sy, sz, c], i) => { m4.makeScale(sx, sy, sz).setPosition(x, y, z); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, col.setHex(c)); });
   mesh.count = boxes.length;

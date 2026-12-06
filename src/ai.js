@@ -43,7 +43,8 @@ export const AI = { passive: false, count: 2, diff: DIFFS.normal, sandbox: false
 //   ace：王牌（非雜魚、沒有大腦）用新戰術（aceTarget / kiteFrom / pickSpot 的曝光扣分 / 看不到目標時照路走）
 //   memory：感知與最後已知位置（REALISM_REPORT A2）：看不到目標時不再全知，去最後看到 / 聽到的地方、預瞄那邊、到了搜索，跟丟才慢慢掃過去
 //   spotter：迫擊砲要有觀測者（A1）：有隊友看得到才照實際位置打（第一發偏 3.5 格、同一個觀測者持續看著每發 ×0.55），沒人看到就打記憶裡的位置（偏更多）
-export const AI_TUNE = { gruntErrK: 1, gruntRestK: 1, gruntChassis: false, wantK: 1, indirectWant: 0, leadReal: false, ace: false, memory: false, spotter: false, aware: false, discipline: false, gruntTac: false, gruntLanes: false, gruntSpeedK: 1, gruntHpMul: 1, gruntDmgK: 1, oldDodge: false };   // oldDodge：閃避改回 2026-12-03 以前的（彈道前方 6 格內才閃、推 0.4 秒；模擬比較用）   // aware：王牌的戰場意識（aceAware）；discipline：武器 / 推進 / 減員紀律（見「紀律」那段）
+export const AI_TUNE = { gruntErrK: 1, gruntRestK: 1, gruntChassis: false, wantK: 1, indirectWant: 0, leadReal: false, ace: false, memory: false, spotter: false, aware: false, discipline: false, gruntTac: false, gruntLanes: false, gruntSpeedK: 1, gruntHpMul: 1, gruntDmgK: 1, oldDodge: false, sense: false };   // oldDodge：閃避改回 2026-12-03 以前的（彈道前方 6 格內才閃、推 0.4 秒；模擬比較用）   // aware：王牌的戰場意識（aceAware）；discipline：武器 / 推進 / 減員紀律（見「紀律」那段）
+//   sense：被照射 / 被鎖定的反應（2026-12-07，模擬的測試駕駛用；值是隊伍名字，例如 'player'）：見 sensePick / laseDodge
 //   gruntSpeedK：雜魚走路極速倍率（自爆機除外：牠本來就是要衝過來的）；gruntHpMul：雜魚血量整體倍率；gruntDmgK：雜魚傷害倍率（模擬實驗用，tools/sim/patches/swarm.mjs）
 const gruntHpK = P => (!AI_TUNE.gruntChassis ? 1 : P.fly || P.legs === 'hover' ? 0.8 : P.legs === 'tread' ? 1.3 : 1) * AI_TUNE.gruntHpMul;
 const DROP_TIME = 1.1, DROP_H = 16;
@@ -292,6 +293,7 @@ export function updateEnemy(e, dt, player) {
   const W = tac && AI_TUNE.aware ? A.tac : null;
   const AM = W && ranged && !e.fixed ? W.mel : null;
   if (disc && ranged && !e.fixed) updateCover(e, dt, player, los);
+  const SN = AI_TUNE.sense === e.team ? sensePick(e, dt, player) : null;
   if (!player.alive) { mx = 0; mz = 0; }
   else if (AM && AM.d < 9) {
     // 反近戰（遠程王牌）：近戰型衝過來 → 往側後方斜著退（直線後退跑不贏），選比較空、離其他敵人遠的那一側；
@@ -308,6 +310,13 @@ export function updateEnemy(e, dt, player) {
     const f = (!e.fly && rd > 1.5 && routeDir(`r${e.id}`, G.now, e.x, e.z, R.x, R.z)) || { x: rx / rd, z: rz / rd };
     mx = f.x; mz = f.z; A.spot = null;
     if (W.n >= 3 || W.spread > 2.7) { A.reposition = Math.min(A.reposition, 0); A.urgent = true; }
+  }
+  else if (SN && !e.fixed) {
+    // 被照射 / 被鎖定（AI_TUNE.sense）：躲到照射 / 鎖定的那台看不到的地方，等它放掉
+    const C = SN, cx = C.x - e.x, cz = C.z - e.z, cd = Math.hypot(cx, cz) || 1;
+    const f = cd > 1 ? ((!e.fly && cd > 2 && routeDir(`h${e.id}`, G.now, e.x, e.z, C.x, C.z)) || { x: cx / cd, z: cz / cd }) : null;
+    if (f) { mx = f.x; mz = f.z; } else { mx = -nz * A.strafe * 0.3; mz = nx * A.strafe * 0.3; }
+    A.spot = null;
   }
   else if (disc && A.cover && !e.fixed) {
     // 減員紀律：這一輪換血虧了 / 血少還在挨打 → 退到看不到目標的掩體喘一下，時間到再探頭（updateCover）
@@ -399,7 +408,7 @@ export function updateEnemy(e, dt, player) {
   A.reposition -= dt;
   let boost = false, long = false, bx = mx, bz = mz;   // long：換位置 / 接近 → 前面夠空就推久一點；閃避只推一下
   // 新規格（按住滑行）的閃避（2026-12-04，照 src/brains/glider.js）：見 planDodge；閃了就不再走下面的推進
-  const old = e.legacy || AI_TUNE.oldDodge || e.oldDodge, dodged = DF.dodge && !old && dodgeShots(e, dt, A);   // e.oldDodge：這一台用以前的（模擬比較用）
+  const old = e.legacy || AI_TUNE.oldDodge || e.oldDodge, dodged = DF.dodge && !old && (dodgeShots(e, dt, A) || AI_TUNE.sense === e.team && laseDodge(e, A));   // e.oldDodge：這一台用以前的（模擬比較用）
   if (DF.dodge && old) for (const s of shots) {
     if (s.team === e.team || s.kind === 'fuel' || !(s.heavy || s.kind !== 'bullet' || s.dmg > 20)) continue;
     const sdx = s.dx ?? s.vx / s.speed, sdz = s.dz ?? s.vz / s.speed;
@@ -1083,6 +1092,55 @@ export function threatAt(foes, x, z, except) {
 }
 // 目標以外、26 格內看得到自己的敵人數
 function exposure(e, tgt) { let n = 0; for (const o of hostilesOf(e)) if (o !== tgt && Math.hypot(o.x - e.x, o.z - e.z) < 26 && sees(o, e)) n++; return n; }
+// ---------- 被照射 / 被鎖定的反應（AI_TUNE.sense，2026-12-07）----------
+// 盯著自己的：正在雷射照射自己（加農砲、狙擊蓄力 e.lasing）、或鎖定自己過三成（飛彈 e.lockOn）的敵人
+//   正在對打的那台（tgt）不算：躲它等於不打（2026-12-07 模擬：連它也躲 → 王牌戰陣亡 9 → 14）
+const watchers = (e, tgt) => hostilesOf(e).filter(o => o !== tgt && (o.lasing?.tgt === e || (o.lockOn?.tgt === e && o.lockOn.k > 0.3)));
+// 找掩體：自己附近 2～8 格、站得住、盯著自己的每一台都看不到的點；近的、還看得到目標的、其他威脅少的優先
+//   正在跟王牌（不是雜魚）對看：不躲（2026-12-07 模擬：躲旁邊的雜魚 = 王牌白打，王牌戰陣亡 5 → 12）；照射快打出來還是會往旁邊推進（laseDodge）
+function sensePick(e, dt, tgt) {
+  const A = e.ai;
+  if (tgt.alive && !tgt.grunt && sees(e, tgt)) { A.hide = null; return null; }
+  A.snCd = (A.snCd ?? 0) - dt;
+  if (A.hide) {
+    const W = watchers(e, tgt);
+    if ((A.hide.t -= dt) <= 0 || !W.length) { A.hide = null; A.snCd = 1.2; return null; }
+    return A.hide;
+  }
+  if (A.snCd > 0) return null;
+  A.snCd = 0.25;
+  const W = watchers(e, tgt).filter(o => sees(o, e));
+  if (!W.length) return null;
+  const kf = A.tac?.foes;
+  let best = null, bs = -1e9;
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * Math.PI * 2, r = 2 + (i % 3) * 3;
+    const x = e.x + Math.sin(a) * r, z = e.z + Math.cos(a) * r;
+    if (e.fly ? isBlock(x, z) : (isSolid(x, z) || isSolid(x + 0.9, z) || isSolid(x - 0.9, z) || isSolid(x, z + 0.9) || isSolid(x, z - 0.9))) continue;
+    if (W.some(o => { const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz) || 1; return rayBlock(o.x, o.z, dx / d, dz / d, d) >= d - 1; })) continue;
+    const tx = tgt.x - x, tz = tgt.z - z, td = Math.hypot(tx, tz) || 1;
+    const sc = -r * 0.6 + (tgt.alive && !W.includes(tgt) && rayBlock(x, z, tx / td, tz / td, td) >= td - 1 ? 2 : 0) - (kf ? threatAt(kf, x, z, null) * 2 : 0);
+    if (sc > bs) { bs = sc; best = { x, z, t: 2.5 }; }
+  }
+  if (best) A.hide = best;
+  return A.hide ?? null;
+}
+// 加農砲 / 狙擊快打出來（照射 ≥ 七成）還看得到自己：往側面推進一下（每次照射閃一次）
+function laseDodge(e, A) {
+  if (!canBoost(e) || e.energy < DODGE.energy * e.spec.energyMax) return false;
+  for (const o of hostilesOf(e)) {
+    const L = o.lasing;
+    if (L?.tgt !== e || L.k < 0.72 || G.now - (A.laseAt?.[o.id] ?? -9) < 1 || !sees(o, e)) continue;
+    (A.laseAt ??= {})[o.id] = G.now;
+    const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz) || 1, px = -dz / d, pz = dx / d;
+    const sg = clearAhead(e, px, pz, 8) >= clearAhead(e, -px, -pz, 8) ? 1 : -1, t = 0.2;
+    if (clearAhead(e, px * sg, pz * sg, 8) < boostLen(e, px * sg, pz * sg, t) + 1) return false;
+    if (!qBoost(e, px * sg, pz * sg, t)) return false;
+    A.brakeT = t + 0.05;
+    return true;
+  }
+  return false;
+}
 // 被包夾：7.5 格內的敵人（近戰型算兩台）≥ 2 → 回傳往外退的方向（離他們的重心）和台數
 function kiteFrom(e) {
   let n = 0, cx = 0, cz = 0;
