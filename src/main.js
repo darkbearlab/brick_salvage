@@ -265,7 +265,7 @@ function updateThWaves(dt) {
   }
   const show = (!!W || TH?.auto) && !MODE.result;
   $('thWave').classList.toggle('hidden', !show);
-  if (show) $('thWave').textContent = [W && `第 ${W.i} / ${W.waves.length} 波・敵人 ${enemies.filter(e => e.alive).length}`, TH.auto && '自動駕駛中・Esc 可以接手'].filter(Boolean).join('　');
+  if (show) $('thWave').textContent = [W && `WAVE ${W.i}/${W.waves.length} · HOSTILE ${enemies.filter(e => e.alive).length}`, TH.auto && 'AUTOPILOT · ESC TO TAKE OVER'].filter(Boolean).join('　');
 }
 // 全部波次都投入、場上沒有敵人 = 過關
 // ---------- 戰鬥開始 / 結束（2026-12-06）：畫面中間一條短暫的訊息；結束時鎖住傷害和操作 ----------
@@ -282,11 +282,11 @@ function combatMsg(title, sub, cls) {
 function updateCombatState(watching) {
   if (watching || !COMBAT_MODES.has(MODE.name) || garage.open) return;
   if (combatState === 'idle' && !MODE.result && player.alive && !player.drop && enemies.some(e => e.alive)) {
-    combatState = 'on'; combatMsg('COMBAT OPEN', '戰鬥開始', 'go'); sfx.lock?.();
+    combatState = 'on'; combatMsg('COMBAT OPEN', 'WEAPONS FREE', 'go'); sfx.lock?.();
   } else if (combatState === 'on' && MODE.result) {
     combatState = 'over'; G.combatLock = true; AI.passive = true;
     const win = MODE.result === 'win';
-    combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? '戰鬥結束・目標全數擊破' : '戰鬥結束・機體失去戰鬥能力', win ? 'end' : 'lost');
+    combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? 'ALL TARGETS DESTROYED' : 'COMBAT CAPABILITY LOST', win ? 'end' : 'lost');
   }
 }
 function thCheckWin() {
@@ -1685,20 +1685,32 @@ function paintTotal(el, m) {
   if (!on) return;
   const k = lifeK(m);   // 拼裝連戰：100% = 出擊時的總耐久
   el.firstElementChild.style.width = `${k * 100}%`;
-  el.lastElementChild.textContent = `總耐久 ${Math.ceil(k * 100)}%`;
+  el.lastElementChild.textContent = `INTEGRITY ${Math.ceil(k * 100)}%`;
   el.classList.toggle('low', k < HALF + 0.15);
 }
+// HUD 上的武器 / 裝置代號（2026-12-06）：照戰機 HUD 的武器欄用英文縮寫；整備、選單裡還是中文名
+const HUD_CODE = {
+  mg: 'MG', autocannon: 'AUTOCANNON', shotgun: 'SHOTGUN', sniper: 'SNIPER', beam: 'BEAM RIFLE', saber: 'BEAM SABER', shield: 'SHIELD', cannon: 'CANNON',
+  missile: 'MSL', rocket: 'RKT POD', vmissile: 'VLS MSL', flamer: 'FLAMER', fuel: 'FUEL PROJ', napalm: 'NAPALM', pulse: 'PULSE BEAM', pile: 'PILE BUNKER',
+  lance: 'LANCE', power: 'POWER MOD', ammorack: 'AMMO RACK', split: 'SPLIT MSL', mg_l: 'LMG', autocannon_l: 'L-AUTOCANNON', shotgun_l: 'SAWED-OFF',
+  sniper_l: 'RIFLE', saber_l: 'STUN ROD', cannon_l: 'MORTAR', missile_l: 'MINI MSL', rocket_l: 'BAZOOKA', flamer_l: 'L-FLAMER', napalm_l: 'NAPALM GL',
+  acid_l: 'ACID SAC', spine_l: 'SPINE', acidgun_l: 'ACID GUN', boneneedle_l: 'BONE NEEDLE', howitzer: 'HOWITZER', mortar_l: 'MORTAR', rocket_arm: 'RKT POD',
+  demo: 'DEMO CHG', glauncher: 'GL', mortar: 'HVY MORTAR', acidcannon: 'ACID CANNON', plasma: 'PLASMA', repairdrone: 'REPAIR DRONE', rocket_arm_l: 'RKT POD',
+  grenade: 'GRENADE', mine: 'MINE', smoke: 'SMOKE', mark: 'MARKER', emp: 'EMP', shieldGen: 'SHIELD GEN', overload: 'OVERLOAD', decoy: 'DECOY',
+};
+const hudName = (id, name) => HUD_CODE[id] ?? name;
 function gunState(m, slot) {
   const g = m.guns[slot];
   if (!g) return '—';
-  if (slotBroken(m, slot)) return `<span class="bad">${m.parts[slot]?.broken && slot.startsWith('arm') ? '手臂損毀' : '損毀'}</span>`;
-  if (g.def.kind === 'module') return '作用中';
+  // 狀態字（2026-12-06）：照戰機 HUD 用英文
+  if (slotBroken(m, slot)) return `<span class="bad">${m.parts[slot]?.broken && slot.startsWith('arm') ? 'ARM DMG' : 'DMG'}</span>`;
+  if (g.def.kind === 'module') return 'ACTIVE';
   if (g.def.kind === 'shield') return m.shield ? `${Math.ceil(m.shield.hp)}/${Math.round(m.shield.max)}` : '—';
-  if (g.ammo <= 0) return '<span class="bad">彈盡</span>';
-  if (m.deployT[slot.slice(-1)] > 0 && activeSlot(m, slot.slice(-1)) === slot) return '展開中';
-  if (g.def.energy) return m.energy < g.def.energy ? '<span class="bad">能量不足</span>' : g.cd > 0 ? '冷卻' : '就緒';
-  if (g.def.needLock && !sensors.locks.length) return '需要鎖定';
-  return g.def.ammo ? `${g.ammo}/${g.max}` : g.cd > 0 ? '冷卻' : '就緒';
+  if (g.ammo <= 0) return '<span class="bad">EMPTY</span>';
+  if (m.deployT[slot.slice(-1)] > 0 && activeSlot(m, slot.slice(-1)) === slot) return 'DEPLOY';
+  if (g.def.energy) return m.energy < g.def.energy ? '<span class="bad">LOW EN</span>' : g.cd > 0 ? 'RELOAD' : 'READY';
+  if (g.def.needLock && !sensors.locks.length) return 'NO LOCK';
+  return g.def.ammo ? `${g.ammo}/${g.max}` : g.cd > 0 ? 'RELOAD' : 'READY';
 }
 let gunsKey = '';
 // 游標旁的彈藥（只有用滑鼠時）：每個掛點一個數字，正在用的（左右鍵現在打的那把）白色、其他灰色；
@@ -1752,21 +1764,21 @@ function updateHud() {
   // 每一邊：目前準備好的那把亮著（kbd 顯示左鍵 / 右鍵），另一把暗著（背部顯示切換鍵）
   const rows = SLOTS.map(s => {
     const g = p.guns[s], side = s.slice(-1), act = activeSlot(p, side) === s;
-    const key = act ? (side === 'L' ? '左鍵' : '右鍵') : s.startsWith('back') ? (side === 'L' ? 'Q' : 'E') : '—';
-    return `<div class="gun${act ? ' act' : ' idle'}"><kbd>${key}</kbd>${g ? `<i style="background:${DMG_TYPES[g.def.type].css}"></i><span class="nm">${g.def.name}</span>` : '<span class="nm dim">（空）</span>'}<em>${gunState(p, s)}</em></div>`;
+    const key = act ? (side === 'L' ? 'LMB' : 'RMB') : s.startsWith('back') ? (side === 'L' ? 'Q' : 'E') : '—';
+    return `<div class="gun${act ? ' act' : ' idle'}"><kbd>${key}</kbd>${g ? `<i style="background:${DMG_TYPES[g.def.type].css}"></i><span class="nm">${hudName(g.def.id, g.def.name)}</span>` : '<span class="nm dim">EMPTY</span>'}<em>${gunState(p, s)}</em></div>`;
   }).join('');
   const D = p.device && DEVICES[p.device.id];
-  const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i><span class="nm">${D.name}</span><em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)} 秒` : '就緒'}</em></div>` : '';
+  const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i><span class="nm">${hudName(p.device.id, D.name)}</span><em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)}s` : 'READY'}</em></div>` : '';
   if (rows + devRow !== gunsKey) { gunsKey = rows + devRow; $('guns').innerHTML = rows + devRow; }
   const eK = p.spec.energyMax > 0 ? p.energy / p.spec.energyMax : 0;
   $('energy').style.width = `${100 * eK}%`;
   $('energy').parentElement.classList.toggle('low', eK < 0.3);
-  $('surf').textContent = p.surf?.name ?? '';
+  $('surf').textContent = p.surf?.en ?? '';
   $('speed').textContent = Math.hypot(p.vx, p.vz).toFixed(1);
   const H = sensors.head;
-  $('lockInfo').textContent = (!H?.lockCount ? '無法鎖定' : wantsLock(p) ? `鎖定 ${sensors.locks.length}/${H.lockCount}` : '鎖定待命（未備飛彈）') + (H?.health != null && H.lockCount ? `・感測受損 ${Math.round((1 - H.health) * 100)}%` : '');
+  $('lockInfo').textContent = (!H?.lockCount ? 'NO FCS' : wantsLock(p) ? `LOCK ${sensors.locks.length}/${H.lockCount}` : 'LOCK STBY') + (H?.health != null && H.lockCount ? ` · SENSOR DMG ${Math.round((1 - H.health) * 100)}%` : '');   // 無法鎖定 / 鎖定 n/m / 鎖定待命（沒裝飛彈）・感測受損
   const S = p.spec;
-  $('warn').textContent = [p.staggerT > 0 && '失衡！', S.loadK > 1 && '超重', S.armOver && '手臂超重', S.backOver && '背部超重', p.parts.head.broken && '頭部損毀：鎖定距離縮短'].filter(Boolean).join('・');
+  $('warn').textContent = [p.staggerT > 0 && 'STAGGER', S.loadK > 1 && 'OVERWEIGHT', S.armOver && 'ARM OVERLOAD', S.backOver && 'BACK OVERLOAD', p.parts.head.broken && 'HEAD DMG · LOCK RANGE DOWN'].filter(Boolean).join(' · ');   // 失衡 / 超重 / 手臂超重 / 背部超重 / 頭部損毀
   // 準星附近、看得到的敵機；對戰中一直顯示對手
   let best = null, bd = MODE.name === 'duel' ? Infinity : 6;
   for (const e of enemies) {

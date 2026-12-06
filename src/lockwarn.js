@@ -18,7 +18,7 @@ import { sfx } from './audio.js';
 // 2026-12-06：警示條改成一種一條、固定順序從上往下排（飛彈 → 雷射 → 已被鎖定 → 鎖定警告），不互搶位置、不寫 ×數量
 const bar = document.createElement('div');
 bar.id = 'lockWarn';
-const KINDS = [['missile', '飛彈接近'], ['laser', '雷射照射'], ['locked', '已被鎖定'], ['locking', '鎖定警告']];
+const KINDS = [['missile', 'MISSILE'], ['laser', 'LASER'], ['locked', 'LOCKED'], ['locking', 'LOCKING']];   // 2026-12-06：照真的戰機 HUD 用英文（飛彈接近 / 雷射照射 / 已被鎖定 / 鎖定警告）
 const rows = {};
 for (const [k, t] of KINDS) {
   const d = document.createElement('div');

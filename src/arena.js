@@ -11,10 +11,10 @@ import { setWallTest } from './fx.js';
 import { fogMaterial, makeFogU } from './fog.js';
 
 export const SURF = {
-  '.': { name: '混凝土', mu: 1.0, drag: 0.0 },
-  d: { name: '荒地', mu: 1.0, drag: 0.15 },
-  r: { name: '瓦礫', mu: 0.85, drag: 0.6, speed: 0.85 },
-  m: { name: '泥地', mu: 0.9, drag: 2.0, speed: 0.55 },
+  '.': { name: '混凝土', en: 'CONCRETE', mu: 1.0, drag: 0.0 },
+  d: { name: '荒地', en: 'WASTE', mu: 1.0, drag: 0.15 },
+  r: { name: '瓦礫', en: 'RUBBLE', mu: 0.85, drag: 0.6, speed: 0.85 },
+  m: { name: '泥地', en: 'MUD', mu: 0.9, drag: 2.0, speed: 0.55 },
 };
 // 場地可以換（loadMap）：競技場 64 × 48 固定；遠征模式用 mapgen.js 產生的大地圖
 // 多層地圖（loadLayers）：好幾層一樣大、共用世界座標的格子，同一時間只有一層在動（setLayer）；W、H、grid 是 live binding，換地圖 / 換層後其他模組讀到的就是新的
