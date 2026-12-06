@@ -2193,7 +2193,7 @@ function step(t) {
   camera.lookAt(lkX, lkY, lkZ);
   drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
   drawReticles(sensorView.flat && playing && !watching && !garage.open && !G.paused && player.alive);
-  drawLockHud(sensorView.flat && playing && !watching && !garage.open && !G.paused, player, autoTarget());   // 鎖定符號（hudlock.js）
+  drawLockHud(sensorView.flat && playing && !watching && !garage.open && !G.paused, player, autoTarget(), enemies);   // 鎖定符號、敵方追蹤菱形（hudlock.js）
   updateCockpit(sensorView.flat && playing && !watching && !garage.open && !G.paused && !panelOpen() && MODE.name !== 'menu', player);   // 畫面外的敵人、被打的方向（cockpit.js）
   lastCd = cd; camLook.set(camTarget.x + ox, 0, camTarget.z + oz);
   sun.position.set(camTarget.x - 8, 22, camTarget.z + 6);
