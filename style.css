@@ -590,12 +590,9 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 #retL .rgf { right: 34px; }
 #retR .rgf { left: 34px; }
 
-/* 作戰區域的空氣牆警示（combatzone.js，都市地圖試作）：細、乾淨的英文字；靠近 = 琥珀色，貼到牆 = 危險色閃爍 */
-#zoneWarn { position: fixed; left: 50%; top: 17%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; z-index: 30;
-  font-family: var(--hudFont); font-weight: 400; letter-spacing: .24em; }
-#zoneWarn .t { font-size: 15px; padding: 4px 18px; border: 1px solid currentColor; background: rgba(8, 10, 16, .45); }
-#zoneWarn .s { font-size: 11px; margin-top: 4px; letter-spacing: .32em; opacity: .85; }
-#zoneWarn.near { color: var(--ace); }
-#zoneWarn.wall { color: var(--threat); }
-#zoneWarn.wall .t { animation: zwBlink .5s steps(2) infinite; }
+/* 作戰區域的空氣牆警示（combatzone.js，都市地圖試作）：只在貼到牆時出現，浮在牆上碰到的那個點（JS 設 left / top）；不佔畫面中間示警的位置 */
+#zoneWarn { position: fixed; left: -999px; top: -999px; transform: translate(-50%, -100%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 30;
+  font-family: var(--hudFont); font-weight: 400; letter-spacing: .22em; color: var(--threat); white-space: nowrap; }
+#zoneWarn .t { font-size: 13px; padding: 3px 12px; border: 1px solid currentColor; background: rgba(8, 10, 16, .4); animation: zwBlink .5s steps(2) infinite; }
+#zoneWarn .s { font-size: 10px; margin-top: 3px; letter-spacing: .3em; opacity: .85; }
 @keyframes zwBlink { 50% { opacity: .35; } }

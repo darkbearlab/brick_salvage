@@ -19,12 +19,10 @@
   #wrap { flex: 1; position: relative; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   /* 作戰區域警示：跟遊戲 HUD 一樣細、乾淨的英文字 */
-  #zoneWarn { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .2s; font-family: "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; }
-  #zoneWarn .t { font-size: 15px; font-weight: 600; padding: 5px 18px; border: 1px solid currentColor; background: rgba(10, 12, 18, .55); }
-  #zoneWarn .s { font-size: 11px; margin-top: 4px; letter-spacing: .3em; opacity: .85; }
-  #zoneWarn.near { color: var(--amber); }
-  #zoneWarn.wall { color: var(--threat); }
-  #zoneWarn.wall .t { animation: blink .5s steps(2) infinite; }
+  /* 只在貼到空氣牆時出現，浮在碰到的那個點（JS 設 left / top） */
+  #zoneWarn { position: absolute; left: -999px; top: -999px; transform: translate(-50%, -100%); text-align: center; pointer-events: none; opacity: 0; transition: opacity .15s; font-family: "Segoe UI", system-ui, sans-serif; letter-spacing: .22em; color: var(--threat); white-space: nowrap; }
+  #zoneWarn .t { font-size: 13px; font-weight: 600; padding: 3px 12px; border: 1px solid currentColor; background: rgba(10, 12, 18, .55); animation: blink .5s steps(2) infinite; }
+  #zoneWarn .s { font-size: 10px; margin-top: 3px; letter-spacing: .3em; opacity: .85; }
   @keyframes blink { 50% { opacity: .35; } }
   #driveHelp { position: absolute; left: 12px; bottom: 10px; color: #8b96a8; font-size: 12px; display: none; }
 </style>
@@ -64,7 +62,7 @@
 </div>
 <div id="wrap">
   <canvas id="cv"></canvas>
-  <div id="zoneWarn"><div class="t"></div><div class="s"></div></div>
+  <div id="zoneWarn"><div class="t">COMBAT AREA LIMIT</div><div class="s">RETURN TO OPERATION AREA</div></div>
   <div id="driveHelp">WASD / 方向鍵移動・Shift 衝刺・Esc 結束試走</div>
 </div>
 <script type="module">
@@ -163,7 +161,7 @@ function frame() {
 
 // ---------- 試走：空氣牆（撞到不扣血、沿著牆滑）+ 作戰區域警示 ----------
 const drive = { on: false, x: 0, z: 0, vx: 0, vz: 0, r: 0.85 }, keys = new Set();
-const NEAR = 12;   // 離邊界幾格開始警示
+const HOLD = 0.5;   // 離開牆幾秒後收起來
 function solid(px, pz, r) {
   for (let c = Math.floor(px - r); c <= Math.floor(px + r); c++) for (let rr = Math.floor(pz - r); rr <= Math.floor(pz + r); rr++) {
     if (c < 0 || rr < 0 || c >= M.W || rr >= M.H || blocked[rr * M.W + c]) {
@@ -182,43 +180,31 @@ function step(dt) {
   // 建築：撞到就停在那個方向（沿牆滑）
   const nx = D.x + D.vx * dt; if (!solid(nx, D.z, D.r)) D.x = nx; else D.vx = 0;
   const nz = D.z + D.vz * dt; if (!solid(D.x, nz, D.r)) D.z = nz; else D.vz = 0;
-  // 空氣牆：夾在作戰區域裡，那個方向的速度歸零；不扣血
-  D.wall = false;
-  if (D.x < Z.x + D.r) { D.x = Z.x + D.r; D.vx = Math.max(0, D.vx); D.wall = true; }
-  if (D.x > Z.x + Z.w - D.r) { D.x = Z.x + Z.w - D.r; D.vx = Math.min(0, D.vx); D.wall = true; }
-  if (D.z < Z.y + D.r) { D.z = Z.y + D.r; D.vz = Math.max(0, D.vz); D.wall = true; }
-  if (D.z > Z.y + Z.h - D.r) { D.z = Z.y + Z.h - D.r; D.vz = Math.min(0, D.vz); D.wall = true; }
-  const d = Math.min(D.x - Z.x, Z.x + Z.w - D.x, D.z - Z.y, Z.y + Z.h - D.z) - D.r;
-  D.edgeD = d;
-  const w = $('zoneWarn');
-  if (D.wall || d < 0.3) {
-    w.className = 'wall'; w.style.opacity = 1;
-    w.querySelector('.t').textContent = 'COMBAT AREA LIMIT';
-    w.querySelector('.s').textContent = 'RETURN TO THE OPERATION AREA';
-  } else if (d < NEAR) {
-    w.className = 'near'; w.style.opacity = 0.55 + 0.45 * (1 - d / NEAR);
-    w.querySelector('.t').textContent = 'WARNING  ·  LEAVING COMBAT AREA';
-    w.querySelector('.s').textContent = `BOUNDARY ${Math.round(d * 3.5)} M`;
-  } else w.style.opacity = 0;
+  // 空氣牆：夾在作戰區域裡，那個方向的速度歸零；不扣血。只有貼到牆才有反應（訊息浮在碰到的那個點）
+  let hit = null;
+  if (D.x < Z.x + D.r) { D.x = Z.x + D.r; D.vx = Math.max(0, D.vx); hit = 'x0'; }
+  if (D.x > Z.x + Z.w - D.r) { D.x = Z.x + Z.w - D.r; D.vx = Math.min(0, D.vx); hit = 'x1'; }
+  if (D.z < Z.y + D.r) { D.z = Z.y + D.r; D.vz = Math.max(0, D.vz); hit = 'z0'; }
+  if (D.z > Z.y + Z.h - D.r) { D.z = Z.y + Z.h - D.r; D.vz = Math.min(0, D.vz); hit = 'z1'; }
+  const gap = { x0: D.x - Z.x - D.r, x1: Z.x + Z.w - D.x - D.r, z0: D.z - Z.y - D.r, z1: Z.y + Z.h - D.z - D.r };
+  if (hit || (D.side && gap[D.side] < 0.15)) { D.side = hit ?? D.side; D.holdT = HOLD; }
+  else if ((D.holdT -= dt) <= 0) D.side = null;
+  D.pt = !D.side ? null : D.side === 'x0' ? [Z.x, D.z] : D.side === 'x1' ? [Z.x + Z.w, D.z] : D.side === 'z0' ? [D.x, Z.y] : [D.x, Z.y + Z.h];
 }
-// 空氣牆「浮出來」：機體附近那段邊界畫一片半透明的格子牆，越近越清楚
+// 空氣牆：貼到的那一面，以碰到的點為中心浮出一片格子牆；訊息浮在那個點上
 function drawDrive(top) {
-  const D = drive, Z = M.combat, a = Math.max(0, 1 - D.edgeD / NEAR);
-  if (a > 0) {
-    const segs = [['v', Z.x, D.x - Z.x], ['v', Z.x + Z.w, Z.x + Z.w - D.x], ['h', Z.y, D.z - Z.y], ['h', Z.y + Z.h, Z.y + Z.h - D.z]];
-    for (const [dir, at, dist] of segs) {
-      const k = Math.max(0, 1 - (dist - D.r) / NEAR);
-      if (k <= 0) continue;
-      const span = 14, wallH = 14 * FH, col = D.wall ? '255,79,216' : '255,181,71';
-      for (let i = -span; i <= span; i++) {
-        const fade = k * (1 - Math.abs(i) / span) * 0.9;
-        if (fade <= 0) continue;
-        x.fillStyle = `rgba(${col},${fade * 0.18})`; x.strokeStyle = `rgba(${col},${fade * 0.8})`; x.lineWidth = 0.6;
-        if (dir === 'v') { const zc = Math.floor(D.z) + i, X = at * S, Y = zc * S + top; x.fillRect(X - 1, Y - wallH, 2, wallH + S); x.strokeRect(X - 1, Y - wallH, 2, wallH + S); }
-        else { const xc = Math.floor(D.x) + i, X = xc * S, Y = at * S + top; x.fillRect(X, Y - wallH, S, wallH); x.strokeRect(X, Y - wallH, S, wallH); }
-      }
+  const D = drive, w = $('zoneWarn');
+  if (D.pt) {
+    const [px0, pz0] = D.pt, vertical = D.side[0] === 'x', span = 9, wallH = 14 * FH;
+    for (let i = -span; i <= span; i++) {
+      const fade = (1 - Math.abs(i) / span) * 0.9;
+      x.fillStyle = `rgba(255,79,216,${fade * 0.18})`; x.strokeStyle = `rgba(255,79,216,${fade * 0.8})`; x.lineWidth = 0.6;
+      if (vertical) { const X = px0 * S, Y = (Math.floor(pz0) + i) * S + top; x.fillRect(X - 1, Y - wallH, 2, wallH + S); x.strokeRect(X - 1, Y - wallH, 2, wallH + S); }
+      else { const X = (Math.floor(px0) + i) * S, Y = pz0 * S + top; x.fillRect(X, Y - wallH, S, wallH); x.strokeRect(X, Y - wallH, S, wallH); }
     }
-  }
+    const dpr = devicePixelRatio || 1;
+    w.style.left = `${(px0 * S * view.k + view.ox) / dpr}px`; w.style.top = `${((pz0 * S + top - wallH * 0.6) * view.k + view.oy) / dpr}px`; w.style.opacity = 1;
+  } else w.style.opacity = 0;
   // 機體（俯視的一個方塊 + 朝向）
   const px = D.x * S, pz = D.z * S + top, sp = Math.hypot(D.vx, D.vz);
   x.fillStyle = '#7fe0a0'; x.beginPath(); x.arc(px, pz - (mode3d ? 4 : 0), D.r * S, 0, 7); x.fill();
