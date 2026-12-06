@@ -4,7 +4,7 @@
 //   荒地   'd'：跟混凝土差不多，阻力稍大（大地圖的荒野、廢墟）
 //   泥地   'm'：抓地力正常，但阻力大，跑不快、衝刺也很快被吃掉
 //   瓦礫   'r'：建築倒塌後留下的，有點卡腳
-// '#' = 擋路、擋子彈：外圍圍牆和大地圖的岩壁打不壞；建築在 buildings.js（可破壞）
+// '#' = 擋路、擋子彈：外圍圍牆和大地圖的岩壁打不壞；建築和拼裝連戰場中的岩石在 buildings.js（可破壞）
 import * as THREE from 'three';
 import { HEADLESS, UNIT_BOX, WALL_H, scene } from './core.js';
 import { setWallTest } from './fx.js';
@@ -187,10 +187,13 @@ function buildLayer(map, L, k) {
     for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) { const j = y * W + x; if (x >= 0 && y >= 0 && x < W && y < H && dist[j] > d) { dist[j] = d; q.push(j); } }
   }
   const blocks = [];
+  // 場中的岩石（map.rocks）由 buildings.js 蓋成打得壞的方塊，這裡不畫
+  const rockAt = new Set();
+  for (const [c0, r0, w, h] of map.rocks ?? []) for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) rockAt.add(r * W + c);
   // 外圍的灰色圍牆只有競技場有；大地圖的邊緣也是岩塊
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const i = r * W + c;
-    if (g[r][c] !== '#' || (L.edge?.[i] && dist[i] > 2) || (L.deep?.[i] && dist[i] > 9)) continue;
+    if (g[r][c] !== '#' || rockAt.has(i) || (L.edge?.[i] && dist[i] > 2) || (L.deep?.[i] && dist[i] > 9)) continue;
     blocks.push([c, r, map.id === 'arena' && (r === 0 || c === 0 || r === H - 1 || c === W - 1)]);
   }
   const walls = own(new THREE.InstancedMesh(UNIT_BOX, fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), U), Math.max(1, blocks.length)));

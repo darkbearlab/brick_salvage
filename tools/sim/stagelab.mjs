@@ -41,7 +41,7 @@ function fight(c, lo, seed) {
   for (const m of mechs.slice()) removeMech(m);
   enemies.length = 0; clearShots(); clearWrecks(); clearDevices();
   const MAP = theseusMap(c.map);
-  if (mapNow !== c.map) { mapNow = c.map; loadMap(MAP); setLayout(MAP.buildings); }
+  if (mapNow !== c.map) { mapNow = c.map; loadMap(MAP); setLayout(MAP.buildings, MAP.rocks); }
   resetBuildings();
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true;
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard; AI.onEnemyDeath = null;

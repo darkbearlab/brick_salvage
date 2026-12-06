@@ -52,7 +52,7 @@ const START = { name: '開場機', head: 'std', core: 'std', limbL: 'std', limbR
 const LOS = args.lo === '開場' ? [START] : args.lo === '王牌' ? CQ_ACES : NEW_ACES;
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const MAP = bigArena();
-loadMap(MAP); setLayout(MAP.buildings);
+loadMap(MAP); setLayout(MAP.buildings, MAP.rocks);
 const A0 = { x: -MAP.side, z: 0 }, B0 = { x: MAP.side, z: 0 };
 const hpK = m => { let a = 0, b = 0; for (const q of Object.values(m.parts)) { a += Math.max(0, q.hp); b += q.max; } return a / b; };
 

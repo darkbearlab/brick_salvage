@@ -124,7 +124,7 @@ function resetWorld(map = null) {
     want.layers.forEach((L, k) => { setLayer(k); buildLayerBuildings(k, L.buildings, layerGroup(k), layerU(k)); });
     setLayer(0); setBuildingLayer(0);
   } else {
-    if (mapId !== want.id || layerCount() !== 1) { loadMap(want); setLayout(map ? map.buildings : ARENA_LAYOUT); }
+    if (mapId !== want.id || layerCount() !== 1) { loadMap(want); setLayout(map ? map.buildings : ARENA_LAYOUT, map?.rocks); }
     resetBuildings();
   }
   setPropLayer(0);

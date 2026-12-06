@@ -34,7 +34,7 @@ if (args.power) { const P = String(args.power).split(',').map(Number); T.STAGES.
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // 換成這一場的地圖（同一張只重蓋建築）
 let mapNow = null;
-function useMap(id) { const M = theseusMap(id); if (mapNow !== id) { mapNow = id; loadMap(M); setLayout(M.buildings); } resetBuildings(); return M; }
+function useMap(id) { const M = theseusMap(id); if (mapNow !== id) { mapNow = id; loadMap(M); setLayout(M.buildings, M.rocks); } resetBuildings(); return M; }
 useMap('ace');
 const C = { accent: 0x2255ff, glow: 0x88aaff };
 
