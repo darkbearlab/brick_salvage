@@ -341,6 +341,14 @@ export const HEAVY_GRUNTS = {
   tank: { name: '戰車', faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: null, armR: null, backL: null, backR: 'cannon', hp: 300, vehicle: true, gscale: 1.15, speedMul: 0.85, body: GRUNT_BODIES.tank },
   spotter: { name: '偵察無人機', faction: 'base', head: 'hunter', core: 'light', legs: 'hover', armL: null, armR: null, backL: null, backR: null, hp: 45, fly: true, quad: true, scout: true },
 };
+// 戰鬥載具（2026-12-06，拼裝連戰：heavy.js applySwarm → applyVehicles 放進 GRUNTS_LOW、小隊裡的巡邏兵 / 機砲兵 / 射手換成這些）
+//   跟戰車一樣是 vehicle（裝甲照車身方向、側背打得斷履帶 / 輪子）；只有一把武器（heavy.js 換成射得比較慢的 _v 版）、準度差一點
+//   hp 寫的是原本那台人型的；套用時再 × heavy.js HEAVY.vehicles.hpK、準度 errK 也在那裡；不能推進；武裝吉普快、步兵戰車正面硬、飛彈車站很遠鎖定
+export const VEHICLE_GRUNTS = {
+  jeep: { name: '武裝吉普', faction: 'base', head: 'std', core: 'light', legs: 'tread', armL: null, armR: 'mg_v', backL: null, backR: null, hp: 70, vehicle: true, gscale: 1, speedMul: 1.35, body: GRUNT_BODIES.jeep },
+  ifv: { name: '步兵戰車', faction: 'base', head: 'dome', core: 'std', legs: 'tread', armL: null, armR: 'autocannon_v', backL: null, backR: null, hp: 80, vehicle: true, gscale: 1, speedMul: 1, body: GRUNT_BODIES.ifv },
+  atgm: { name: '飛彈車', faction: 'base', head: 'hunter', core: 'std', legs: 'tread', armL: null, armR: null, backL: null, backR: 'missile_v', hp: 60, vehicle: true, gscale: 1, speedMul: 1.1, want: 16, body: GRUNT_BODIES.atgm },
+};
 // ---------- 登場方式 ----------
 // stand = 一開始就站在地上（遠征小隊散開站著）；drop = 從天上空投（空投小隊、增援、追到別層、無盡 / 觀戰模式）
 // 雜魚定義裡 entries 列出牠能用哪幾種，沒寫 = ['stand', 'drop']（蟲群只能 stand → 不會出現在空投小隊和增援裡）

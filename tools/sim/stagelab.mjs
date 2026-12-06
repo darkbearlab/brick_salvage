@@ -31,6 +31,8 @@ const { OBJ, objEnemyPost, objPost, startObjective, stepObjective } = await impo
 if (args.objset) for (const kv of String(args.objset).split(',')) { const [k, v] = kv.split('='); if (k in OBJ) OBJ[k] = +v; }
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 if (args.short) (await import('../../src/parts.js')).BAL.longRange = false;   // --short：原本的交戰距離（2026-12-06 拉長試玩之前）
+// --veh intervalK=2,hpK=0.5,errK=1.6,on=0：戰鬥載具（heavy.js HEAVY.vehicles）的數值
+if (args.veh) { const { HEAVY } = await import('../../src/heavy.js'); for (const kv of String(args.veh).split(',')) { const [k, v] = kv.split('='); HEAVY.vehicles[k] = k === 'on' ? v !== '0' : +v; } }
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 // --swarm 組名 [--aces keep|last|one]：弱小兵海實驗（tools/sim/patches/swarm.mjs）
 if (args.swarm) (await import('./patches/swarm.mjs')).applySwarm(args.swarm, args.aces ?? 'keep', { STAGES: T.STAGES });
@@ -161,5 +163,6 @@ EXP.custom = () => {
 };
 if (!EXP[args.exp]) { console.log(`--exp 要是：${Object.keys(EXP).join('、')}`); process.exit(1); }
 EXP[args.exp]();
+{ const S = (await import('../../src/ai.js')).AI.enterStats; if (S) console.log(`從場邊開進來：${S.in} 台開到、${S.warp} 台被擋住（6 秒後直接放到入口）、平均 ${(S.t / Math.max(1, S.in + S.warp)).toFixed(1)} 秒`); }
 if (args.json) writeFileSync(args.json, JSON.stringify(rows));
 process.exit(0);

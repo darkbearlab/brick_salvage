@@ -4,10 +4,11 @@
 // 不套用：無盡、對戰、試玩場（還是舊數值）；無頭模擬預設也是舊的，加 --patch tools/sim/patches/heavy.mjs 才是新的
 // 做法：applyHeavy() 直接改 WEAPONS / HEADS / GRUNTS_LOW / SQUADS / SHOT_TUNE / AI_TUNE 的欄位並記下原值；clearHeavy() 一個一個放回去
 //   任何模式重設場地（resetWorld）都先 clearHeavy() → 離開後完全還原
-import { BAL, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, WEAPONS } from './parts.js';
+import { BAL, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
 import { SWARM_DENSE, WAVE } from './thwaves.js';
+import { OBJ } from './objectives.js';
 
 export const HEAVY = {
   bulletSpeedK: 2,      // 實彈（kind 'bullet'）飛行速度倍率；飛行時間同時減半 → 射程不變
@@ -29,6 +30,11 @@ export const HEAVY = {
   //   小兵血量 ×0.35、傷害 ×0.2（武器還是制式版，只是打得輕）；場上剩 left 台就放下一波（原本 1）、同時最多 cap 台（原本 8）
   //   台數在 theseus.js STAGES（約 3 倍）；模擬：同時約 9 台、每分鐘擊毀約 40（原本 4 台、20～25），失去耐久跟原本差不多
   swarm: { hpMul: 0.35, dmgK: 0.2, left: 4, cap: 18 },
+  // 戰鬥載具（2026-12-06 試玩，只有拼裝連戰：applySwarm 裡；parts.js VEHICLE_GRUNTS）：大部分雜魚換成載具（更脆、一把武器、射得慢、準度差一點）
+  //   → 看到人型（突擊兵、衝鋒機、盾兵、菁英、王牌）才是要小心的；人型雜魚的血量改回原本（不再 ×0.35）
+  //   swap：小隊名單裡的人型換成哪種載具；intervalK：載具用的武器（_v 版）射擊間隔倍率
+  //   hpK：耐久（× 原本那台人型的）；errK：瞄準誤差倍率
+  vehicles: { on: true, swap: { scout: 'jeep', trooper: 'ifv', marksman: 'atgm', launcher: 'atgm' }, machines: ['mortar', 'spotter', 'gunship', 'bomber'], intervalK: 2.5, hpK: 0.45, errK: 2 },
   // 拉長交戰距離（2026-12-06 試玩，只有拼裝連戰：applySwarm 裡、BAL.longRange 開著才套；設定「交戰距離（試玩）」可以關）
   //   照真實的算法：有效射程 ≈ 彈速 × √(2 × 半個機身 / 目標加速度)（子彈飛的這段時間，目標臨時加速偏開超過半個機身就打不中）
   //   → 子彈再快 1.5 倍（機槍 72 → 108 格/秒 ≈ 380 公尺/秒），射程約 ×2.3（機槍 22 → 50 格），頭部鎖定 ×3（原本新數值 ×1.5）
@@ -134,13 +140,25 @@ export function applyHeavy() {
 export function applySwarm() {
   if (!saved || swarmOn) return;
   swarmOn = true;
-  set(AI_TUNE, 'gruntHpMul', HEAVY.swarm.hpMul);
+  if (SWARM_DENSE || !HEAVY.vehicles.on) set(AI_TUNE, 'gruntHpMul', HEAVY.swarm.hpMul);   // 有載具的時候人型雜魚用原本的血量
+  if (HEAVY.vehicles.on) applyVehicles();
   if (SWARM_DENSE) {
     set(AI_TUNE, 'gruntDmgK', HEAVY.swarm.dmgK);
     set(WAVE, 'left', HEAVY.swarm.left);
     set(WAVE, 'cap', HEAVY.swarm.cap);
   }
   if (BAL.longRange) applyLong();
+}
+function applyVehicles() {
+  const V = HEAVY.vehicles;
+  for (const [id, from] of [['mg_v', 'mg'], ['autocannon_v', 'autocannon'], ['missile_v', 'missile']]) set(WEAPONS, id, { ...WEAPONS[from], id, low: true, interval: WEAPONS[from].interval * V.intervalK });
+  for (const [k, G0] of Object.entries(VEHICLE_GRUNTS)) { const G = { ...G0, hp: Math.round(G0.hp * V.hpK), errK: V.errK }; set(GRUNTS_LOW, k, G); set(GRUNT_WEIGHT, k, GRUNT_WEIGHT[Object.keys(V.swap).find(h => V.swap[h] === k)] ?? 1); }
+  for (const S of Object.values(SQUADS)) if (S.units.some(u => V.swap[u])) set(S, 'units', S.units.map(u => V.swap[u] ?? u));
+  for (const [h, k] of Object.entries(V.swap)) set(GRUNT_WEIGHT, h, 0);
+  // 本來就不是人型的機械（迫擊砲車、偵察無人機、旋停機、自爆機）：跟載具一樣脆、準度差 → 看到人型才需要謹慎
+  // 目標戰的據點（指揮所、發電機、砲塔、目標）和運輸車：照舊血量 ×0.35（OBJ tgtHp / carHp / coreHp 是照這個調的）
+  set(OBJ, 'hpMul', HEAVY.swarm.hpMul);
+  for (const k of V.machines) if (GRUNTS_LOW[k]) set(GRUNTS_LOW, k, { ...GRUNTS_LOW[k], hp: Math.round(GRUNTS_LOW[k].hp * V.hpK), errK: V.errK });
 }
 function applyLong() {
   const L = HEAVY.long, base = id => String(id).replace(/_l$/, '');

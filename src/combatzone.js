@@ -90,7 +90,7 @@ export function updateCombatZone(dt, mechs, player) {
   if (!Z) return;
   let touch = null;
   for (const m of mechs) {
-    if (!m.alive) continue;
+    if (!m.alive || m.enter) continue;   // 從場邊開進來的增援（ai.js updateEnter）：空氣牆不擋
     const r = m.r ?? 0.85;
     let hit = null;
     if (m.x < Z.x0 + r) { m.x = Z.x0 + r; if (m.vx < 0) m.vx = 0; hit = 'x0'; }

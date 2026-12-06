@@ -91,7 +91,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   const D = opts.diff ?? AI.diff;   // 每台可以有自己的難度（王牌 vs 雜魚：王牌強敵、雜魚普通）
   const e = makeMech({ team: opts.team ?? 'enemy', colors: opts.colors ?? ENEMY_COLORS, loadout: P, x: p.x, z: p.z, yaw: Math.atan2(player.x - p.x, player.z - p.z), hpMul: D.hp,
     grunt: opts.grunt ? { hp: P.hp * gruntHpK(P) } : null });
-  e.diff = opts.grunt && (AI_TUNE.gruntErrK !== 1 || AI_TUNE.gruntRestK !== 1) ? { ...D, err: D.err * AI_TUNE.gruntErrK, rest: D.rest * AI_TUNE.gruntRestK } : D;
+  e.diff = opts.grunt && (AI_TUNE.gruntErrK !== 1 || AI_TUNE.gruntRestK !== 1 || P.errK) ? { ...D, err: D.err * AI_TUNE.gruntErrK * (P.errK ?? 1), rest: D.rest * AI_TUNE.gruntRestK } : D;   // errK：戰鬥載具準度差一點（parts.js VEHICLE_GRUNTS）
   e.dmgMul = D.dmg * (opts.grunt ? AI_TUNE.gruntDmgK : 1);
   e.seed = Math.random() * 10;
   e.guns = makeGuns(P);
@@ -178,6 +178,18 @@ export function dropIn(m) {
   m.drop = { t: 0, ring };
   m.model.root.position.y = DROP_H;
 }
+// 從場邊開進來（2026-12-06，objectives.js sendGroup）：沿著入口的方向直直往裡面開（空氣牆不擋，combatzone.js），進到作戰區域裡面才交給一般的 AI
+//   開進來的時候不開火；6 秒還沒進來（被擋住）就直接放到入口
+export function updateEnter(e, dt) {
+  const N = e.enter;
+  N.t += dt;
+  const ahead = (N.x - e.x) * N.dx + (N.z - e.z) * N.dz;   // 離入口還有幾格（沿著方向）
+  if (ahead <= 0.5 || N.t > 6) { if (ahead > 0.5) { e.x = N.x; e.z = N.z; } (AI.enterStats ??= { in: 0, warp: 0, t: 0 })[ahead > 0.5 ? 'warp' : 'in']++; AI.enterStats.t += N.t; e.enter = null; return false; }   // AI.enterStats：模擬看有沒有被擋住
+  e.drive = { mx: N.dx, mz: N.dz };
+  e.aimYaw = Math.atan2(N.dx, N.dz);
+  e.torsoYaw = e.legYaw = e.aimYaw;
+  return true;
+}
 export function updateDrop(e, dt, player) {
   const D = e.drop;
   D.t += dt;
@@ -219,6 +231,7 @@ export function updateEnemy(e, dt, player) {
   if (e.bug) updateBug(e, dt);
   if (e.quad) for (const [i, r] of e.quad.rotors.entries()) r.rotation.y += dt * (i % 2 ? 38 : -38);
   if (e.drop) { if (updateDrop(e, dt, player)) return; }
+  if (e.enter) { if (updateEnter(e, dt)) return; }
   // 待命（遠征模式還沒發現玩家的小隊）：站著不動、偶爾轉頭看看
   if (e.dormant) {
     e.drive = { mx: 0, mz: 0 };
@@ -785,7 +798,7 @@ function vmDodge(e, dt) {
   return true;
 }
 export function antiStuck(e, dt) {
-  if (!e.alive || e.drop || e.fixed || !e.drive) return;
+  if (!e.alive || e.drop || e.enter || e.fixed || !e.drive) return;
   const F = e.foe;
   const S = e.stk ??= { x: e.x, z: e.z, t: 0, n: 0, esc: 0, dx: 0, dz: 0 };
   if (vmDodge(e, dt)) { S.esc = 0; S.x = e.x; S.z = e.z; S.t = 0; return; }

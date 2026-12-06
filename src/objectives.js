@@ -8,7 +8,7 @@
 //     平常小地圖上看不到，每 OBJ.ping 秒雷達掃一次（亮 OBJ.pingShow 秒）；出口一直標著；全部打掉 = 過關；
 //     有車開出去 = 任務失敗但不算被擊毀：這一場照樣結束、沒有過關獎勵（main.js）
 // 增援（跟舊地圖的分波不一樣）：
-//   入口 = 作戰區域邊上有道路穿過空氣牆的地方；敵人從入口空降進來（先放信號彈 OBJ.flareT 秒，小地圖和場上都看得到）
+//   入口 = 作戰區域邊上有道路穿過空氣牆的地方；敵人從入口外面沿著馬路開進來（2026-12-06 以前是空降；先放信號彈 OBJ.flareT 秒，小地圖和場上都看得到）
 //   定時：每 OBJ.gap 秒一批（不是清完才來 → 拖越久敵人越多）；同時在場最多 OBJ.cap 台
 //   這一場的分波（theseus.js makeWaves，強度照關卡）拆成一批一批輪流用：前面幾批當據點的守備（綁在據點旁邊），後面的照順序從入口進來，用完再從頭
 //   角色：守備（hold，綁在據點）、搶點（照目標走過去；看到玩家才打）、獵殺（每 OBJ.hunt 批一批，直接找玩家）
@@ -34,7 +34,9 @@ export const OBJ = {
   sites: 3, siteGap: 48, startGap: 32, edge: 10,  // 據點彼此至少隔幾格、離出發點幾格、離空氣牆幾格
   targets: 4, targetGap: 36, tgtHp: 4.5,             // 破壞目標：幾個、彼此隔幾格、耐久倍率
   fortGap: 55, coreHp: 2.5, coreShield: 0.3, genHp: 4, turrets: 3, fortHold: 6,   // 駐防點：離出發點幾格、指揮所耐久倍率、護盾在時承受傷害倍率、發電機耐久倍率、砲塔幾座
+  hpMul: 1,   // 據點和運輸車的血量整體倍率：戰鬥載具開著的時候 heavy.js 設成 0.35（人型雜魚恢復原本血量，這些照舊）
   cars: 3, carHp: 3, carT: 75, carStart: 4, carGap: 1.6, ping: 12, pingShow: 3, exitR: 4,   // 車隊：幾台、耐久倍率、大約幾秒開完全程（照路線長度調速度）、幾秒後進場、每台間隔、雷達幾秒掃一次、亮幾秒、到出口幾格算跑掉
+  enterBack: 9, enterGap: 2.8,   // 從入口開進來：第一台在入口外面幾格、每台間隔幾格
   garrison: 2, first: 5, gap: 12, flareT: 2.5, cap: 8, hunt: 3, entryAway: 40, retarget: 3,   // garrison：每個據點開場守幾批（2026-12-06 stagelab --exp obj：讀 14 秒、每 12 秒一批、每點守 2 批 → 一場約 75～90 秒、遇到約 22 台，失去耐久 1～11%）
 };
 const SITE_HEX = { foe: 0xff4fd8, mine: 0x60d0ff, grey: 0x8a909a };
@@ -204,7 +206,7 @@ export function stepObjective(O, dt, ctx) {
       O.gi++; O.reinT = OBJ.gap; O.sent++;
       const role = O.sent % OBJ.hunt === 0 ? 'hunt' : 'push', goal = role === 'hunt' ? null : goalFor(O, me);
       const at = pickEntry(O, me, goal ?? me);
-      if (at) { O.flares.push({ x: at.x, z: at.z, t: OBJ.flareT, T: OBJ.flareT, g, role, goal }); note(O, 'REINFORCEMENTS INBOUND'); }
+      if (at) { O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT, T: OBJ.flareT, g, role, goal }); note(O, 'REINFORCEMENTS INBOUND'); }
     }
   }
   // 搶點的小隊：每幾秒照現在的情況換目標（玩家正在讀條的、被佔下的）
@@ -238,12 +240,14 @@ function pickEntry(O, me, goal) {
   return O.lastEntry = best;
 }
 // 一批空降：role = hold（綁在 at 旁邊）/ push（照路線去 goal，看到玩家才打）/ hunt（直接找玩家）
+// 2026-12-06：從入口來的（at 有 dx / dz）不空降，排成一列從空氣牆外面沿著馬路開進來（e.enter，ai.js updateEnter）；守備（hold）一開場就站在據點旁邊
 function sendGroup(O, ctx, g, at, role, goal = null) {
-  const pts = spotsAround(at, g.units.length, O.rand);
+  const road = at.dx != null, pts = road ? g.units.map((u, i) => ({ x: at.x - at.dx * (OBJ.enterBack + i * OBJ.enterGap) + at.dz * (i % 2 ? 1.2 : -1.2), z: at.z - at.dz * (OBJ.enterBack + i * OBJ.enterGap) - at.dx * (i % 2 ? 1.2 : -1.2) })) : spotsAround(at, g.units.length, O.rand);
   const Q = { wave: true, awake: true, obj: true, role, hunt: role === 'hunt', rush: true, members: [], x: (goal ?? at).x, z: (goal ?? at).z, goalSite: goal?.i != null ? goal : null };
   pts.forEach((p, i) => {
-    const e = ctx.spawn(g.units[i], p, Q);
+    const e = ctx.spawn(g.units[i], p, Q, road || role === 'hold');
     if (!e) return;
+    if (road) e.enter = { x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: 0 };
     e.squad = Q; Q.members.push(e);
     if (role === 'hold') e.hold = { x: at.x, z: at.z, r: OBJ.capR + 3 };
   });
@@ -259,7 +263,7 @@ function placeStatic(O, ctx, preset, c, r0, r1, hpK) {
   const e = ctx.spawn(preset, p, Q, true);
   if (!e) return null;
   e.squad = Q; Q.members.push(e); O.squads.push(Q);
-  for (const q of Object.values(e.parts)) { q.max *= hpK; q.hp = q.max; }
+  for (const q of Object.values(e.parts)) { q.max *= hpK * OBJ.hpMul; q.hp = q.max; }
   e.objTarget = true;
   return e;
 }
@@ -269,7 +273,7 @@ function stepConvoy(O, dt, ctx) {
   if (!C.from) { O.done = true; return; }
   if (C.left > 0 && (C.spawnT -= dt) <= 0) {
     if (C.left === OBJ.cars) {
-      O.flares.push({ x: C.from.x, z: C.from.z, t: 0.01, T: 0.01, g: nextGroup(O) ?? { units: [] }, role: 'escort', goal: C.from });   // 護衛先下來
+      O.flares.push({ x: C.from.x, z: C.from.z, dx: C.from.dx, dz: C.from.dz, t: 0.01, T: 0.01, g: nextGroup(O) ?? { units: [] }, role: 'escort', goal: C.from });   // 護衛先下來
       C.len = Math.hypot(C.to.x - C.from.x, C.to.z - C.from.z) * 1.35;   // 路線長度（大約）：直線 × 1.35
       note(O, 'CONVOY ENTERING');
     }
@@ -278,7 +282,7 @@ function stepConvoy(O, dt, ctx) {
     const e = ctx.spawn({ ...gruntOf('tank'), label: '運輸車', armL: null, armR: null, backL: null, backR: null }, p, Q, true);
     if (e) {
       e.squad = Q; Q.members.push(e); O.squads.push(Q);
-      for (const q of Object.values(e.parts)) { q.max *= OBJ.carHp; q.hp = q.max; }
+      for (const q of Object.values(e.parts)) { q.max *= OBJ.carHp * OBJ.hpMul; q.hp = q.max; }
       e.convoyCar = true; e.objTarget = true;
       e.spec.vmax = Math.max(2.2, Math.min(e.spec.vmax, C.len / OBJ.carT));
       C.cars.push(e);
@@ -310,7 +314,7 @@ function counterattack(O, me, t) {
   const g = nextGroup(O);
   if (!g) return;
   const at = pickEntry(O, me, t);
-  if (at) { O.flares.push({ x: at.x, z: at.z, t: OBJ.flareT, T: OBJ.flareT, g, role: 'hunt', goal: null }); note(O, 'COUNTERATTACK INBOUND'); }
+  if (at) { O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT, T: OBJ.flareT, g, role: 'hunt', goal: null }); note(O, 'COUNTERATTACK INBOUND'); }
 }
 function stepCapture(O, dt, me, alive) {
   const pAlive = me?.alive && !me.drop;
