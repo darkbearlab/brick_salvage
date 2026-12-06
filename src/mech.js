@@ -9,7 +9,7 @@
 // 部位：頭、軀幹、左臂、右臂、左背、右背、腳，各自有血量和裝甲種類
 import * as THREE from 'three';
 import { backPoint, backPose, hasBoxes, samplePart } from './hitbox.js';
-import { G, HEADLESS, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
+import { G, HEADLESS, UNIT_BOX, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
 import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
 import { armPivot, armState, armTurn } from './armaim.js';
 import { OLD_BOOST } from './legacy.js';
@@ -1060,6 +1060,7 @@ export function poseMech(m, dt) {
     if (P) {
       const h = M.hipY, q = backPoint(P, p.base0.x, p.base0.y + h, p.base0.z);
       p.g.position.set(q[0], q[1] - h, q[2]); p.g.rotation.x = P.th;
+      if (!HEADLESS) poseBracket(M, p, P, h);
       continue;
     }
     const e = ease(m.readyK[side]);
@@ -1087,6 +1088,29 @@ export function poseMech(m, dt) {
   }
 }
 const ease = k => k * k * (3 - 2 * k);
+// 背部武器的支架（2026-12-06，只是外觀）：軀幹背面一顆鉸鏈座 + 一根撐臂接到武器底下靠後膛那一點，跟著武器翻
+//   鉸鏈在 H（左右對齊武器）、撐臂從 H 拉到 A 轉過去的位置；武器被打掉 / 看不到就一起藏起來
+const BRACKET_COL = 0x5c6168;   // 鋼灰：比多數武器亮一點，看得出是支架
+function poseBracket(M, p, P, h) {
+  const B = p.bracket ??= (() => {
+    const mat = new THREE.MeshLambertMaterial({ color: BRACKET_COL });
+    const knuckle = new THREE.Mesh(UNIT_BOX, mat), strut = new THREE.Mesh(UNIT_BOX, mat);
+    knuckle.castShadow = strut.castShadow = true;
+    M.torsoG.add(knuckle, strut);
+    return { knuckle, strut };
+  })();
+  const vis = p.g.visible && !p.broken;
+  B.knuckle.visible = B.strut.visible = vis;
+  if (!vis) return;
+  const x = P.A[0] + P.D[0], hy = P.H[1] - h, hz = P.H[2];
+  const a = backPoint(P, P.A[0], P.A[1], P.A[2]), ay = a[1] - h, az = a[2];
+  B.knuckle.position.set(x, hy, hz); B.knuckle.scale.set(0.2, 0.16, 0.16);
+  B.knuckle.rotation.x = P.th;
+  const dy = ay - hy, dz = az - hz, len = Math.hypot(dy, dz);
+  B.strut.position.set(x, (hy + ay) / 2, (hz + az) / 2);
+  B.strut.rotation.x = Math.atan2(dz, dy);
+  B.strut.scale.set(0.11, Math.max(0.02, len + 0.06), 0.11);
+}
 // 各部位冒火 / 爆炸的高度
 function partY(m, name, y) {
   return name === 'legs' ? m.model.hipY * 0.55 : name === 'head' ? y + 0.2 : name === 'torso' ? y + 0.5 : name.startsWith('back') ? y + 0.1 : y + 0.3;

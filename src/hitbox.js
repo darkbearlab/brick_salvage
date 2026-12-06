@@ -93,7 +93,9 @@ function rigOf(B, side) {
   const sx = side === 'L' ? 1 : -1, headX = Hd.length ? Math.max(Math.abs(mn(Hd, 0)), Math.abs(mx(Hd, 0))) : 0.15;
   const inner = sx > 0 ? mn(W, 0) : -mx(W, 0);   // 武器靠中間那一邊離中線多遠
   const dx = sx * Math.max(0, headX + GAP - inner), dy = top + GAP - mn(W, 1);
-  return { H: [0, top - HINGE_DROP, back], D: [dx, dy, READY_DZ] };
+  // A = 支架接在武器上的那一點（原本外型：底面、靠後膛那一端、左右置中）；支架只是外觀，不算判定
+  const xc = (mn(W, 0) + mx(W, 0)) / 2;
+  return { H: [0, top - HINGE_DROP, back], D: [dx, dy, READY_DZ], A: [xc, mn(W, 1), mn(W, 2) + 0.08] };
 }
 // 原本外型上的一點 → 角度 th 時的位置（架著 th = 0、收著 th = -90°）
 function poseP(r, th, x, y, z) {
@@ -105,7 +107,7 @@ export const backTheta = k => -Math.PI / 2 * (1 - easeBack(Math.min(1, Math.max(
 export function backPose(m, side) {
   if (!hasBoxes(m) || !m.loadout) return null;
   const r = boxesOf(m).rig?.[side];
-  return r ? { H: r.H, D: r.D, th: backTheta(m.readyK?.[side] ?? 0) } : null;
+  return r ? { H: r.H, D: r.D, A: r.A, th: backTheta(m.readyK?.[side] ?? 0) } : null;
 }
 // 原本外型上的一點（y 從腳底算）→ 現在的位置
 export function backPoint(P, x, y, z) { return poseP(P, P.th, x, y, z); }
