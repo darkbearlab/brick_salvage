@@ -13,6 +13,7 @@ import { GROUND, cityMap } from './citygen.js';
 const hash = (c, r, s = 0) => { const v = Math.sin(c * 127.1 + r * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
 const STYLE = { downtown: () => 1, midtown: u => (u < 0.5 ? 1 : 2), residential: u => Math.floor(u * 3), industrial: () => 0 };
 
+const START_IN = 16;   // 出發點離作戰區域邊界幾格
 export function cityGameMap(seed = 1) {
   const M = cityMap(seed), Z = M.combat, { W, H } = M;
   const overlap = ([c, r, w, h]) => c < Z.x + Z.w && c + w > Z.x && r < Z.y + Z.h && r + h > Z.y;
@@ -33,9 +34,20 @@ export function cityGameMap(seed = 1) {
   map.floorH = (c, r) => FLOOR_H[M.ground[r]?.[c]] ?? -0.05;
   map.paintFloor = (x2, PX) => paintFloor(M, x2, PX);
   map.decor = () => decor(M, outside);
-  // 出發點：市中心圓環南邊的路上
-  const [cx, cy] = M.center, R0 = M.roundabouts[0].R;
-  map.start = { x: cx + 2.5 - W / 2, z: cy + R0 + 3 - H / 2 };   // 大道中間是分隔島 → 站在旁邊的車道上
+  // 出發點（2026-12-06 玩家提案）：作戰區域的某一個角落、離空氣牆 START_IN 格左右的路上 → 從邊邊攻進市區；哪個角落照種子
+  //   找離那一點最近的車道（不是建築、不是分隔島）；面向市中心（map.startYaw）
+  const [cx, cy] = M.center, k = Math.floor(hash(seed, 7, 3) * 4), sx = k & 1 ? Z.x + Z.w - START_IN : Z.x + START_IN, sy = k & 2 ? Z.y + Z.h - START_IN : Z.y + START_IN;
+  let best = null, bd = Infinity;
+  for (let r = Math.max(Z.y + 6, sy - 30); r <= Math.min(Z.y + Z.h - 7, sy + 30); r++) for (let c = Math.max(Z.x + 6, sx - 30); c <= Math.min(Z.x + Z.w - 7, sx + 30); c++) {
+    if (M.grid[r][c] !== '.' || M.ground[r][c] !== GROUND.road) continue;
+    let ok = true;
+    for (let dr = -2; dr <= 2 && ok; dr++) for (let dc = -2; dc <= 2 && ok; dc++) if (M.grid[r + dr]?.[c + dc] !== '.') ok = false;   // 周圍 5 × 5 都空（機體寬 1.7 格）
+    const d = Math.hypot(c - sx, r - sy);
+    if (ok && d < bd) { bd = d; best = [c, r]; }
+  }
+  const [bc, br] = best ?? [cx, cy + M.roundabouts[0].R + 3];
+  map.start = { x: bc + 0.5 - W / 2, z: br + 0.5 - H / 2 };
+  map.startYaw = Math.atan2(cx - bc, cy - br);
   return map;
 }
 

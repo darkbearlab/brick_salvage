@@ -243,7 +243,7 @@ function thFight(c) {
   Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves && !obj ? startWaves(c.waves) : null, obj: null, reward: c.reward ?? null });
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   const at = theseusMap(c.map).start ?? { x: waves ? 0 : SIDE_A.x, z: 0 };   // 都市地圖：市中心圓環旁邊的路上（cityart.js）
-  spawnPlayer(at.x, at.z, waves ? Math.PI : Math.PI / 2, TR.loadoutOf(R));
+  spawnPlayer(at.x, at.z, theseusMap(c.map).startYaw ?? (waves ? Math.PI : Math.PI / 2), TR.loadoutOf(R));   // 市區：角落出發、面向市中心
   setHalfBase(player); dropIn(player);
   if (obj) TH.obj = startObjective(obj, theseusMap(c.map), at, c.waves);
   thAuto(TH.auto);
