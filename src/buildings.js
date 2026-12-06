@@ -12,7 +12,7 @@
 // 方塊依位置分到 16 × 16 格的區塊，每個區塊一個 InstancedMesh：鏡頭外的區塊整塊不畫（大地圖靠這個撐住）
 import { fogMaterial } from './fog.js';
 import * as THREE from 'three';
-import { G, HEADLESS, UNIT_BOX, scene } from './core.js';
+import { G, HEADLESS, UNIT_BOX, addTrauma, scene } from './core.js';
 let tapDepth = 0;   // 線上伺服器記錄建築傷害：只記最外層那一次（blastBuildings 裡面再呼叫的不重複記）
 import { H, W, bumpGrid, grid, setTopFn, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
 import { burnAt, burst, chipDebris, explosion, fire, smoke, spawnPuff } from './fx.js';
@@ -278,7 +278,7 @@ function blastBuildingsRaw(x, y, z, dmg, splash) {
   }
 }
 
-function collapse(t, dx, dz) {
+function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時候（wholeCollapse 另外放一次大的灰塵、聲音）
   t.down = true;
   grid[t.r][t.c] = 'r';
   bumpGrid();
@@ -287,7 +287,7 @@ function collapse(t, dx, dz) {
   const live = t.vox.filter(v => v.alive);
   if (live[0]) dirtyB.add(live[0].B);
   const colors = [...new Set(live.slice(0, 40).map(v => v.c))].slice(0, 4);
-  burst(cx, 1, cz, colors.length ? colors : [0x8a847a], HEADLESS ? 16 : 30, HEADLESS ? 4 : 5, dx * 2, dz * 2);
+  burst(cx, 1, cz, colors.length ? colors : [0x8a847a], HEADLESS ? (quiet ? 6 : 16) : quiet ? 12 : 30, HEADLESS ? 4 : 5, dx * 2, dz * 2);
   let n = 0;
   for (const v of live) {
     v.rubble = true;   // 不再參與支撐檢查
@@ -304,6 +304,7 @@ function collapse(t, dx, dz) {
     paintVox(v);
   }
   flush();
+  if (quiet) return;
   // 一大團灰塵往外推 + 火光
   for (let i = 0; i < 26; i++) {
     const a = Math.random() * Math.PI * 2, sp = R(1.5, 5);
@@ -314,6 +315,66 @@ function collapse(t, dx, dz) {
   sfx.blast();
 }
 const shade = (hex, k) => { col.setHex(hex).multiplyScalar(k); return col.getHex(); };
+
+// ---------- 整棟坍塌（2026-12-06）----------
+// 一棟 4 樓以下的方塊（跟耐久同一套算法）少了 WHOLE_K 以上 → 整棟垮掉：
+//   大部分的格子變成瓦礫（collapse，跟以前一格一格倒的一樣：走得過去、子彈飛得過）
+//   外圈的格子大約 STUB_P 留半截殘牆：貼地往上 2～5 塊（0.5～1.25 高）、每一柱高低不一；還是牆（擋路、比它低的子彈 / 視線會被擋）
+//   殘牆自己算一格新的：耐久照剩下的方塊重算，再打掉 70% 一樣倒成瓦礫
+const WHOLE_K = 0.4, STUB_P = 0.35, LOW = 4 * FLOOR;
+function checkWhole(B) {
+  if (B.down || !B.vox) return;
+  let total = 0, alive = 0;
+  for (const v of B.vox) if (v.gy <= LOW) { total++; if (v.alive && !v.rubble && !v.t.down) alive++; }
+  if (total && alive < total * (1 - WHOLE_K)) wholeCollapse(B);
+}
+function wholeCollapse(B) {
+  B.down = true;
+  const ts = [...new Set(B.vox.map(v => v.t))].filter(t => !t.down);
+  if (!ts.length) return;
+  const own = new Set(ts.map(t => key(t.c, t.r)));
+  const edge = t => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !own.has(key(t.c + a, t.r + b)));
+  let sx = 0, sz = 0;
+  for (const t of ts) { sx += toWorldX(t.c); sz += toWorldZ(t.r); }
+  const cx = sx / ts.length, cz = sz / ts.length, topMax = Math.max(...ts.map(t => t.top));
+  for (const t of ts) {
+    if (edge(t) && Math.random() < STUB_P) stub(t);
+    else collapse(t, toWorldX(t.c) - cx, toWorldZ(t.r) - cz, true);
+  }
+  flush();
+  bumpGrid();
+  // 一次大的：整棟高度往下灌的灰塵、往外推的一圈、幾團火光、一聲
+  if (!HEADLESS) {
+    const r = Math.sqrt(ts.length) * 0.6 + 0.5;
+    for (let i = 0; i < Math.min(90, 30 + ts.length * 4); i++) {
+      const a = Math.random() * Math.PI * 2, d = R(0, r), sp = R(1.5, 5.5);
+      spawnPuff({ x: cx + Math.cos(a) * d, y: R(0.2, Math.min(4, topMax)), z: cz + Math.sin(a) * d, vx: Math.cos(a) * sp, vy: R(-0.6, 0.8), vz: Math.sin(a) * sp,
+        life: R(1.8, 3.2), s: R(0.6, 1.1), c0: 0xa8a298, c1: 0x6a665e, drag: 1.5, delay: R(0, 0.5) });
+    }
+    for (let i = 0; i < Math.min(4, 1 + ts.length / 6); i++) explosion(cx + R(-r, r) * 0.6, 0.8, cz + R(-r, r) * 0.6, 0.5);
+  }
+  sfx.blast(); if (!HEADLESS) addTrauma(0.25);
+}
+// 殘牆：留貼地的一截（每一柱 2～5 塊、高低不一），上面的全部垮掉
+function stub(t) {
+  const hOf = new Map(), cut = [];
+  let left = 0, top = 0;
+  for (const v of t.vox) {
+    if (!v.alive || v.rubble) continue;
+    const ck = v.gx * 4096 + v.gz;
+    if (!hOf.has(ck)) hOf.set(ck, 2 + Math.floor(Math.random() * 4));
+    if (v.gy < hOf.get(ck)) { left++; top = Math.max(top, (v.gy + 1) * V); if (!HEADLESS) { v.c = shade(v.c, 0.8); paintVox(v); } }
+    else { v.alive = false; hideVox(v); cut.push(v); }
+  }
+  if (left < 4) { collapse(t, 0, 0, true); return; }   // 這格剩太少：直接當瓦礫
+  t.alive = t.total = left; t.top = top; t.stub = true;
+  t.max = t.hp = 60 + left * 2.2;
+  burning.add(t);
+  if (cut.length) {
+    const colors = [...new Set(cut.slice(0, 20).map(v => v.c))].slice(0, 4);
+    burst(toWorldX(t.c), 0.9, toWorldZ(t.r), colors, HEADLESS ? 6 : 14, 2, 0, 0);
+  }
+}
 
 // 支撐檢查：0-1 BFS（上下 0、橫向 1），從貼地的方塊出發；到不了、或橫向距離超過自己的上限（k）的方塊 = 沒有支撐
 const NB = [[0, 1, 0, 0], [0, -1, 0, 0], [1, 0, 0, 1], [-1, 0, 0, 1], [0, 0, 1, 1], [0, 0, -1, 1]];
@@ -375,6 +436,7 @@ export function updateBuildings(dt) {
     settleT = 0.15;
     const list = [...dirtyB]; dirtyB.clear();
     for (const B of list) settle(B);
+    for (const B of list) checkWhole(B);
   }
   for (const t of burning) {
     if (t.down) { burning.delete(t); continue; }
