@@ -14,7 +14,7 @@
 //     ready: { L, R },        這一幀要不要切換左 / 右的背部武器（按一下）
 //     boost: { x, z, t } | null, 推進方向（按下去的那一幀；t = 沒有 hold 的要推幾秒，沒給就用預設）
 //     hold,                   推進鍵還按著沒（玩家：true / false = 按住滑行、可以轉彎；沒有這個欄位 = 按一下推一段，AI、大腦、線上用）
-//     device: { x, z } | null 主動裝置用在哪（按一下）
+//     device: { x, z } | null 主動裝置用在哪（按一下）；device2 = 第 2 欄（F）
 //     locks                   鎖定中的目標（伺服器算，客戶端不用給） }
 import { GLIDE, canBoost, canToggle, driveMech, mechs, toggleReady, tryBoost } from './mech.js';
 import { updateArms, updateGuns } from './weapons.js';
@@ -22,7 +22,7 @@ import { deviceReady, updateDeviceCd, useDevice } from './devices.js';
 import { computeLocks, makeLockState } from './sensors.js';
 import { sfx } from './audio.js';
 
-export const blankFrame = () => ({ mx: 0, mz: 0, aimYaw: null, aim: null, fire: { L: false, R: false }, ready: { L: false, R: false }, boost: null, device: null, locks: null });
+export const blankFrame = () => ({ mx: 0, mz: 0, aimYaw: null, aim: null, fire: { L: false, R: false }, ready: { L: false, R: false }, boost: null, device: null, device2: null, locks: null });
 const frameOf = m => m.frame ??= blankFrame();
 // 這一幀開始：清空（AI 控制器在 updateEnemy 之前叫）
 export const beginFrame = m => (m.frame = blankFrame());
@@ -48,6 +48,7 @@ export function applyFrame(m, f, dt) {
   driveMech(m, dt, f.mx ?? 0, f.mz ?? 0, aimYaw);
   updateArms(m, dt, f.aim);
   if (f.device && m.device) useDevice(m, f.device);
+  if (f.device2 && m.device2) useDevice(m, f.device2, 1);
   updateDeviceCd(m, dt);
   updateGuns(m, f.fire ?? { L: false, R: false }, dt, f.locks ?? [], f.aim);
 }
@@ -65,7 +66,7 @@ export function pushFrame(m, f) { if (ctrlOf(m) !== 'remote') setCtrl(m, 'remote
 // 遠端控制器出這一幀：佇列最舊的；沒有 → 沿用上一幀的持續部分；鎖定照這台的頭算
 export function remoteFrame(m, dt) {
   const C = m.ctrl;
-  const f = C.queue.length ? C.queue.shift() : C.last ? { ...C.last, ready: { L: false, R: false }, boost: null, device: null } : blankFrame();
+  const f = C.queue.length ? C.queue.shift() : C.last ? { ...C.last, ready: { L: false, R: false }, boost: null, device: null, device2: null } : blankFrame();
   C.last = f;
   f.locks = computeLocks(m, mechs, f.aim, dt, m.lockS);
   return f;

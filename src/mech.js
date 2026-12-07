@@ -55,6 +55,8 @@ export const mechs = [];
 export const GRUNT_SCALE = 0.8;
 const TEAM_RING = HEADLESS ? null : new THREE.RingGeometry(0.95, 1.2, 28);
 let MECH_ID = 0;
+// 主動裝置的狀態（devices.js）：開關型裝上時是開著的
+const mkDevice = id => DEVICES[id] ? { id, charges: DEVICES[id].charges ?? 0, cd: 0, on: !!DEVICES[id].toggle } : null;
 export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, hpMul = 1, ace = true, grunt = null }) {
   const spec = computeSpec(loadout, !!grunt);
   if (grunt) spec.hp.torso = grunt.hp;
@@ -95,7 +97,7 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
     // 背部武器準備：ready = 那一邊現在用背部武器、deployT = 展開 / 收回中還剩幾秒（不能開火）、readyK = 動畫 0..1
     ready: { L: false, R: false }, deployT: { L: 0, R: 0 }, readyK: { L: 0, R: 0 },
     staggerT: 0, staggerMax: 0, staggerImm: 0, stagDir: { x: 0, z: 0 },
-    chips: [...(loadout.chips ?? [])], device: DEVICES[loadout.device] ? { id: loadout.device, charges: DEVICES[loadout.device].charges ?? 0, cd: 0 } : null,
+    chips: [...(loadout.chips ?? [])], device: mkDevice(loadout.device), device2: mkDevice(loadout.device2),
     shield: shieldSlot ? { slot: shieldSlot, hp: WEAPONS[loadout[shieldSlot]].guard * (grunt ? 0.7 : 1) * hpMul, max: WEAPONS[loadout[shieldSlot]].guard * (grunt ? 0.7 : 1) * hpMul, armor: armorOf(loadout, shieldSlot) } : null,
   };
   if (m.chips.includes('lockPlus')) spec.head = { ...spec.head, lockCount: spec.head.lockCount + 1, lockArc: Math.round(spec.head.lockArc * 0.6) };   // 鎖定擴充

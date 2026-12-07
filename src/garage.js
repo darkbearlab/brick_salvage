@@ -15,7 +15,7 @@ const CATS = [
   ['head', '頭部'], ['core', '軀幹'], ['limbL', '左手臂'], ['limbR', '右手臂'], ['legs', '腳部'], ['gen', '發電機'], ['jet', '噴射器'],
   ...SLOTS.map(s => [s, `${SLOT_NAMES[s]}（${SLOT_KEYS[s]}）`]),
   ...Object.keys(ARMOR_PARTS).map(k => ['armor.' + k, `裝甲・${ARMOR_PARTS[k]}`]),
-  ['chip0', '晶片 1（頭部）'], ['chip1', '晶片 2（軀幹）'], ['device', '主動裝置（R / 中鍵）'],
+  ['chip0', '晶片 1（頭部）'], ['chip1', '晶片 2（軀幹）'], ['device', '主動裝置 1（R / 中鍵）'], ['device2', '主動裝置 2（F）'],
 ];
 const typeTag = t => `<span class="tag" style="--c:${DMG_TYPES[t].css}">${DMG_TYPES[t].name}</span>`;
 const armorTag = a => `<span class="tag" style="--c:${ARMORS[a].css}">${ARMORS[a].name}</span>`;
@@ -23,7 +23,7 @@ const armorTag = a => `<span class="tag" style="--c:${ARMORS[a].css}">${ARMORS[a
 const techOf = id => CHIPS[id] ?? DEVICES[id];
 function currentName(key) {
   if (key.startsWith('chip')) return lo.chips[+key[4]] ? CHIPS[lo.chips[+key[4]]].name : '（空）';
-  if (key === 'device') return lo.device ? DEVICES[lo.device].name : '（空）';
+  if (key === 'device' || key === 'device2') return lo[key] ? DEVICES[lo[key]].name : '（空）';
   if (key.startsWith('armor.')) return ARMORS[lo.armor[key.slice(6)]].name;
   if (key === 'head') return HEADS[lo.head].name;
   if (key === 'core') return CORES[lo.core].name;
@@ -35,11 +35,11 @@ function currentName(key) {
 }
 
 function options(key) {
-  if (key.startsWith('chip') || key === 'device') {
-    const ids = key === 'device' ? BASIC_DEVICES : BASIC_CHIPS;
-    return [{ id: null, name: '（空）', html: key === 'device' ? '不裝主動裝置' : '不插晶片' }, ...ids.map(id => {
+  if (key.startsWith('chip') || key.startsWith('device')) {
+    const ids = key.startsWith('device') ? BASIC_DEVICES : BASIC_CHIPS;
+    return [{ id: null, name: '（空）', html: key.startsWith('device') ? '不裝主動裝置' : '不插晶片' }, ...ids.map(id => {
       const T = techOf(id);
-      return { id, name: T.name, html: `${T.desc}<br>${T.charges ? `${T.charges} 次（彈藥補給站補滿）` : T.cd ? `冷卻 ${T.cd} 秒` : '被動'}・重 ${T.weight}` };
+      return { id, name: T.name, html: `${T.desc}<br>${T.toggle ? `開關型・彈藥 ${T.charges}（彈藥補給站補滿）` : T.charges ? `${T.charges} 次（彈藥補給站補滿）` : T.cd ? `冷卻 ${T.cd} 秒` : '被動'}・重 ${T.weight}` };
     }), { id: '', name: '（遠征裡還有更多）', html: '其他晶片 / 裝置要在遠征裡撿（補給箱、頭目），關卡之間重組時換上', locked: true }];
   }
   if (key.startsWith('armor.')) return Object.entries(ARMORS).map(([id, A]) => {
@@ -67,6 +67,7 @@ function options(key) {
 function pick(key, id) {
   if (key.startsWith('armor.')) lo.armor[key.slice(6)] = id;
   else if (key.startsWith('chip')) { const i = +key[4]; if (id && lo.chips[1 - i] === id) lo.chips[1 - i] = null; lo.chips[i] = id; }   // 同一種晶片不能插兩片
+  else if (key.startsWith('device')) { const o = key === 'device' ? 'device2' : 'device'; if (id && lo[o] === id) lo[o] = null; lo[key] = id; }   // 同一種裝置不能裝兩欄
   else lo[key] = id;
   sfx.click();
   saveLoadout(lo);
@@ -102,6 +103,7 @@ export function openGarage(loadout, cb) {
   lo = loadout; onChange = cb;
   if (!Array.isArray(lo.chips)) lo.chips = [null, null];
   if (lo.device === undefined) lo.device = null;
+  if (lo.device2 === undefined) lo.device2 = null;
   lo.gen = genOf(lo); lo.jet = jetOf(lo);
   for (const s of ['L', 'R']) lo['limb' + s] = limbOf(lo, s);
   garage.open = true;

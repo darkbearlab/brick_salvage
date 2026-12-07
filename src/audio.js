@@ -254,6 +254,20 @@ export const sfx = {
       return { g, src: [s, o], f, o, vol: 0.13 };
     }, (v, t) => { v.f.frequency.setTargetAtTime(600 + Math.random() * 120, t, 0.1); v.o.frequency.setTargetAtTime(58 + Math.random() * 8, t, 0.1); }, 0.2);
   },
+  // 近迫機砲（2026-12-07）：每秒 75 發的轉管機砲連成一條「布——」：低頻方波（射速）+ 帶通雜訊；開火時每幀呼叫，停了自己淡掉
+  ciws() {
+    holdVoice('ciws', () => {
+      const s = ctx.createBufferSource(); s.buffer = loopBuf('pink'); s.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8;
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 75;
+      const lo = ctx.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 600;
+      const og = ctx.createGain(); og.gain.value = 0.5;
+      const g = ctx.createGain();
+      s.connect(f).connect(g); o.connect(lo).connect(og).connect(g); g.connect(sfxBus);
+      s.start(ctx.currentTime, Math.random() * 3); o.start();
+      return { g, src: [s, o], f, o, vol: 0.12 };
+    }, (v, t) => { v.o.frequency.setTargetAtTime(73 + Math.random() * 4, t, 0.05); }, 0.08);
+  },
   crash(p) { at(p, () => { tone('triangle', 90, 30, 0.3, 0.3); noise(0.2, 0.5, 380, 0.6); }); },
   // 腳步（2026-12-05）：w = 重量 0～1，越重越低、越響、尾巴越長；加一聲金屬的喀
   // 2026-12-07：p = 那台機體 → 照腳下的地面（柏油 / 沙 / 碎石 / 草和林地 / 水邊）換聲音

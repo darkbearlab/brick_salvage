@@ -1,13 +1,15 @@
-// ---------- 主動裝置（R / 滑鼠中鍵 / 手把 Y） ----------
+// ---------- 主動裝置（第 1 欄 R / 滑鼠中鍵 / 手把 Y；第 2 欄 F，2026-12-07） ----------
 // 資料在 tech.js（DEVICES）；這裡是用的時候發生什麼、場上的東西（手榴彈、煙、地雷、標記、誘餌）每幀怎麼動
 // 次數型（手榴彈、地雷、煙霧彈）：用完要到彈藥補給站補；冷卻型（其他）：冷卻好了就能再用
+// 開關型（近迫機砲、自動煙幕）：按一下開 / 關，開著每幀自己動作（TICK），彈藥用完自己關掉；裝上時是開著的
 import * as THREE from 'three';
 import { G, HEADLESS, UNIT_BOX, VOID, addMat, addTrauma, scene } from './core.js';
 import { isBlock } from './arena.js';
 import { PLAYER_COLORS, facing, hitMech, makeMech, mechs, removeMech } from './mech.js';
 import { enemies } from './ai.js';
 import { blastBuildings } from './buildings.js';
-import { burst, explosion, hitSparks, smoke, spawnPuff, sparks } from './fx.js';
+import { RAMP, burst, explosion, hitSparks, smoke, spawnGlow, spawnPuff, sparks } from './fx.js';
+import { downShot, shots } from './weapons.js';
 import { sfx } from './audio.js';
 import { DEVICES, smokes } from './tech.js';
 import { applyStatus, hasStatus } from './status.js';
@@ -15,19 +17,30 @@ import { applyStatus, hasStatus } from './status.js';
 const R = (a, b) => a + Math.random() * (b - a);
 const things = [];   // 場上的東西：{ kind, ..., update(dt) → false 就收掉, dispose() }
 
-// 能不能用：次數 / 冷卻
-export function deviceReady(m) {
-  const d = m.device;
+// 第幾欄的裝置（0 = R、1 = F）
+export const devOf = (m, slot = 0) => slot ? m.device2 : m.device;
+// 能不能用：次數 / 冷卻；開關型：開著（可以關）或還有彈藥（可以開）
+export function deviceReady(m, slot = 0) {
+  const d = devOf(m, slot);
   if (!d || !m.alive) return false;
   const D = DEVICES[d.id];
+  if (D.toggle) return d.on || d.charges > 0;
   return D.charges ? d.charges > 0 : d.cd <= 0;
 }
-export function updateDeviceCd(m, dt) { if (m.device && m.device.cd > 0) m.device.cd -= dt; }
+// 每幀：冷卻 + 開著的開關型裝置動作
+export function updateDeviceCd(m, dt) {
+  for (const d of [m.device, m.device2]) {
+    if (!d) continue;
+    if (d.cd > 0) d.cd -= dt;
+    if (d.on && TICK[d.id]) TICK[d.id](m, d, dt);
+  }
+}
 
 // 用：aim = 游標在地上的點；回傳有沒有用出去
-export function useDevice(m, aim) {
-  if (!deviceReady(m)) { sfx.click(); return false; }
-  const d = m.device, D = DEVICES[d.id];
+export function useDevice(m, aim, slot = 0) {
+  if (!deviceReady(m, slot)) { sfx.click(); return false; }
+  const d = devOf(m, slot), D = DEVICES[d.id];
+  if (D.toggle) { d.on = !d.on && d.charges > 0; if (m.isPlayer) d.on ? sfx.deploy() : sfx.stow(); return true; }
   const ok = USE[d.id](m, aim);
   if (!ok) { sfx.click(); return false; }
   if (D.charges) d.charges--; else d.cd = D.cd;
@@ -77,27 +90,30 @@ function lob(m, aim, color, land) {
   return true;
 }
 
+// 一團煙 8 秒（煙霧彈、自動煙幕）
+function cloud(x, z) {
+  const S = { x, z, r: 5.6, until: G.now + 8 };   // 煙的半徑 4.2 → 5.6（2026-11-28）
+  smokes.push(S);
+  sfx.boost();
+  let acc = 0;
+  things.push({
+    update(dt) {
+      if (G.now > S.until) return false;
+      if ((acc += dt) > 0.035) {   // 範圍變大：煙冒得密一點
+        acc = 0;
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * S.r;
+        spawnPuff({ x: x + Math.cos(a) * r, y: R(0.3, 1.8), z: z + Math.sin(a) * r, vx: R(-0.3, 0.3), vy: R(0.05, 0.3), vz: R(-0.3, 0.3), life: R(1.6, 2.6), s: R(1.1, 1.8), c0: 0x9a9ea6, c1: 0x6c7078, drag: 1.2 });
+      }
+      return true;
+    },
+    dispose() { const i = smokes.indexOf(S); if (i >= 0) smokes.splice(i, 1); },
+  });
+}
+
 const RING = HEADLESS ? null : new THREE.RingGeometry(0.85, 1, 40);
 const USE = {
   grenade: (m, aim) => lob(m, aim, 0x6a7a3a, (x, z) => areaBlast(m, x, z, 3.8, 75)),   // 爆炸半徑 2.8 → 3.8（2026-11-28）
-  smoke: (m, aim) => lob(m, aim, 0x9aa0a8, (x, z) => {
-    const S = { x, z, r: 5.6, until: G.now + 8 };   // 煙的半徑 4.2 → 5.6（2026-11-28）
-    smokes.push(S);
-    sfx.boost();
-    let acc = 0;
-    things.push({
-      update(dt) {
-        if (G.now > S.until) return false;
-        if ((acc += dt) > 0.035) {   // 範圍變大：煙冒得密一點
-          acc = 0;
-          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * S.r;
-          spawnPuff({ x: x + Math.cos(a) * r, y: R(0.3, 1.8), z: z + Math.sin(a) * r, vx: R(-0.3, 0.3), vy: R(0.05, 0.3), vz: R(-0.3, 0.3), life: R(1.6, 2.6), s: R(1.1, 1.8), c0: 0x9a9ea6, c1: 0x6c7078, drag: 1.2 });
-        }
-        return true;
-      },
-      dispose() { const i = smokes.indexOf(S); if (i >= 0) smokes.splice(i, 1); },
-    });
-  }),
+  smoke: (m, aim) => lob(m, aim, 0x9aa0a8, cloud),
   mine: m => {
     const mine = { x: m.x - facing(m).x * 1.4, z: m.z - facing(m).z * 1.4, arm: G.now + 0.8, owner: m };
     const g = HEADLESS ? VOID : new THREE.Group(), base = HEADLESS ? VOID : new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x3a3d34 }));
@@ -214,6 +230,68 @@ const USE = {
     });
     sfx.deploy();
     return true;
+  },
+};
+
+// ---------- 開關型裝置：開著時每幀做的事（2026-12-07 試玩） ----------
+const guided = s => s.kind === 'missile' || s.kind === 'vmissile' || s.kind === 'split';
+// 近迫機砲：像艦上的方陣近迫武器——雷達抓追自己的導引飛彈，轉管機砲每秒 75 發掃過去；每發的命中率照距離（越近越準），一發打中就炸掉
+//   換目標要 slew 秒轉過去 → 齊射好幾發會漏；火箭、砲彈、子彈不打
+export const CIWS = { r: 26, rate: 75, slew: 0.12, pK: 0.45, pMax: 0.3, y: 2.3, near: 8, tracer: 110, spread: 0.035 };
+// 自動煙幕：被照射（加農砲、狙擊蓄力）或被飛彈鎖定過半 → 往最近的威脅射一發煙幕彈，落在你和它中間（離你最多 10 格）
+//   太近（< 7 格）就不射：煙擋不住貼身的（tech.js SMOKE_SEE）
+export const AUTO_SMOKE = { lockK: 0.5, minD: 7, out: 10 };
+export const DEV_STATS = { rounds: 0, downed: 0, smokes: 0 };   // 統計（模擬用）
+const TICK = {
+  ciws(m, d, dt) {
+    if (d.charges <= 0) { d.on = false; return; }
+    const c = d.st ??= { acc: 0, tgt: null, slew: 0 };
+    const dist = s => Math.hypot(s.x - m.x, s.z - m.z);
+    if (!(c.tgt && shots.includes(c.tgt) && dist(c.tgt) < CIWS.r)) {
+      let t = null, best = Infinity;
+      for (const s of shots) {
+        if (s.team === m.team || !guided(s)) continue;
+        const dd = dist(s);
+        if (dd < CIWS.r && dd < best && (s.target === m || dd < CIWS.near)) { best = dd; t = s; }
+      }
+      if (t !== c.tgt) { c.tgt = t; c.slew = CIWS.slew; }
+    }
+    const t = c.tgt;
+    if (!t) { c.acc = 0; return; }
+    if ((c.slew -= dt) > 0) return;
+    c.acc += CIWS.rate * dt;
+    const n = Math.min(Math.floor(c.acc), d.charges);
+    c.acc -= Math.floor(c.acc);
+    if (n <= 0) return;
+    d.charges -= n; DEV_STATS.rounds += n;
+    const D3 = Math.hypot(t.x - m.x, (t.y ?? 1) - CIWS.y, t.z - m.z) || 1, p = Math.min(CIWS.pMax, CIWS.pK / Math.max(1, D3));
+    let hit = false;
+    for (let i = 0; i < n && !hit; i++) hit = Math.random() < p;
+    if (!HEADLESS) {   // 曳光：從肩上往飛彈噴，帶散布
+      const ux = (t.x - m.x) / D3, uy = ((t.y ?? 1) - CIWS.y) / D3, uz = (t.z - m.z) / D3, sp = CIWS.spread;
+      const vx = ux + R(-sp, sp), vy = uy + R(-sp, sp), vz = uz + R(-sp, sp), L = Math.hypot(vx, vy, vz);
+      spawnGlow({ x: m.x, y: CIWS.y, z: m.z, vx: vx / L * CIWS.tracer, vy: vy / L * CIWS.tracer, vz: vz / L * CIWS.tracer, life: Math.min(0.35, D3 / CIWS.tracer * 1.15), s0: 0.11, s1: 0.06, ramp: RAMP.spark });
+      if (Math.random() < 0.5) sparks(m.x, CIWS.y, m.z, 0xffd070, 1, ux, uz, 0.6);
+      if (m.isPlayer) sfx.ciws();
+    }
+    if (hit) { DEV_STATS.downed++; downShot(t); c.tgt = null; c.slew = CIWS.slew; }
+    if (d.charges <= 0) d.on = false;
+  },
+  autoSmoke(m, d) {
+    if (d.charges <= 0) { d.on = false; return; }
+    if (d.cd > 0) return;
+    let src = null, best = Infinity;
+    for (const o of mechs) {
+      if (!o.alive || o.team === m.team) continue;
+      if (!(o.lasing?.tgt === m || (o.lockOn?.tgt === m && o.lockOn.k > AUTO_SMOKE.lockK))) continue;
+      const dd = Math.hypot(o.x - m.x, o.z - m.z);
+      if (dd < best) { best = dd; src = o; }
+    }
+    if (!src || best < AUTO_SMOKE.minD) return;
+    const k = Math.min(AUTO_SMOKE.out, best * 0.5) / best;
+    lob(m, { x: m.x + (src.x - m.x) * k, z: m.z + (src.z - m.z) * k }, 0x9aa0a8, cloud);
+    d.charges--; d.cd = DEVICES[d.id].cd; DEV_STATS.smokes++;
+    if (d.charges <= 0) d.on = false;
   },
 };
 

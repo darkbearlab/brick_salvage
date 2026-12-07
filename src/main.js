@@ -82,7 +82,7 @@ let player = null, respawnT = 0;
 function localFrame() {
   const [mx, mz] = s2w(input.move.x, input.move.y);   // WASD / 左搖桿是畫面方向
   return { mx, mz, aimYaw, aim: aimPoint, fire: { L: input.fireL, R: input.fireR }, ready: { L: input.readyL, R: input.readyR },
-    boost: input.boostPressed ? { x: mx, z: mz } : null, hold: input.boostHold, device: input.techPressed && player.device ? { x: aimPoint.x, z: aimPoint.z } : null, locks: sensors.locks };
+    boost: input.boostPressed ? { x: mx, z: mz } : null, hold: input.boostHold, device: input.techPressed && player.device ? { x: aimPoint.x, z: aimPoint.z } : null, device2: input.tech2Pressed && player.device2 ? { x: aimPoint.x, z: aimPoint.z } : null, locks: sensors.locks };
 }
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };   // 據點戰：沒有對手時給 AI 的空目標
 function spawnPlayer(x = PLAYER_START.x, z = PLAYER_START.z, yaw = Math.PI, lo = loadout) {
@@ -1101,7 +1101,7 @@ function interact(p) {
     if (EN.scrap < p.cost) { toast(`零件不足（需要 ${p.cost}，現在 ${EN.scrap}）`); sfx.click(); return; }
     EN.scrap -= p.cost; spendProp(p);
     for (const g of Object.values(player.guns)) if (g.max !== Infinity) g.ammo = g.max;
-    if (player.device && DEVICES[player.device.id].charges) player.device.charges = DEVICES[player.device.id].charges;
+    for (const d of [player.device, player.device2]) if (d && DEVICES[d.id].charges) d.charges = DEVICES[d.id].charges;
     toast('彈藥補滿'); sfx.reloadDone();
   } else if (p.kind === 'station') {
     if (!damaged()) { toast('機體沒有損傷'); sfx.click(); return; }
@@ -1136,7 +1136,7 @@ function equip(p, slot) {
   toast(`${SLOT_NAMES[slot]}：${WEAPONS[p.weapon].name}`); sfx.reload();
 }
 // 換武器 = 照新的配裝重組一台，再把原本的狀態搬過去（各部位耐久比例、壞掉的部位、其他武器的彈藥比例、速度、能量）
-const lowAmmo = () => Object.values(player.guns).some(g => g.max !== Infinity && g.ammo < g.max) || (player.device && DEVICES[player.device.id].charges && player.device.charges < DEVICES[player.device.id].charges);
+const lowAmmo = () => Object.values(player.guns).some(g => g.max !== Infinity && g.ammo < g.max) || [player.device, player.device2].some(d => d && DEVICES[d.id].charges && d.charges < DEVICES[d.id].charges);
 const damaged = () => Object.values(player.parts).some(q => q.broken || q.hp < q.max - 0.5);
 function refit(slot, id) {
   const prev = EN.loadout[slot];
@@ -1149,7 +1149,7 @@ function rebuild(lo, fresh, repair) {
   for (const k in old.parts) keep[k] = { r: old.parts[k].hp / old.parts[k].max, broken: old.parts[k].broken };
   for (const s in old.guns) { const g = old.guns[s]; ammo[s] = g.max === Infinity ? 1 : g.ammo / g.max; }
   EN.loadout = lo;
-  const st = { vx: old.vx, vz: old.vz, energy: old.energy, legYaw: old.legYaw, ...(old.device?.id === lo.device ? { device: old.device } : {}) };
+  const st = { vx: old.vx, vz: old.vz, energy: old.energy, legYaw: old.legYaw, ...(old.device?.id === lo.device ? { device: old.device } : {}), ...(old.device2?.id === lo.device2 ? { device2: old.device2 } : {}) };
   spawnRunPlayer(old.x, old.z, old.torsoYaw);
   Object.assign(player, st);
   for (const k in player.parts) {
@@ -1741,7 +1741,7 @@ const HUD_CODE = {
   sniper_l: 'RIFLE', saber_l: 'STUN ROD', cannon_l: 'MORTAR', missile_l: 'MINI MSL', rocket_l: 'BAZOOKA', flamer_l: 'L-FLAMER', napalm_l: 'NAPALM GL',
   acid_l: 'ACID SAC', spine_l: 'SPINE', acidgun_l: 'ACID GUN', boneneedle_l: 'BONE NEEDLE', howitzer: 'HOWITZER', mortar_l: 'MORTAR', rocket_arm: 'RKT POD',
   demo: 'DEMO CHG', glauncher: 'GL', mortar: 'HVY MORTAR', acidcannon: 'ACID CANNON', plasma: 'PLASMA', repairdrone: 'REPAIR DRONE', rocket_arm_l: 'RKT POD',
-  grenade: 'GRENADE', mine: 'MINE', smoke: 'SMOKE', mark: 'MARKER', emp: 'EMP', shieldGen: 'SHIELD GEN', overload: 'OVERLOAD', decoy: 'DECOY',
+  grenade: 'GRENADE', mine: 'MINE', smoke: 'SMOKE', mark: 'MARKER', emp: 'EMP', shieldGen: 'SHIELD GEN', overload: 'OVERLOAD', decoy: 'DECOY', ciws: 'CIWS', autoSmoke: 'AUTO SMOKE',
 };
 const hudName = (id, name) => HUD_CODE[id] ?? name;
 function gunState(m, slot) {
@@ -1812,8 +1812,13 @@ function updateHud() {
     const key = act ? (side === 'L' ? 'LMB' : 'RMB') : s.startsWith('back') ? (side === 'L' ? 'Q' : 'E') : '—';
     return `<div class="gun${act ? ' act' : ' idle'}"><kbd>${key}</kbd>${g ? `<i style="background:${DMG_TYPES[g.def.type].css}"></i><span class="nm">${hudName(g.def.id, g.def.name)}</span>` : '<span class="nm dim">EMPTY</span>'}<em>${gunState(p, s)}</em></div>`;
   }).join('');
-  const D = p.device && DEVICES[p.device.id];
-  const devRow = D ? `<div class="gun ${deviceReady(p) ? 'act' : 'idle'}"><kbd>R</kbd><i style="background:#60d0ff"></i><span class="nm">${hudName(p.device.id, D.name)}</span><em>${D.charges ? `${p.device.charges}/${D.charges}` : p.device.cd > 0 ? `${Math.ceil(p.device.cd)}s` : 'READY'}</em></div>` : '';
+  // 主動裝置兩欄（R、F）：次數型顯示剩幾次、冷卻型顯示秒數、開關型顯示開 / 關和彈藥
+  const devRow = [[p.device, 'R', 0], [p.device2, 'F', 1]].map(([d, key, slot]) => {
+    const D = d && DEVICES[d.id];
+    if (!D) return '';
+    const st = D.toggle ? `${d.on ? 'ON' : 'OFF'} ${d.charges}` : D.charges ? `${d.charges}/${D.charges}` : d.cd > 0 ? `${Math.ceil(d.cd)}s` : 'READY';
+    return `<div class="gun ${(D.toggle ? d.on : deviceReady(p, slot)) ? 'act' : 'idle'}"><kbd>${key}</kbd><i style="background:#60d0ff"></i><span class="nm">${hudName(d.id, D.name)}</span><em>${st}</em></div>`;
+  }).join('');
   if (rows + devRow !== gunsKey) { gunsKey = rows + devRow; $('guns').innerHTML = rows + devRow; }
   const eK = p.spec.energyMax > 0 ? p.energy / p.spec.energyMax : 0;
   $('energy').style.width = `${100 * eK}%`;

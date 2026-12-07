@@ -17,7 +17,7 @@ export const input = {
   freeAim: false,             // 按住：暫時解除自動鎖定（C / 手把按下左搖桿）
   padAim: { x: 0, y: -1, active: false },
   fireL: false, fireR: false, readyL: false, readyR: false,   // readyL / R：這一幀按下切換
-  boostPressed: false, techPressed: false, pausePressed: false, resetPressed: false, passivePressed: false, garagePressed: false, interactPressed: false,
+  boostPressed: false, techPressed: false, tech2Pressed: false, pausePressed: false, resetPressed: false, passivePressed: false, garagePressed: false, interactPressed: false,
 };
 // 手把按鍵配置：xbox（A 在下、B 在右）/ nintendo（A 在右、B 在下）；X / Y 切換武器照位置（左邊的切左、上面的切右），兩種配置一樣
 const PAD_KEY = 'bricksalvage.pad';
@@ -55,7 +55,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') { input.resetPressed = true; input.techPressed = true; }
   if (e.code === 'KeyT') input.passivePressed = true;
   if (e.code === 'KeyG') input.garagePressed = true;
-  if (e.code === 'KeyF') input.interactPressed = true;
+  if (e.code === 'KeyF') { input.interactPressed = true; input.tech2Pressed = true; }   // F：互動（遠征）+ 主動裝置第 2 欄
   if (e.code === 'KeyQ') input.readyL = true;
   if (e.code === 'KeyE') input.readyR = true;
   if (e.code === 'Space') e.preventDefault();
@@ -83,6 +83,7 @@ export function updateInput() {
     if (down(8)) input.garagePressed = true;
     if (down(9)) input.pausePressed = true;
     if (down(6) || down(11)) { input.resetPressed = true; input.techPressed = true; }
+    if (down(13)) input.tech2Pressed = true;   // 十字鍵下：主動裝置第 2 欄（選單裡十字鍵照樣是選擇）
     padUi.confirm = down(OK); padUi.cancel = down(NO);
     // 選單方向：十字鍵或左搖桿；按住 0.35 秒後每 0.12 秒重複
     const nx = b(15) || px > 0.6 ? 1 : b(14) || px < -0.6 ? -1 : 0, ny = b(13) || py > 0.6 ? 1 : b(12) || py < -0.6 ? -1 : 0, key = `${nx},${ny}`;
@@ -114,6 +115,6 @@ export function updateInput() {
 }
 // 單次事件：每幀最後清掉
 export function clearPressed() {
-  input.boostPressed = input.techPressed = input.pausePressed = input.resetPressed = input.passivePressed = input.garagePressed = input.interactPressed = input.readyL = input.readyR = false;
+  input.boostPressed = input.techPressed = input.tech2Pressed = input.pausePressed = input.resetPressed = input.passivePressed = input.garagePressed = input.interactPressed = input.readyL = input.readyR = false;
   input.look.dx = input.look.dy = 0;
 }

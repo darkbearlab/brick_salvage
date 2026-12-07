@@ -12,9 +12,11 @@ const { ARENA_LAYOUT, resetBuildings, setLayout, updateBuildings } = await impor
 const { hitMech, collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
 const { clearShots, makeGuns, updateShots } = await import('../../src/weapons.js');
 const { AI, AI_TUNE, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
-const { BOOSTERS, CQ_ACES, GENERATORS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
+const { BAL, BOOSTERS, CQ_ACES, GENERATORS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
 const { clearWrecks, updateWrecks } = await import('../../src/wreck.js');
+const { DEV_STATS } = await import('../../src/devices.js');
+const { techWeight } = await import('../../src/tech.js');
 const { updateDevices, clearDevices } = await import('../../src/devices.js');
 const { updateParticles } = await import('../../src/fx.js');
 const { applySwarm, applyHeavy } = await import('../../src/heavy.js');
@@ -30,6 +32,7 @@ const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 if (args.mapver) MAPGEN.ver = +args.mapver;   // --mapver 1/2/3：地圖版本（citygen.js MAPGEN）
 if (args.sense) AI_TUNE.sense = 'player';   // --sense：測試駕駛會躲照射 / 鎖定（ai.js sensePick、laseDodge）
+if (args.nodef) BAL.activeDef = false;   // --nodef：開局不裝主動防禦（設定「主動防禦（試玩）」關）
 if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
@@ -351,8 +354,9 @@ async function rulesTest() {
     check('軀幹還在（只剩 1%）：一定拿得到，而且是全新的', f.destroyed?.cause === 'half' && got('gen')?.id === 'large' && got('jet')?.id === 'race' && got('gen').k === 1 && got('jet').k === 1);
     check('　不能放庫存、不能拆下來空著', !T.stockable(got('gen')) && !T.toStock(R, got('jet')) && !T.unequip(R, 'gen'));
     const b0 = build(R); T.equip(R, 'gen', got('gen')); T.equip(R, 'jet', got('jet'));
+    const dw = techWeight({ device: R.slots.device?.id, device2: R.slots.device2?.id });   // 開局的主動防禦（設定「主動防禦（試玩）」）也算重量
     const m = build(R);
-    check('　裝上就有效：儲備、回復、重量、滑行、耗能', b0.energy === GENERATORS.std.cap && b0.spec.total === 26 && m.energy === GENERATORS.large.cap && m.spec.energyRegen === 22 && m.spec.total === 28 && m.spec.drain === 56 && m.spec.glide.speed > b0.spec.glide.speed * 1.2, `總重 ${b0.spec.total} → ${m.spec.total}`);
+    check('　裝上就有效：儲備、回復、重量、滑行、耗能', b0.energy === GENERATORS.std.cap && b0.spec.total === 26 + dw && m.energy === GENERATORS.large.cap && m.spec.energyRegen === 22 && m.spec.total === 28 + dw && m.spec.drain === 56 && m.spec.glide.speed > b0.spec.glide.speed * 1.2, `總重 ${b0.spec.total} → ${m.spec.total}`);
     check('　換下來的回到收穫區，不再是原裝', R.pool.filter(T.isPower).length === 2 && T.originalsLeft(R) === 8);
     const before = all(); damagePart(m, 'legs', 20); damagePart(m, 'torso', 50); T.readBack(R, m);
     check('　打完不會受損、不是受擊部位', all() === before && !m.parts.gen && !m.parts.jet);
@@ -505,7 +509,7 @@ for (let run = 0; run < RUNS; run++) {
 const p = v => `${Math.round(100 * v)}%`;
 console.log(`小兵戰同時在場最多 ${peak} 台`);
 if (args.bylayout) for (const k of Object.keys(BYL).sort()) { const o = BYL[k]; console.log(`${k.padEnd(12, '　')} ${o.n} 場　贏 ${Math.round(100 * o.win / o.n)}%　陣亡 ${o.dead}　贏的平均失去耐久 ${o.win ? Math.round(100 * o.lost / o.win) : '-'}%　${Math.round(o.t / o.n)} 秒`); }
-if (args.brief) { console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　` + S.map((s, i) => `${T.STAGES[i].kind === 'ace' ? '王' : '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
+if (args.brief) { console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　迎擊 ${DEV_STATS.downed}（${DEV_STATS.rounds} 發）煙幕 ${DEV_STATS.smokes}　` + S.map((s, i) => `${T.STAGES[i].kind === 'ace' ? '王' : '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
 console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 ${p(RULES.keep)}・復原 ×${RULES.revive}　打完 ${RULES.stages} 場 ${full} 輪（${p(full / RUNS)}）　備用零件 ${backups} 次`);
 S.forEach((s, i) => {
   if (!s.n) return;

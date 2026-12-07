@@ -27,11 +27,14 @@ export const DEVICES = {
   shieldGen: { name: '護盾發生器', weight: 3, cd: 16, desc: '正面能量護盾 3 秒：擋下正面的子彈和光束（擋不住爆風）' },
   overload: { name: '超載', weight: 1, cd: 20, desc: '5 秒射速 ×1.5，之後過熱 3 秒射速減半' },
   decoy: { name: '誘餌', weight: 2, cd: 22, desc: '原地放一台半透明的假機體 6 秒，附近的敵人改打它' },
+  // 開關型（2026-12-07 試玩，玩家提案）：按一下開 / 關，開著就自己動作；彈藥用完要到補給站補；裝上時預設開著
+  ciws: { name: '近迫機砲', basic: true, toggle: true, weight: 1, charges: 1500, desc: '開著時自動掃射周圍 26 格內追你的導引飛彈（每秒 75 發、有散布，越近越準）；齊射太多會漏；1500 發' },
+  autoSmoke: { name: '自動煙幕', basic: true, toggle: true, weight: 1, charges: 8, cd: 4, desc: '開著時，被照射或被飛彈鎖定過半，就往威脅方向射一發煙幕彈，在你和它之間拉一道煙（冷卻 4 秒）；8 發' },
 };
 export const BASIC_CHIPS = Object.keys(CHIPS).filter(k => CHIPS[k].basic);
 export const BASIC_DEVICES = Object.keys(DEVICES).filter(k => DEVICES[k].basic);
 export const techName = id => CHIPS[id]?.name ?? DEVICES[id]?.name ?? '';
-export const techWeight = lo => (lo.chips ?? []).reduce((a, id) => a + (CHIPS[id]?.weight ?? 0), 0) + (DEVICES[lo.device]?.weight ?? 0);
+export const techWeight = lo => (lo.chips ?? []).reduce((a, id) => a + (CHIPS[id]?.weight ?? 0), 0) + (DEVICES[lo.device]?.weight ?? 0) + (DEVICES[lo.device2]?.weight ?? 0);
 
 // 有沒有這個晶片（晶片 1 插在頭部：頭壞了就失效）
 export const hasChip = (m, id) => !!m.chips && ((m.chips[0] === id && !m.parts?.head?.broken) || m.chips[1] === id);

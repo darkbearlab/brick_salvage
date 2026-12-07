@@ -53,8 +53,8 @@ const save = () => { try { const { dio, ...rest } = S; localStorage.setItem(KEY,
 
 // 戰鬥規則（存在 bricksalvage.rules）：直接改 parts.js 的 BAL，馬上生效；線上模式的規則是伺服器的，不受影響
 const RULES_KEY = 'bricksalvage.rules';
-try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; if (Number.isInteger(r.mapVer) && r.mapVer >= 1 && r.mapVer <= MAPGEN.max) MAPGEN.ver = r.mapVer; } catch { /* 用預設 */ }
-function setRule(k, v) { if (k === 'mapVer') MAPGEN.ver = v; else BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks, mapVer: MAPGEN.ver })); } catch { /* 存不了就算了 */ } }
+try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks', 'activeDef']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; if (Number.isInteger(r.mapVer) && r.mapVer >= 1 && r.mapVer <= MAPGEN.max) MAPGEN.ver = r.mapVer; } catch { /* 用預設 */ }
+function setRule(k, v) { if (k === 'mapVer') MAPGEN.ver = v; else BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks, activeDef: BAL.activeDef, mapVer: MAPGEN.ver })); } catch { /* 存不了就算了 */ } }
 
 let shadowNow = -1;
 function apply(k) {
@@ -130,6 +130,7 @@ function render() {
   row('交戰距離（試玩）', BAL.longRange ? '只有拼裝連戰：照真實武器的算法拉長：子彈快 1.5 倍、射程約 2.3 倍（機槍 50 格、狙擊 100 格）、頭部鎖定 3 倍（一樣要看得到）。下一場開始生效' : '只有拼裝連戰：原本的距離（機槍 22 格、頭部鎖定 24～51 格）。下一場開始生效', [[true, '拉長'], [false, '原本']], BAL.longRange, v => setRule('longRange', v));
   row('地圖版本', '只有拼裝連戰的市區 / 野外地圖：1 = 第一版、2 = 第一輪評審後改的、3 = 第二輪評審後改的（同一個種子、不同版本可以比較）。下一場開始生效', Array.from({ length: MAPGEN.max }, (_, i) => [i + 1, `v${i + 1}`]), MAPGEN.ver, v => setRule('mapVer', v));
   row('來襲標記', BAL.threatMarks ? '只有拼裝連戰：追你的飛彈、會打到你的火箭和加農砲彈跟著畫記號 + 幾秒會到；砲擊標落點和倒數；火箭 / 加農砲響一聲、砲擊有來襲警報' : '只有拼裝連戰：不畫（飛彈還是有方向箭頭和警示條）', [[true, '開'], [false, '關']], BAL.threatMarks, v => setRule('threatMarks', v));
+  row('主動防禦（試玩）', BAL.activeDef ? '只有拼裝連戰：開局 R 裝近迫機砲（自動打追你的飛彈）、F 裝自動煙幕（被照射或鎖定就往威脅方向射煙）；按一下開 / 關。下一輪開始生效' : '只有拼裝連戰：開局兩欄都是空的（照舊）。下一輪開始生效', [[true, '開'], [false, '關']], BAL.activeDef, v => setRule('activeDef', v));
   const sep5 = document.createElement('div'); sep5.className = 'ssep'; body.appendChild(sep5);
   // 聲音（存在 bricksalvage.audio，audio.js）：主音量乘在全部上面；音效 = 武器、爆炸、腳步、警示；環境音 = 每種地圖的背景聲；音樂 = 選單音樂和勝利 / 敗北的短樂句
   const VOLS = [[0, '關'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']];

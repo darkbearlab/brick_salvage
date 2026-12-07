@@ -914,6 +914,8 @@ function trail(s) {
   if (Math.random() < 0.5) spawnPuff({ x: s.x, y: s.y, z: s.z, vx: R(-0.12, 0.12), vy: R(0.08, 0.25), vz: R(-0.12, 0.12), life: R(1.1, 1.8), s: R(0.14, 0.24), c0: 0xe6e6e2, c1: 0x9c9ea0, drag: 1.4 });
 }
 
+// 被近迫機砲打下來（devices.js ciws）：空中炸成一小團、不傷人
+export function downShot(s) { const i = shots.indexOf(s); if (i < 0) return; explosion(s.x, s.y, s.z, 0.35); sparks(s.x, s.y, s.z, 0xffd080, 6, 0, 0, 1.2); kill(i); }
 function kill(i) { const s = shots[i]; scene.remove(s.g); if (s.mark) { scene.remove(s.mark); s.mark.material.dispose(); } shots.splice(i, 1); }
 // 實彈打建築的倍率（BAL.bldByWeapon）：照每發原始威力分小口徑（< 6：機槍、霰彈）×0.25、機砲（< 20）×0.6、更大的 ×1；光束 ×0.5
 function bulletBldK(s) {

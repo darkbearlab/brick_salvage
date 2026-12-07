@@ -11,7 +11,7 @@
 //   零件沒有老化；每個零件記得自己的耐久、彈藥、裝甲、顏色、是誰身上拆來的（from；原裝的 = null）
 //   過半擊毀固定開，照出擊時的總耐久算（mech.js halfBase）
 // 畫面在 theseusui.js、串起來在 main.js；電腦自動打整輪：tools/sim/theseus.mjs
-import { ARMS, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
+import { ARMS, BAL, BOOSTERS, CORES, CQ_ACES, GENERATORS, genOf, jetOf, HEADS, HP_MUL, LEGS, WEAPONS, armorOf, backHp, computeSpec, gunSlot, limbOf, wpnHp } from './parts.js';
 import { CHIPS, DEVICES } from './tech.js';
 import { TH_MAPS, TH_WAVE_MAPS, mapKey, thMapId } from './blockgen.js';
 import { layoutOf } from './citygen.js';
@@ -35,12 +35,12 @@ export const RULES = {
   backupK: 0.35,    // 備用零件的耐久（真的沒有腳 / 沒有武器可用又付不起時才給）
 };
 export const PART_SLOTS = ['head', 'torso', 'armL', 'armR', 'legs', 'wpnL', 'wpnR', 'backL', 'backR'];
-export const GEAR_SLOTS = ['chip0', 'chip1', 'device'];
+export const GEAR_SLOTS = ['chip0', 'chip1', 'device', 'device2'];
 export const POWER_SLOTS = ['gen', 'jet'];
 export const BUILD_SLOTS = [...PART_SLOTS, ...POWER_SLOTS];   // 有「壞掉」這回事的：受擊部位 + 發電機、噴射器
 export const ALL_SLOTS = [...BUILD_SLOTS, ...GEAR_SLOTS];
-export const SLOT_LABEL = { head: '頭部', torso: '軀幹', armL: '左手臂', armR: '右手臂', legs: '腳部', wpnL: '左手武器', wpnR: '右手武器', backL: '左背', backR: '右背', gen: '發電機', jet: '噴射器', chip0: '晶片（頭部）', chip1: '晶片（軀幹）', device: '主動裝置' };
-export const kindOf = slot => slot.startsWith('chip') ? 'chip' : slot === 'device' || slot === 'head' || slot === 'torso' || slot === 'legs' || POWER_SLOTS.includes(slot) ? slot : slot.slice(0, -1);
+export const SLOT_LABEL = { head: '頭部', torso: '軀幹', armL: '左手臂', armR: '右手臂', legs: '腳部', wpnL: '左手武器', wpnR: '右手武器', backL: '左背', backR: '右背', gen: '發電機', jet: '噴射器', chip0: '晶片（頭部）', chip1: '晶片（軀幹）', device: '主動裝置（R）', device2: '主動裝置（F）' };
+export const kindOf = slot => slot.startsWith('chip') ? 'chip' : slot === 'device2' ? 'device' : slot === 'device' || slot === 'head' || slot === 'torso' || slot === 'legs' || POWER_SLOTS.includes(slot) ? slot : slot.slice(0, -1);
 const KINDS = { head: HEADS, torso: CORES, legs: LEGS, arm: ARMS, wpn: WEAPONS, back: WEAPONS, gen: GENERATORS, jet: BOOSTERS, chip: CHIPS, device: DEVICES };
 export const KIND_LABEL = { head: '頭部', torso: '軀幹', legs: '腳部', arm: '手臂', wpn: '手持武器', back: '背部武器', gen: '發電機', jet: '噴射器', chip: '晶片', device: '主動裝置' };
 export const isGear = it => it.kind === 'chip' || it.kind === 'device';
@@ -72,8 +72,10 @@ export function scrapOf(it) {
 // ---------- 一輪 ----------
 const START = { head: 'std', core: 'std', limbL: 'std', limbR: 'std', legs: 'biped', armL: 'mg', armR: 'autocannon', backL: 'missile', backR: null, chips: [null, null], device: null,
   armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' } };
-const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(lo) : slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : lo[gunSlot(slot)] ?? null;
-export function newRun(lo = START) {
+const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(lo) : slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : slot === 'device2' ? lo.device2 ?? null : lo[gunSlot(slot)] ?? null;
+// 主動防禦（試玩，2026-12-07）：設定「主動防禦（試玩）」開著 → 開局兩欄裝近迫機砲（R）和自動煙幕（F）
+const startLo = () => BAL.activeDef ? { ...START, device: 'ciws', device2: 'autoSmoke' } : START;
+export function newRun(lo = startLo()) {
   const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], offer: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }
   R.originals = BUILD_SLOTS.filter(s => R.slots[s]).length;
@@ -99,7 +101,7 @@ export const partName = (slot, id) => KINDS[kindOf(slot)]?.[id]?.name ?? id;
 export function loadoutOf(R) {
   const S = R.slots, id = s => S[s]?.id ?? null;
   const lo = { name: '拼裝機', head: id('head'), core: id('torso'), limbL: id('armL'), limbR: id('armR'), legs: id('legs'), armL: id('wpnL'), armR: id('wpnR'), backL: id('backL'), backR: id('backR'),
-    gen: id('gen'), jet: id('jet'), chips: [id('chip0'), id('chip1')], device: id('device'), armor: { head: S.head.armor, torso: S.torso.armor, arms: S.armL.armor, legs: S.legs.armor }, skin: {}, cond: {}, ammo: {} };
+    gen: id('gen'), jet: id('jet'), chips: [id('chip0'), id('chip1')], device: id('device'), device2: id('device2'), armor: { head: S.head.armor, torso: S.torso.armor, arms: S.armL.armor, legs: S.legs.armor }, skin: {}, cond: {}, ammo: {} };
   for (const s of PART_SLOTS) {
     const it = S[s];
     if (!it) continue;
@@ -147,6 +149,7 @@ export function harvest(R, infos, grunts = 0, reward = null, rand = Math.random)
     if (alive.has('torso')) {
       if (CHIPS[lo.chips?.[1]]) R.pool.push(makeItem('chip', lo.chips[1], { from }));
       if (DEVICES[lo.device]) R.pool.push(makeItem('device', lo.device, { from }));
+      if (DEVICES[lo.device2]) R.pool.push(makeItem('device', lo.device2, { from }));
     }
     R.kills++;
   }
@@ -158,8 +161,8 @@ export function harvest(R, infos, grunts = 0, reward = null, rand = Math.random)
   return got;
 }
 const take = (R, it) => { for (const L of [R.pool, R.stock]) { const i = L.indexOf(it); if (i >= 0) return { L, i }; } return null; };
-// 能不能裝在這裡（同類；同一種晶片不能插兩片）
-export const fits = (R, slot, it) => it.kind === kindOf(slot) && !(it.kind === 'chip' && R.slots[slot === 'chip0' ? 'chip1' : 'chip0']?.id === it.id);
+// 能不能裝在這裡（同類；同一種晶片不能插兩片、同一種裝置不能裝兩欄）
+export const fits = (R, slot, it) => it.kind === kindOf(slot) && !(it.kind === 'chip' && R.slots[slot === 'chip0' ? 'chip1' : 'chip0']?.id === it.id) && !(it.kind === 'device' && R.slots[slot === 'device' ? 'device2' : 'device']?.id === it.id);
 // 裝上：從收穫拿 → 換下來的回到收穫區；從庫存拿 → 換下來的放進那一格（壞掉的放不進庫存 → 收穫區還開著就放那裡，不然直接拆掉）
 export function equip(R, slot, it) {
   const at = take(R, it);
