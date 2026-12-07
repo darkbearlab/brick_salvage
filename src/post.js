@@ -3,10 +3,12 @@
 //   泛光（一直開）：比 BLOOM_TH 亮的部分（火、爆炸、發光方塊、能量武器、雷射）縮小、糊開、加回去 → 溢出光暈
 //   模型桌效果（O 鍵開關，記在 localStorage；網址 ?flat = 預設關）：
 //     移軸：只有四個角落糊（畫面正上下左右都清楚，不干擾看敵人）　暗角：四個角落稍微壓暗　調色：飽和度稍微拉高、暗部帶一點冷色
+//   地圖調色（2026-12-07，grade.js；設定「地圖調色」）：每種地圖骨架一套 lift / gamma / gain / 飽和度 + 淡淡的暗角（模型桌效果關著時）；膠片顆粒（設定「膠片顆粒」，高品質才開）
 import * as THREE from 'three';
-import { GFX, renderer } from './core.js';
+import { GFX, renderer, scene as mainScene } from './core.js';
 import { flushVoxBodies } from './voxbody.js';
 import { LENS, setLens } from './lens.js';
+import { GRADE } from './grade.js';
 export { lensFov, lensNdc } from './lens.js';
 
 const KEY = 'bricksalvage.diorama';
@@ -45,8 +47,12 @@ const blurMat = pass({ tex: { value: null }, dir: { value: new THREE.Vector2() }
 // 色調映射：ACES（電影感、高光柔和地壓到白）和 AgX（亮的顏色不會偏色、比較自然）混合 3:1
 //   亮度超過 1 的（火、爆炸、能量武器）不再直接截成死白，而是慢慢飽和；exposure 把中間調拉回原本的亮度
 const mat = pass({ tex: { value: rt.texture }, bloom: { value: bA.texture }, bloomK: { value: BLOOM_K }, px: { value: new THREE.Vector2() }, band: { value: 1.08 }, blur: { value: 3.2 }, dio: { value: 1 },
-  tone: { value: 1 }, exposure: { value: 1.0 }, lens: { value: 0 }, aspect: { value: 1 } }, `
+  tone: { value: 1 }, exposure: { value: 1.0 }, lens: { value: 0 }, aspect: { value: 1 },
+  // 調色（grade.js，每種地圖一套）：lift / gamma / gain / 飽和度、暗角、膠片顆粒
+  gradeOn: { value: 1 }, lift: { value: new THREE.Vector3() }, gamma: { value: new THREE.Vector3(1, 1, 1) }, gain: { value: new THREE.Vector3(1, 1, 1) },
+  sat: { value: 1 }, vig: { value: 0.22 }, grain: { value: 0 }, time: { value: 0 } }, `
   uniform sampler2D tex, bloom; uniform vec2 px; uniform float band, blur, dio, bloomK, tone, exposure, lens, aspect;
+  uniform float gradeOn, sat, vig, grain, time; uniform vec3 lift, gamma, gain;
   varying vec2 vUv;
   // ACES（Stephen Hill 的擬合）
   vec3 aces(vec3 c) {
@@ -96,6 +102,17 @@ const mat = pass({ tex: { value: rt.texture }, bloom: { value: bA.texture }, blo
       vec3 keep = c * (mix(aces(vec3(m)).r, agx(vec3(m)).r, 0.25) / max(m, 1e-4));
       c = mix(film, keep, 0.6);
     }
+    // 調色：在顯示空間（≈ gamma 2.2）做 lift / gamma / gain、飽和度，再轉回線性
+    if (gradeOn > 0.5) {
+      vec3 d = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+      d = d * gain + lift * (1.0 - d);
+      d = pow(max(d, 0.0), 1.0 / gamma);
+      float lum = dot(d, vec3(0.2126, 0.7152, 0.0722));
+      d = mix(vec3(lum), d, sat);
+      c = pow(max(d, 0.0), vec3(2.2));
+      // 淡淡的暗角（模型桌效果開著的時候用它自己的、比較重的那個）
+      if (dio < 0.5) c *= 1.0 - vig * smoothstep(0.38, 0.95, length((vUv - 0.5) * vec2(1.1, 1.0)));
+    }
     if (dio > 0.5) {
       // 飽和度 +12%、暗部偏冷一點
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -103,6 +120,12 @@ const mat = pass({ tex: { value: rt.texture }, bloom: { value: bA.texture }, blo
       c += vec3(-0.004, 0.0, 0.01) * (1.0 - smoothstep(0.0, 0.25, l));
       // 暗角
       c *= 1.0 - 0.38 * smoothstep(0.32, 0.85, length((vUv - 0.5) * vec2(1.1, 1.0)));
+    }
+    // 膠片顆粒：每個像素每幀一個亂數，乘上去（不會把黑色抬亮），暗部顆粒稍微明顯一點
+    if (grain > 0.0) {
+      float n = fract(sin(dot(gl_FragCoord.xy + fract(time * 7.13) * vec2(113.1, 71.7), vec2(12.9898, 78.233))) * 43758.5453);
+      float ll = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c *= 1.0 + (n - 0.5) * grain * mix(0.09, 0.04, clamp(ll * 2.0, 0.0, 1.0));
     }
     gl_FragColor = vec4(max(c, 0.0), 1.0);
     #include <colorspace_fragment>
@@ -151,6 +174,10 @@ export function renderFrame(scene, camera, lens = false) {
   mat.uniforms.px.value.set(1 / size.x, 1 / size.y).multiplyScalar(size.y / 360);
   mat.uniforms.dio.value = on ? 1 : 0;
   mat.uniforms.lens.value = lens ? LENS.k : 0; mat.uniforms.aspect.value = size.x / size.y;
+  const U = mat.uniforms;
+  U.gradeOn.value = GRADE.on && scene === mainScene ? 1 : 0;   // 機庫 / 展示間（自己的場景）不套地圖的色調
+  U.lift.value.fromArray(GRADE.lift); U.gamma.value.fromArray(GRADE.gamma); U.gain.value.fromArray(GRADE.gain);
+  U.sat.value = GRADE.sat; U.vig.value = GRADE.vig; U.grain.value = GRADE.grain; U.time.value = performance.now() / 1000;
   draw(mat, null);
 }
 addEventListener('keydown', e => { if (e.code === 'KeyO' && !e.repeat) setDiorama(!on); });

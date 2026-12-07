@@ -2,17 +2,21 @@
 // 左上角一小塊：FPS、每幀 CPU 毫秒（整個 frame 函式：遊戲邏輯 + 送出繪圖指令）、GPU 毫秒（顯卡實際畫的時間）、繪圖呼叫數、三角形數
 // GPU 時間用 EXT_disjoint_timer_query_webgl2（有些瀏覽器 / 顯卡沒開，就顯示「—」）；結果晚幾幀才拿得到，所以排隊等
 // 一幀的預算：60 FPS = 16.7 ms；CPU 或 GPU 哪個超過預算，FPS 就掉
+// 2026-12-07：網址加 ?perf 直接打開（不管設定裡存的）；面板多一行現在是哪張地圖（sky.js 的骨架名），比較各地圖的 FPS 用
+//   不開瀏覽器的估算（整張地圖的網格 / 三角形上限）：node --import ./tools/sim/register.mjs tools/sim/drawcount.mjs
 import { renderer } from './core.js';
+import { skyNow } from './sky.js';
 
 const gl = renderer.getContext();
 const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
 let on = false, el = null, t0 = 0, q = null;
+const FORCE = /[?&]perf/.test(location.search);
 const pending = [];
 const acc = { n: 0, cpu: 0, gpu: 0, gn: 0, time: 0, calls: 0, tris: 0 };
 renderer.info.autoReset = false;   // 一幀裡畫好幾次（迷霧遮罩、後製），自己在每幀開頭歸零
 
 export function setPerfPanel(v) {
-  on = v;
+  on = v || FORCE; v = on;
   if (v && !el) {
     el = document.createElement('div');
     el.id = 'perf';
@@ -45,6 +49,6 @@ export function perfEnd(dtMs) {
     + `<span>CPU <i class="${c(cpu)}">${cpu.toFixed(1)} ms</i></span>`
     + `<span>GPU <i class="${c(gpu)}">${gpu == null ? '—' : gpu.toFixed(1) + ' ms'}</i></span>`
     + `<span>繪圖 ${Math.round(acc.calls / acc.n)} 次・${(acc.tris / acc.n / 1000).toFixed(0)}k 三角形</span>`
-    + `<span class="dim">預算 16.7 ms（60 FPS）</span>`;
+    + `<span class="dim">預算 16.7 ms（60 FPS）${skyNow() ? '・地圖 ' + skyNow() : ''}</span>`;
   Object.assign(acc, { n: 0, cpu: 0, gpu: 0, gn: 0, time: 0, calls: 0, tris: 0 });
 }

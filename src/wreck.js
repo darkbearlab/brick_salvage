@@ -6,7 +6,7 @@
 // 殘骸留到 clearWrecks()（競技場 = 下一局開始；以後的任務 = 任務結束）
 import * as THREE from 'three';
 import { G, HEADLESS, addTrauma, scene } from './core.js';
-import { RAMP, burnAt, explosion, fire, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
+import { RAMP, burnAt, explosion, fire, smolder, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
 
 export const wrecks = [];
@@ -174,7 +174,7 @@ export function startDying(m, dx, dz, o = {}) {
   const d = { m, root: m.model.root, x: m.x, z: m.z, dx: dx / dl, dz: dz / dl, t: 0, boom: o.boom, y0: m.model.root.position.y,
     fireAcc: 0, smokeAcc: 0, flick: Math.random() * 10, mats: keys.map(k => m.parts[k].mat) };
   m.dying = true;
-  const rest = keys.filter(k => k !== 'torso');
+  const rest = keys.filter(k => k !== 'torso' && !(k === 'legs' && m.vehicle && !HEADLESS));   // 載具的車身不先炸掉：最後留下來當殘骸（vehicleHusk）
   if (!o.burn && (o.chain || rest.length === 0 || Math.random() < DYING_CHAIN)) {
     d.mode = 'chain'; d.queue = [];
     for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
@@ -194,6 +194,7 @@ function popPart(d, k) {
   const p = d.m.parts[k];
   if (k === 'torso') {
     d.boom?.();
+    if (d.m.vehicle && !HEADLESS) return vehicleHusk(d);   // 載具：車身留下來燒（只有畫面）
     for (const kk in d.m.parts) if (d.m.parts[kk].g.visible) voxelBurst(d.m.parts[kk].g, kk === 'torso' ? 55 : 30, 7, d.x, d.z, d.dx * 3, d.dz * 3, { char: 0.72, burn: 0.3 });
     burnAt(d.x, 0.25, d.z, 3.5, 0.9);
     sfx.explode(); addTrauma(0.3);
@@ -265,19 +266,49 @@ let huskLayer = 0;
 function toHusk(d) {
   for (const mat of d.mats) { mat.color.copy(CHAR_D); mat.emissive.setHex(0x000000); }
   // 腳、手臂（連手上的武器 / 光束劍）、背部武器燒斷掉下來（焦炭碎塊幾乎原地落下），只剩軀幹和頭坐在地上
+  const car = d.m.vehicle && !HEADLESS;   // 載具（2026-12-07）：車身（底盤）留著、只有槍架 / 發射箱燒斷；不往下坐
   for (const k of ['legs', 'armL', 'armR', 'backL', 'backR']) {
     const p = d.m.parts[k];
-    if (!p?.g.visible) continue;
+    if (!p?.g.visible || (car && k === 'legs')) continue;
     voxelBurst(p.g, 24, 1, d.x, d.z, 0, 0, { char: 1 });
     p.g.visible = false;
   }
   const M = d.m.model;
-  d.root.rotation.set(d.dz * 0.22, d.root.rotation.y, -d.dx * 0.22);
-  d.root.position.y = d.y0 - M.hipY * M.root.scale.y * 0.8;
+  d.root.rotation.set(d.dz * (car ? 0.12 : 0.22), d.root.rotation.y, -d.dx * (car ? 0.12 : 0.22));
+  d.root.position.y = car ? d.y0 - 0.06 : d.y0 - M.hipY * M.root.scale.y * 0.8;
   const i = dyings.indexOf(d);
   if (i >= 0) dyings.splice(i, 1);
   if (HEADLESS) return;   // 無頭：焦炭殘骸只是外觀，不留
-  husks.push({ root: d.root, layer: huskLayer });
+  pushHusk(d.root, !!d.m.vehicle);
+  if (d.m.vehicle) smolder(d.x, 0.45, d.z, R(10, 16), 0.6, false);   // 燒完的載具還冒一陣子煙
+}
+// ---------- 載具的殘骸（2026-12-07，畫面打磨）----------
+// 吉普 / 步兵戰車 / 飛彈車被誘爆到最後：砲塔、槍架、發射箱炸飛，車身（底盤）焦黑、往被打的那邊歪、陷下去一點，
+//   留在原地：先燒一陣（burnAt），再冒很久的黑煙（fx.js smolder）；跟其他焦炭殘骸一起算 HUSK_MAX、換關清掉。不擋路、不影響任何數值
+function vehicleHusk(d) {
+  for (const kk in d.m.parts) {
+    const p = d.m.parts[kk];
+    if (kk === 'legs' || !p.g.visible) continue;
+    voxelBurst(p.g, kk === 'torso' ? 40 : 24, 7, d.x, d.z, d.dx * 3, d.dz * 3, { char: 0.72, burn: 0.3 });
+    p.g.visible = false;
+  }
+  const L = d.m.parts.legs;
+  if (L?.g.visible) voxelBurst(L.g, 16, 5, d.x, d.z, d.dx * 2, d.dz * 2, { char: 0.8, burn: 0.2 });
+  for (const mat of d.mats) { mat.color.copy(CHAR_D); mat.emissive.setHex(0x1a0602); }
+  d.root.rotation.set(d.dz * 0.12, d.root.rotation.y + R(-0.25, 0.25), -d.dx * 0.12);
+  d.root.position.y = d.y0 - 0.06;
+  burnAt(d.x, 0.3, d.z, R(5, 8), 0.8);
+  smolder(d.x, 0.5, d.z, R(16, 24), 0.8, true);
+  sfx.explode(); addTrauma(0.3);
+  const i = dyings.indexOf(d);
+  if (i >= 0) dyings.splice(i, 1);
+  pushHusk(d.root, true);
+}
+// 載具殘骸最多留 VEH_HUSK_MAX 台（一台好幾個網格 = 好幾次繪圖；一場會死幾十台），超過就拿掉最舊的那台載具
+const VEH_HUSK_MAX = 24;
+function pushHusk(root, car) {
+  husks.push({ root, layer: huskLayer, car });
+  if (car) { const cars = husks.filter(h => h.car); if (cars.length > VEH_HUSK_MAX) { scene.remove(cars[0].root); husks.splice(husks.indexOf(cars[0]), 1); } }
   while (husks.length > HUSK_MAX) scene.remove(husks.shift().root);
 }
 // 別的地方做好的殘骸（蟲子的屍體）：直接收進殘骸清單（照層顯示、超過上限拿掉最舊的）

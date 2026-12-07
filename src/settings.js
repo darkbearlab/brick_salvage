@@ -9,6 +9,7 @@ import { setLightsOn } from './lights.js';
 import { setHeightFogOn, setSurface } from './fog.js';
 import { MAPGEN } from './citygen.js';
 import { setPerfPanel } from './perf.js';
+import { setGradeOn, setGrain } from './grade.js';
 import { padCfg, setPadLayout } from './input.js';
 import { LIVE_VIEWS, VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, turning, view, viewLocked } from './camview.js';
 import { BAL } from './parts.js';
@@ -27,11 +28,13 @@ const ITEMS = [
   { k: 'haze', name: '地面風沙', opts: [[2, '兩層'], [1, '一層'], [0, '關']], note: '貼地飄的薄霧；整個畫面每個像素都要算雜訊' },
   { k: 'hfog', name: '高度霧', opts: [[true, '開'], [false, '關']], note: '坑和下層的霧；幾乎不花效能' },
   { k: 'dio', name: '模型桌效果', opts: [[true, '開'], [false, '關']], note: '四角模糊、暗角、調色（O 鍵也能切）' },
+  { k: 'grade', name: '地圖調色', opts: [[true, '開'], [false, '關']], note: '每種地圖一套色調（黃昏偏暖、夜裡偏紫、沙塵暴偏黃）+ 淡淡的暗角；幾乎不花效能' },
+  { k: 'grain', name: '膠片顆粒', opts: [[true, '開'], [false, '關']], note: '畫面上一層很細的雜訊顆粒；幾乎不花效能' },
 ];
 const PRESETS = {
-  high: { name: '高', v: { scale: 1, msaa: 4, shadow: 2048, tone: true, surf: true, bloom: true, lights: true, haze: 2, hfog: true, dio: true } },
-  mid: { name: '中', v: { scale: 1, msaa: 2, shadow: 1024, tone: true, surf: true, bloom: true, lights: true, haze: 1, hfog: true, dio: true } },
-  low: { name: '低', v: { scale: 0.7, msaa: 0, shadow: 1024, tone: true, surf: false, bloom: false, lights: false, haze: 0, hfog: true, dio: false } },
+  high: { name: '高', v: { scale: 1, msaa: 4, shadow: 2048, tone: true, surf: true, bloom: true, lights: true, haze: 2, hfog: true, dio: true, grade: true, grain: true } },
+  mid: { name: '中', v: { scale: 1, msaa: 2, shadow: 1024, tone: true, surf: true, bloom: true, lights: true, haze: 1, hfog: true, dio: true, grade: true, grain: false } },
+  low: { name: '低', v: { scale: 0.7, msaa: 0, shadow: 1024, tone: true, surf: false, bloom: false, lights: false, haze: 0, hfog: true, dio: false, grade: true, grain: false } },
 };
 const S = { ...PRESETS.high.v, perf: false };
 try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { /* 讀不到就用預設 */ }
@@ -61,6 +64,8 @@ function apply(k) {
   if (all || k === 'haze') setHazeLevel(S.haze);
   if (all || k === 'hfog') setHeightFogOn(S.hfog);
   if (all || k === 'surf') setSurface(S.surf !== false);
+  if (all || k === 'grade') setGradeOn(S.grade !== false);
+  if (all || k === 'grain') setGrain(!!S.grain);
   if (k === 'dio') setDiorama(S.dio);
   if (all || k === 'perf') setPerfPanel(S.perf);
 }

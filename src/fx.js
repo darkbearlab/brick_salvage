@@ -45,6 +45,7 @@ export function clearRubble() {
   for (const P of rubblePools.values()) for (const o of [P.mesh, P.soot]) { o.parent?.remove(o); o.dispose(); o.material.dispose(); }
   rubblePools.clear(); rubble = null;
   clearLights();
+  clearDecals(); clearSmolders();
   for (const d of debris) scene.remove(d.m);
   debris.length = 0;
   clearMenders();
@@ -91,6 +92,7 @@ export function scorch(x, z, r, cols = SCORCH_C, dirt = true) {
     soot(px, 0.006 + Math.random() * 0.01, pz, w, 0.006, w * (0.7 + Math.random() * 0.3), Math.random() * Math.PI, cols[k % cols.length]);
   }
   sootDone();
+  if (cols === SCORCH_C) burnDecal(x, z, r);   // 底下再蓋一張焦痕貼圖（中間焦黑、往外放射的燒痕，邊緣柔和）
   // 土塊：往外噴、落地留著
   if (dirt) for (let k = 0; k < 4 + r * 4; k++) chipDebris(x + R(-0.3, 0.3), 0.12, z + R(-0.3, 0.3), [0x4a4238, 0x3a342c, 0x5a5044][k % 3], 0, 0, 2 + r * 1.6);
 }
@@ -345,7 +347,145 @@ export function explosion(x, y, z, scale = 1) {
     spawnPuff({ x: x + R(-0.4, 0.4) * scale, y: y + R(0, 0.5), z: z + R(-0.4, 0.4) * scale, vx: R(-0.6, 0.6), vy: R(1.4, 2.6), vz: R(-0.6, 0.6),
       life: R(1.8, 2.9), s: R(0.45, 0.85) * scale, c0: 0x141418, c1: 0x55575e, delay: R(0.1, 0.45), drag: 0.6 });
   }
+  explosionExtras(x, y, z, scale);
 }
+// ---------- 爆炸的加強（2026-12-07，畫面打磨）----------
+// 震波環：貼地（或在空中炸的那個高度）一圈很快擴散、變淡的光環；地上炸的：一團往上翻的土色塵雲（顏色照地圖，FXC.dust）
+// 大的（scale ≥ 0.9）：幾塊著火的碎塊拖著火星飛出去；機體擊毀那種（≥ 1.2）炸完原地留一根慢慢變淡的煙柱（smolder）
+export const FXC = { dust: 0x9a9284 };   // sky.js 換地圖時改：沙漠 / 沙塵暴的塵比較黃、林道偏綠灰
+const dustC0 = new THREE.Color(), dustC1 = new THREE.Color();
+function explosionExtras(x, y, z, scale) {
+  if (scale >= 0.3 && (y >= 1.6 || !pitTest(x, z))) shockwave(x, y < 1.6 ? 0.06 : y, z, (1.6 + 2.6 * scale) * (y < 1.6 ? 1 : 0.8), 0.22 + 0.12 * scale, y < 1.6 ? 0xffb070 : 0xffd0a0);
+  if (y < 2.2 && scale >= 0.5 && !pitTest(x, z)) {
+    dustC0.setHex(FXC.dust); dustC1.copy(dustC0).multiplyScalar(0.72);
+    const n = Math.round(6 + 6 * scale), c0 = dustC0.getHex(), c1 = dustC1.getHex();
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = R(0.6, 2.2) * Math.sqrt(scale);
+      spawnPuff({ x: x + Math.cos(a) * 0.3 * scale, y: 0.2, z: z + Math.sin(a) * 0.3 * scale, vx: Math.cos(a) * sp, vy: R(1.6, 3.4) * Math.sqrt(scale), vz: Math.sin(a) * sp,
+        life: R(1.2, 2), s: R(0.4, 0.7) * Math.sqrt(scale), c0, c1, drag: 1.6, delay: R(0, 0.12) });
+    }
+  }
+  if (scale >= 0.9) {
+    for (let i = 0, n = 2 + Math.round(scale * 1.5); i < n; i++) {   // 著火的碎塊
+      const m = new THREE.Mesh(DEBRIS_GEO, debrisMat([0x2a2420, 0x3a3028, 0x1c1814][i % 3]));
+      const sc = R(0.7, 1.2);
+      m.scale.setScalar(sc); m.position.set(x, y, z); m.castShadow = true;
+      scene.add(m);
+      const a = Math.random() * Math.PI * 2, p = R(3, 6) * Math.sqrt(scale);
+      debris.push({ m, s: sc, life: R(1.6, 2.4), vx: Math.cos(a) * p, vy: R(4, 8), vz: Math.sin(a) * p, sx: R(-12, 12), sz: R(-12, 12), burn: 1, burnAcc: 0 });
+    }
+    if (scale >= 1.2 && y < 2.4 && !pitTest(x, z)) smolder(x, Math.max(0.2, y - 0.4), z, 5 + 3 * scale, 0.6 * scale, false);   // 只有機體被擊毀那種大爆炸（砲彈不留，不然整場都是煙）
+  }
+}
+// 震波環：一個 InstancedMesh（加法混色的扁平圓環），最多 SHOCK_MAX 個同時在畫面上
+const SHOCK_MAX = 24;
+const shocks = [];
+let shockMesh = null;
+const shM = new THREE.Matrix4(), shC = new THREE.Color(), shV = new THREE.Vector3(), shS = new THREE.Vector3(), shQ = new THREE.Quaternion();
+export function shockwave(x, y, z, r, dur = 0.3, color = 0xffb070) {
+  if (HEADLESS) return;
+  if (!shockMesh) {
+    const geo = new THREE.RingGeometry(0.78, 1, 40, 1).rotateX(-Math.PI / 2);
+    shockMesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }), SHOCK_MAX);
+    shockMesh.frustumCulled = false; shockMesh.count = 0; shockMesh.renderOrder = 2;
+    shockMesh.setColorAt(0, shC.set(0));
+    scene.add(shockMesh);
+  }
+  if (shocks.length >= SHOCK_MAX) shocks.shift();
+  shocks.push({ x, y, z, r, t: 0, dur, c: new THREE.Color(color) });
+}
+function updateShocks(dt) {
+  if (!shockMesh) return;
+  let n = 0;
+  for (let i = shocks.length - 1; i >= 0; i--) {
+    const k = shocks[i];
+    k.t += dt;
+    if (k.t >= k.dur) { shocks.splice(i, 1); continue; }
+    const f = k.t / k.dur, e = 1 - (1 - f) ** 3;
+    const rr = k.r * (0.15 + 0.85 * e);
+    shM.compose(shV.set(k.x, k.y, k.z), shQ.identity(), shS.set(rr, 1, rr));
+    shockMesh.setMatrixAt(n, shM);
+    shockMesh.setColorAt(n, shC.copy(k.c).multiplyScalar(1.4 * (1 - f) * (1 - f) * GFX.hdr * 0.6));
+    n++;
+  }
+  shockMesh.count = n;
+  shockMesh.instanceMatrix.needsUpdate = true;
+  if (shockMesh.instanceColor) shockMesh.instanceColor.needsUpdate = true;
+}
+// 慢慢冒的煙柱（爆炸之後、載具殘骸）：dur 秒，一開始濃、越來越稀；fire = 底下還有小火
+const smolders = [];
+const SMOLDER_MAX = 16;
+export function smolder(x, y, z, dur = 6, k = 1, fire = false) {
+  if (HEADLESS) return;
+  if (smolders.length >= SMOLDER_MAX) smolders.shift();
+  smolders.push({ x, y, z, t: 0, dur, k, fire, acc: 0, facc: 0 });
+}
+export function clearSmolders() { smolders.length = 0; shocks.length = 0; if (shockMesh) shockMesh.count = 0; }
+function updateSmolders(dt) {
+  for (let i = smolders.length - 1; i >= 0; i--) {
+    const s = smolders[i];
+    s.t += dt;
+    if (s.t >= s.dur) { smolders.splice(i, 1); continue; }
+    const f = s.t / s.dur, rate = (1 - f) * (1 - f * 0.5) * 3.2 * Math.min(1.5, s.k + 0.4);
+    s.acc += dt * rate;
+    while (s.acc >= 1) {
+      s.acc--;
+      // 煙柱：被風帶著往同一邊斜（跟殘骸的黑煙同方向）
+      spawnPuff({ x: s.x + R(-0.25, 0.25), y: s.y + R(0, 0.3), z: s.z + R(-0.25, 0.25), vx: R(-0.15, 0.15) + 0.3, vy: R(1.1, 1.8), vz: R(-0.15, 0.15) - 0.15,
+        life: R(2.6, 3.8), s: R(0.38, 0.62) * (0.6 + 0.5 * s.k) * (1 - f * 0.4), c0: f < 0.3 ? 0x1a1a1e : 0x2e3034, c1: 0x5a5c62, drag: 0.3 });
+    }
+    if (s.fire && f < 0.75) {
+      s.facc += dt * 14 * (1 - f / 0.75) * s.k;
+      while (s.facc >= 1) { s.facc--; fire(s.x + R(-0.3, 0.3), s.y, s.z + R(-0.3, 0.3), 0.35 + 0.35 * s.k * (1 - f)); }
+    }
+  }
+}
+// ---------- 焦痕貼圖（2026-12-07）----------
+// 一個共用的 InstancedMesh（平貼地面的方片）：乘法壓暗（地面 × (1 − 貼圖 × 顏色)），最多 DECAL_MAX 張，滿了蓋掉最舊的；換關清掉
+// 貼圖用程式算的像素（DataTexture，不用 canvas，模擬器裡也建得起來）：中間焦黑、一圈放射狀的燒痕、外緣碎斑
+const DECAL_MAX = 140;
+let decalMesh = null, decalNext = 0;
+function burnTex() {
+  const N = 128, d = new Uint8Array(N * N * 4);
+  const rays = Array.from({ length: 22 }, () => [Math.random() * Math.PI * 2, R(0.45, 1), R(0.03, 0.09)]);
+  const h = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u);
+    let k = Math.max(0, 1 - r / 0.55); k = k * k * (3 - 2 * k) * 0.95;
+    for (const [ra, len, w] of rays) {
+      const da = Math.abs(Math.atan2(Math.sin(a - ra), Math.cos(a - ra)));
+      if (da < w * (1.2 - r) && r < len) k = Math.max(k, (1 - r / len) * 0.75 * (1 - da / (w * (1.2 - r))));
+    }
+    const n = h(Math.floor(x / 3), Math.floor(y / 3));
+    if (r < 0.9 && r > 0.35 && n > 0.86) k = Math.max(k, 0.45 * (1 - r));
+    k *= 0.8 + 0.2 * h(x, y);
+    const b = Math.round(255 * Math.min(1, k)), i = (y * N + x) * 4;
+    d[i] = d[i + 1] = d[i + 2] = b; d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, N, N);
+  t.needsUpdate = true; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  return t;
+}
+function burnDecal(x, z, r) {
+  if (!decalMesh) {
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: burnTex(), transparent: true, depthWrite: false, blending: THREE.SubtractiveBlending, premultipliedAlpha: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    decalMesh = new THREE.InstancedMesh(geo, mat, DECAL_MAX);
+    decalMesh.frustumCulled = false; decalMesh.renderOrder = 1; decalMesh.count = 0;
+    decalMesh.setColorAt(0, shC.set(0));
+    scene.add(decalMesh);
+  }
+  // 邊上就是空洞 / 牆：縮小一點（不要整片懸在坑上）
+  let sz = 1.1 + r * 1.5;
+  for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (pitTest(x + ox * sz * 0.4, z + oz * sz * 0.4)) { sz *= 0.6; break; }
+  const i = decalNext; decalNext = (decalNext + 1) % DECAL_MAX;
+  shM.compose(shV.set(x, 0.005 + (i % 7) * 0.0004, z), shQ.setFromAxisAngle(shS.set(0, 1, 0), Math.random() * Math.PI * 2), shS.set(sz, 1, sz * R(0.85, 1.1)));
+  decalMesh.setMatrixAt(i, shM);
+  decalMesh.setColorAt(i, shC.setScalar(R(0.55, 0.75)));
+  decalMesh.count = Math.max(decalMesh.count, i + 1);
+  decalMesh.instanceMatrix.needsUpdate = true; decalMesh.instanceColor.needsUpdate = true;
+}
+function clearDecals() { if (decalMesh) { decalMesh.count = 0; decalNext = 0; } }
 // 持續燃燒的點（殘骸）：火勢隨時間變小
 const burners = [];
 export function burnAt(x, y, z, dur = 4, k = 1) { if (HEADLESS) return; burners.push({ x, y, z, t: 0, dur, k, acc: 0 }); flashLight(x, y + 0.6, z, 0xff7a28, 22 * k, 5, dur, true); }
@@ -474,7 +614,7 @@ export function groundDust(x, z, n = 4, s = 1, dx = 0, dz = 0) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = R(0.8, 2.2) * s;
     spawnPuff({ x: x + Math.cos(a) * 0.25 * s, y: 0.1, z: z + Math.sin(a) * 0.25 * s, vx: Math.cos(a) * sp + dx * 2.5 * s, vy: R(0.2, 0.7) * s, vz: Math.sin(a) * sp + dz * 2.5 * s,
-      life: R(0.5, 0.95), s: R(0.16, 0.3) * s, c0: 0x9a9284, c1: 0x6a655c, drag: 2.6 });
+      life: R(0.5, 0.95), s: R(0.16, 0.3) * s, c0: FXC.dust, c1: 0x6a655c, drag: 2.6 });
   }
 }
 export function flame(x, y, z, dx, dz, kind = 'jet', k = 1) {   // k：大小倍率（飛彈尾焰 0.7）
@@ -587,6 +727,8 @@ export function updateParticles(dt) {
   updateLights(dt);
   updateCasings(dt);
   updateMenders(dt);
+  updateShocks(dt);
+  updateSmolders(dt);
   for (let i = debris.length - 1; i >= 0; i--) {
     const d = debris[i];
     if (!d) continue;   // 這一幀中途換層 / 清場把清單清掉了

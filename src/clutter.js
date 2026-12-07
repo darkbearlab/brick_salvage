@@ -3,9 +3,9 @@
 // 腳印：機體每踩一步在地上留一個（慢慢淡掉）；落地裂痕：空降、跳下來落地的地方
 // 無頭模式（模擬、伺服器）全部直接回來、不建任何東西、不用亂數
 import * as THREE from 'three';
-import { G, HEADLESS, UNIT_BOX, scene } from './core.js';
+import { G, GFX, HEADLESS, UNIT_BOX, scene } from './core.js';
 import { H, W, grid, layerCount, toWorldX, toWorldZ } from './arena.js';
-import { chipDebris, spawnPuff } from './fx.js';
+import { chipDebris, sparks, spawnPuff } from './fx.js';
 import { sfx } from './audio.js';
 
 export const CLUTTER = { on: true, lamp: 0.07, car: 0.011, crates: 0.008, fence: 0.007 };   // 每格的機率
@@ -52,18 +52,109 @@ const SHAPES = {
     { c: 0x3a3c3e, p: [0, 0.05, 0], s: [0.16, 0.1, 0.16] },
   ],
   barrier: () => [{ c: 0x9a968c, p: [0, 0.14, 0], s: [0.9, 0.28, 0.18] }, { c: 0x8a867c, p: [0, 0.03, 0], s: [0.9, 0.06, 0.28] }],
+  // ---- 2026-12-07 畫面打磨：每種地圖的街景（cityart.js dressing 擺）----
+  // g: 1 = 發光的方塊（霓虹、燈頭：加法混色、亮度超過白 → 泛光）；pool: [半徑, 顏色] = 地上的一圈光（被踩倒就不見）
+  bench: (u) => {
+    const c = u < 0.5 ? 0x6a4e34 : 0x4a5a50, f = 0x3a3c3e;
+    return [{ c, p: [0, 0.13, 0], s: [0.42, 0.035, 0.13] }, { c, p: [0, 0.24, -0.055], s: [0.42, 0.12, 0.025] },
+      { c: f, p: [-0.17, 0.06, 0], s: [0.03, 0.12, 0.12] }, { c: f, p: [0.17, 0.06, 0], s: [0.03, 0.12, 0.12] }];
+  },
+  bin: (u) => [{ c: u < 0.5 ? 0x3c5a44 : 0x4a4c50, p: [0, 0.09, 0], s: [0.12, 0.18, 0.12] }, { c: 0x2a2c2e, p: [0, 0.19, 0], s: [0.13, 0.02, 0.13] }],
+  hydrant: () => [{ c: 0xb03a2a, p: [0, 0.07, 0], s: [0.07, 0.14, 0.07] }, { c: 0xb03a2a, p: [0, 0.1, 0], s: [0.12, 0.03, 0.04] }, { c: 0x8a2a20, p: [0, 0.15, 0], s: [0.05, 0.03, 0.05] }],
+  sign: (u) => [{ c: 0x6a6d70, p: [0, 0.4, 0], s: [0.04, 0.8, 0.04] },
+    { c: [0x2a5a9a, 0x2a7a4a, 0xb03028, 0xd0a030][Math.floor(u * 4)], p: [0, 0.74, 0.03], s: [0.22, 0.16, 0.02] }],
+  planter: (u) => [{ c: 0x8a8478, p: [0, 0.1, 0], s: [0.36, 0.2, 0.36] }, { c: [0x3e5a2e, 0x5a6a34, 0x7a4a5a][Math.floor(u * 3)], p: [0, 0.25, 0], s: [0.3, 0.14, 0.3] }],
+  cone: () => [{ c: 0xe0702a, p: [0, 0.06, 0], s: [0.07, 0.12, 0.07] }, { c: 0xe8e4d8, p: [0, 0.07, 0], s: [0.075, 0.025, 0.075] }, { c: 0x2a2a2a, p: [0, 0.005, 0], s: [0.12, 0.01, 0.12] }],
+  bollard: () => [{ c: 0x3a3c40, p: [0, 0.07, 0], s: [0.09, 0.14, 0.09] }, { c: 0xd0b030, p: [0, 0.12, 0], s: [0.095, 0.025, 0.095] }],
+  // 路燈（夜裡）：燈頭會亮、地上一圈光
+  lampN: () => [...SHAPES.lamp(), { c: 0xffd8a0, p: [0.32, 1.6, 0], s: [0.13, 0.03, 0.09], g: 1 }, { pool: [1.5, 0xffb870], p: [0.6, 0, 0] }],
+  // 賭城大道：棕櫚樹（彎的樹幹、往四面垂的葉子）、霓虹招牌（柱子 + 發亮的字框）
+  palm: (u) => {
+    const k = 0.9 + u * 0.35, lean = (u - 0.5) * 0.16, trunk = 0x7a6448, leaf = u < 0.5 ? 0x4a7a34 : 0x3e6a2e;
+    const out = [];
+    for (let i = 0; i < 4; i++) out.push({ c: i % 2 ? trunk : 0x6a5640, p: [lean * i, (0.22 + i * 0.42) * k, 0], s: [0.1, 0.44 * k, 0.1] });
+    const top = 1.7 * k, tx = lean * 4;
+    out.push({ c: leaf, p: [tx, top, 0], s: [0.16, 0.1, 0.16] });
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      out.push({ c: leaf, p: [tx + dx * 0.28, top - 0.04, dz * 0.28], s: [dx ? 0.42 : 0.09, 0.04, dz ? 0.42 : 0.09] });
+      out.push({ c: leaf, p: [tx + dx * 0.5, top - 0.14, dz * 0.5], s: [dx ? 0.14 : 0.08, 0.04, dz ? 0.14 : 0.08] });
+    }
+    return out;
+  },
+  neon: (u) => {
+    const col = [0xff3cb4, 0x38e0ff, 0xffd040, 0x8a5cff, 0x40ff90][Math.floor(u * 5)], col2 = [0x38e0ff, 0xff3cb4, 0xff6040, 0xffd040, 0xff3cb4][Math.floor(u * 5)];
+    const h = 1.1 + u * 0.5;
+    return [
+      { c: 0x3a3a44, p: [0, h / 2, 0], s: [0.07, h, 0.07] },
+      { c: 0x1c1a24, p: [0, h + 0.2, 0], s: [0.5, 0.36, 0.06] },
+      { c: col, p: [0, h + 0.36, 0.035], s: [0.46, 0.03, 0.012], g: 1 }, { c: col, p: [0, h + 0.04, 0.035], s: [0.46, 0.03, 0.012], g: 1 },
+      { c: col, p: [-0.22, h + 0.2, 0.035], s: [0.03, 0.3, 0.012], g: 1 }, { c: col, p: [0.22, h + 0.2, 0.035], s: [0.03, 0.3, 0.012], g: 1 },
+      { c: col2, p: [-0.08, h + 0.2, 0.035], s: [0.12, 0.07, 0.012], g: 1 }, { c: col2, p: [0.1, h + 0.2, 0.035], s: [0.08, 0.07, 0.012], g: 1 },
+      { pool: [1.3, col], p: [0, 0, 0.4] },
+    ];
+  },
+  // 港區：碼頭邊的繫船柱、高的照明燈柱（燈頭會亮）
+  mast: () => [
+    { c: 0x6a6c70, p: [0, 1.25, 0], s: [0.09, 2.5, 0.09] }, { c: 0x5a5c60, p: [0, 2.5, 0], s: [0.5, 0.06, 0.12] },
+    { c: 0xfff0d0, p: [-0.16, 2.45, 0], s: [0.14, 0.05, 0.1], g: 1 }, { c: 0xfff0d0, p: [0.16, 2.45, 0], s: [0.14, 0.05, 0.1], g: 1 },
+    { c: 0xff3020, p: [0, 2.58, 0], s: [0.05, 0.05, 0.05], g: 1 }, { c: 0x3a3c3e, p: [0, 0.05, 0], s: [0.2, 0.1, 0.2] },
+  ],
+  drum: (u) => [{ c: [0x8a3a24, 0x2a4a7a, 0x6a6a30, 0x5a5c60][Math.floor(u * 4)], p: [0, 0.1, 0], s: [0.13, 0.2, 0.13] }, { c: 0x2a2a2a, p: [0, 0.14, 0], s: [0.135, 0.015, 0.135] }],
+  // 峽谷的礦場：礦車（車斗 + 輪子 + 一點礦石）
+  cart: () => [
+    { c: 0x6a4a30, p: [0, 0.17, 0], s: [0.42, 0.18, 0.26] }, { c: 0x4a3a2e, p: [0, 0.26, 0], s: [0.36, 0.04, 0.2] },
+    { c: 0x8a6a4a, p: [0, 0.27, 0], s: [0.3, 0.05, 0.16] },
+    { c: 0x2a2624, p: [0.13, 0.05, 0.14], s: [0.08, 0.08, 0.03] }, { c: 0x2a2624, p: [-0.13, 0.05, 0.14], s: [0.08, 0.08, 0.03] },
+    { c: 0x2a2624, p: [0.13, 0.05, -0.14], s: [0.08, 0.08, 0.03] }, { c: 0x2a2624, p: [-0.13, 0.05, -0.14], s: [0.08, 0.08, 0.03] },
+  ],
+  // 林道：倒下的木頭、樹樁、一堆木材
+  log: (u) => [{ c: u < 0.5 ? 0x5a4230 : 0x6a4e36, p: [0, 0.07, 0], s: [0.8 + u * 0.4, 0.13, 0.13] }, { c: 0x9a7a54, p: [0.41 + u * 0.2, 0.07, 0], s: [0.02, 0.11, 0.11] }],
+  stump: (u) => [{ c: 0x5a4230, p: [0, 0.06, 0], s: [0.16, 0.12 + u * 0.06, 0.16] }, { c: 0x9a7a54, p: [0, 0.125 + u * 0.06, 0], s: [0.13, 0.01, 0.13] }],
+  logpile: (u) => {
+    const out = [], c = [0x5a4230, 0x6a4e36, 0x4e3a28];
+    for (let i = 0; i < 3; i++) out.push({ c: c[i], p: [0, 0.07, (i - 1) * 0.14], s: [0.9, 0.13, 0.13] });
+    for (let i = 0; i < 2; i++) out.push({ c: c[(i + 1) % 3], p: [0, 0.19, (i - 0.5) * 0.14], s: [0.88, 0.13, 0.13] });
+    if (u > 0.4) out.push({ c: c[2], p: [0, 0.31, 0], s: [0.86, 0.13, 0.13] });
+    return out;
+  },
+  // 沙埋廢城：半埋的車（車身陷進沙裡、褪色）、沙堆
+  sunk: (u) => {
+    const c = [0x8a7a58, 0x7a5a40, 0x6a6a60, 0x5a6470][Math.floor(u * 4)];
+    return [
+      { c, p: [0, 0.07, 0], s: [1.25, 0.16, 0.52] }, { c, p: [-0.08, 0.24, 0], s: [0.66, 0.18, 0.46] },
+      { c: 0x3a3a36, p: [0.27, 0.24, 0], s: [0.02, 0.14, 0.42] },
+      { c: 0xc8a878, p: [0.35, 0.05, 0], s: [0.7, 0.12, 0.7] }, { c: 0xbca070, p: [-0.4, 0.03, 0.1], s: [0.5, 0.08, 0.66] },
+    ];
+  },
+  drift: (u) => [{ c: 0xc4a474, p: [0, 0.035, 0], s: [1.1 + u * 0.6, 0.07, 0.5 + u * 0.3] }, { c: 0xccac7c, p: [0.1, 0.08, 0], s: [0.6 + u * 0.3, 0.08, 0.3] }],
+  // 城郊：公路邊的電線桿、仙人掌
+  pole: () => [
+    { c: 0x5a4632, p: [0, 1.0, 0], s: [0.07, 2.0, 0.07] }, { c: 0x4a3a2a, p: [0, 1.88, 0], s: [0.06, 0.05, 0.6] },
+    { c: 0x8a9aa0, p: [0, 1.93, 0.25], s: [0.03, 0.05, 0.03] }, { c: 0x8a9aa0, p: [0, 1.93, -0.25], s: [0.03, 0.05, 0.03] }, { c: 0x8a9aa0, p: [0, 1.93, 0], s: [0.03, 0.05, 0.03] },
+  ],
+  cactus: (u) => {
+    const g = u < 0.5 ? 0x4a6a3a : 0x5a7440, k = 0.8 + u * 0.4;
+    return [{ c: g, p: [0, 0.32 * k, 0], s: [0.1, 0.64 * k, 0.1] }, { c: g, p: [0.1, 0.32 * k, 0], s: [0.1, 0.05, 0.06] }, { c: g, p: [0.14, 0.42 * k, 0], s: [0.06, 0.2 * k, 0.06] },
+      { c: g, p: [-0.09, 0.24 * k, 0], s: [0.08, 0.05, 0.06] }, { c: g, p: [-0.12, 0.32 * k, 0], s: [0.06, 0.16 * k, 0.06] }];
+  },
 };
 // 被踩：topple = 往外倒（路燈、柵欄）；squash = 壓扁（車、水泥護欄）；break = 碎掉（木箱）
-const HOW = { lamp: 'topple', tree: 'topple', signal: 'topple', fence: 'topple', car: 'squash', barrier: 'squash', crate: 'break' };
-const RAD = { lamp: 0.12, tree: 0.2, signal: 0.12, fence: 0.45, car: 0.55, barrier: 0.4, crate: 0.2 };
+const HOW = { lamp: 'topple', tree: 'topple', signal: 'topple', fence: 'topple', car: 'squash', barrier: 'squash', crate: 'break',
+  bench: 'squash', bin: 'squash', hydrant: 'squash', sign: 'topple', planter: 'break', cone: 'break', bollard: 'squash', lampN: 'topple', palm: 'topple', neon: 'topple',
+  mast: 'topple', drum: 'squash', cart: 'squash', log: 'squash', stump: 'squash', logpile: 'squash', sunk: 'squash', drift: 'squash', pole: 'topple', cactus: 'topple' };
+const RAD = { lamp: 0.12, tree: 0.2, signal: 0.12, fence: 0.45, car: 0.55, barrier: 0.4, crate: 0.2,
+  bench: 0.22, bin: 0.1, hydrant: 0.08, sign: 0.1, planter: 0.2, cone: 0.06, bollard: 0.07, lampN: 0.12, palm: 0.15, neon: 0.2,
+  mast: 0.15, drum: 0.1, cart: 0.25, log: 0.45, stump: 0.1, logpile: 0.45, sunk: 0.6, drift: 0.6, pole: 0.1, cactus: 0.1 };
 
-let props = [], buckets = new Map(), mesh = null, moving = new Set();
+let props = [], buckets = new Map(), mesh = null, glowMesh = null, poolMesh = null, moving = new Set();
 const M4 = new THREE.Matrix4(), PM = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), AX = new THREE.Vector3(), CO = new THREE.Color();
 const key = (c, r) => r * 4096 + c;
 
 export function clearClutter() {
   if (HEADLESS) return;
   if (mesh) { scene.remove(mesh); mesh.dispose(); mesh = null; }
+  for (const m of [glowMesh, poolMesh]) if (m) { scene.remove(m); m.dispose(); m.material.dispose(); }
+  glowMesh = poolMesh = null;
   props = []; buckets = new Map(); moving.clear();
   clearDecals();
 }
@@ -105,23 +196,51 @@ export function scatterClutter(isBuilding, list = null) {
   }
   finishClutter();
 }
+// 三個 InstancedMesh（各一次繪圖）：一般的方塊、發光的方塊（g: 1）、地上的光圈（pool）；每個方塊記著自己在哪個網格的第幾個（q.m、q.i）
 function finishClutter() {
-  let n = 0;
-  for (const p of props) n += p.parts.length;
-  if (!n) return;
-  mesh = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), n);
+  let n = 0, ng = 0, np = 0;
+  for (const p of props) for (const q of p.parts) { q.m = q.pool ? 2 : q.g ? 1 : 0; q.i = q.m === 2 ? np++ : q.m === 1 ? ng++ : n++; }
+  if (!n && !ng && !np) return;
+  mesh = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, n));
+  mesh.count = n;
   mesh.castShadow = mesh.receiveShadow = true;
-  let i = 0;
+  if (ng) {
+    glowMesh = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), ng);
+    glowMesh.renderOrder = 1;
+  }
+  if (np) {
+    poolMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, map: poolTex(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), np);
+    poolMesh.renderOrder = 1; poolMesh.frustumCulled = false;
+  }
+  const meshes = [mesh, glowMesh, poolMesh];
   for (const p of props) {
-    p.i0 = i;
-    for (const q of p.parts) mesh.setColorAt(i++, CO.setHex(q.c));
+    for (const q of p.parts) {
+      if (q.m === 0) mesh.setColorAt(q.i, CO.setHex(q.c));
+      else if (q.m === 1) glowMesh.setColorAt(q.i, CO.setHex(q.c).multiplyScalar(1.6 * GFX.hdr));   // 超過白 → 泛光
+      else poolMesh.setColorAt(q.i, CO.setHex(q.pool[1]).multiplyScalar(0.32));
+    }
     place(p);
     const k = key(Math.floor(p.x + W / 2), Math.floor(p.z + H / 2));
     (buckets.get(k) ?? buckets.set(k, []).get(k)).push(p);
   }
-  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.computeBoundingSphere();
-  scene.add(mesh);
+  for (const m of meshes) if (m) {
+    m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingSphere();
+    scene.add(m);
+  }
+}
+// 地上光圈的貼圖：中間亮、往外柔和地淡掉（程式算的像素，不用 canvas）
+let poolTexC = null;
+function poolTex() {
+  if (poolTexC) return poolTexC;
+  const N = 64, d = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const r = Math.hypot((x + 0.5) / N * 2 - 1, (y + 0.5) / N * 2 - 1), k = Math.max(0, 1 - r), v = Math.round(255 * k * k * (3 - 2 * k)), i = (y * N + x) * 4;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  poolTexC = new THREE.DataTexture(d, N, N);
+  poolTexC.magFilter = poolTexC.minFilter = THREE.LinearFilter; poolTexC.needsUpdate = true;
+  return poolTexC;
 }
 // 物件的整體變換（倒下的角度、壓扁的比例）→ 每個方塊的矩陣
 function place(p) {
@@ -135,15 +254,22 @@ function place(p) {
   }
   const sy = p.state && HOW[p.type] === 'squash' ? 1 - 0.58 * e : 1;
   const gone = p.state && HOW[p.type] === 'break';
-  p.parts.forEach((q, j) => {
+  for (const q of p.parts) {
+    if (q.pool) {   // 地上的光圈：不跟著倒，被踩到就熄掉
+      if (p.state) M4.makeScale(0, 0, 0);
+      else { const r = q.pool[0]; M4.compose(V.set(q.p[0], 0.012, q.p[2]), Q.identity(), S.set(r * 2, 1, r * 2)).premultiply(BASE.makeRotationY(p.yaw).setPosition(p.x, 0, p.z)); }
+      poolMesh.setMatrixAt(q.i, M4);
+      continue;
+    }
     if (gone) M4.makeScale(0, 0, 0);
     else {
       V.set(q.p[0], q.p[1] * sy, q.p[2]); S.set(q.s[0] * (1 + (1 - sy) * 0.12), q.s[1] * sy, q.s[2] * (1 + (1 - sy) * 0.12));
       M4.compose(V, Q.identity(), S).premultiply(PM);
     }
-    mesh.setMatrixAt(p.i0 + j, M4);
-  });
+    (q.m === 1 ? glowMesh : mesh).setMatrixAt(q.i, M4);
+  }
 }
+const BASE = new THREE.Matrix4();
 // 踩到：dx, dz = 推的方向
 function crush(p, dx, dz, near) {
   const l = Math.hypot(dx, dz) || 1;
@@ -155,6 +281,10 @@ function crush(p, dx, dz, near) {
   for (let i = 0; i < (how === 'topple' ? 2 : 4); i++)
     spawnPuff({ x: p.x + (Math.random() - 0.5) * 0.5, y: 0.15, z: p.z + (Math.random() - 0.5) * 0.5, vx: p.dx * 0.8 + (Math.random() - 0.5), vy: 0.4, vz: p.dz * 0.8 + (Math.random() - 0.5),
       life: 0.9, s: 0.28, c0: 0x9a948a, c1: 0x6e6a64, drag: 1.8 });
+  if (glowMesh && p.parts.some(q => q.g)) {   // 霓虹 / 燈頭被撞倒：閃幾顆火花
+    const q = p.parts.find(q => q.g);
+    sparks(p.x, Math.max(0.3, q.p[1] * 0.5), p.z, q.c, 8, p.dx * 0.5, p.dz * 0.5, 0.7);
+  }
   if (near) sfx.crunch();
 }
 // 爆炸（fx.js explosion）：附近的一起倒
@@ -182,6 +312,8 @@ export function updateClutter(dt, list, me) {
     if (moving.size) {
       for (const p of moving) { p.t += dt; place(p); if (p.t > 0.5) moving.delete(p); }
       mesh.instanceMatrix.needsUpdate = true;
+      if (glowMesh) glowMesh.instanceMatrix.needsUpdate = true;
+      if (poolMesh) poolMesh.instanceMatrix.needsUpdate = true;
     }
   }
   updateDecals(dt);
