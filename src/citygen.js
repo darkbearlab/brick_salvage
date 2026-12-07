@@ -17,8 +17,8 @@
 //   分區照離市中心的距離（以作戰區域的半寬、半高為 1）；連通、死角只檢查作戰區域裡面
 // 2026-12-06 交戰距離拉長（heavy.js HEAVY.long）之後地圖不夠大：作戰區域 144 × 108 → 216 × 162（面積 2.25 倍）、整張 288 × 216 → 360 × 270（區域外面還留 35 格以上的城市）
 // 地圖版本（2026-12-07）：代理評審之後改的骨架存成新版本，舊版本留著比較（設定「地圖版本」、預覽頁 ?v=）
-//   1 第一版（10 種骨架剛做好）；2 第一輪評審後；3 第二輪評審後
-export const MAPGEN = { ver: 3, max: 3 };
+//   1 第一版（10 種骨架剛做好）；2 第一輪評審後；3 第二輪評審後；4 峽谷改成辮狀河谷（wildgen.js braid，docs/CANYON_PROPOSAL.md 提案 B；其他骨架跟 3 一樣）
+export const MAPGEN = { ver: 4, max: 4 };
 export const CITY = { W: 360, H: 270, zoneW: 216, zoneH: 162, edge: 3, blvd: 10, hwy: 11, avenue: 5, street: 4, maxBlock: 26, minBlock: 10, deck: false };
 
 export const GROUND = { road: 0, walk: 1, park: 2, plaza: 3, lot: 4, vacant: 5, yard: 6, median: 7, island: 8, water: 9, sand: 10, track: 11, rock: 12, cliff: 13, woods: 14, forest: 15 };

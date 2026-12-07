@@ -31,7 +31,7 @@ const { OBJ, OBJ_KINDS, objEnemyPost, objOpen, objPost, startObjective, stepObje
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
 const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
-if (args.mapver) MAPGEN.ver = +args.mapver;   // --mapver 1/2/3：地圖版本（citygen.js MAPGEN）
+if (args.mapver) MAPGEN.ver = +args.mapver;   // --mapver 1/2/3/4：地圖版本（citygen.js MAPGEN）
 if (args.sense) AI_TUNE.sense = 'player';   // --sense：測試駕駛會躲照射 / 鎖定（ai.js sensePick、laseDodge）
 if (args.nodef) BAL.activeDef = false;   // --nodef：開局不裝主動防禦（對照用）
 if (args.keep) RULES.keep = +args.keep;
