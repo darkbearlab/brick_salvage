@@ -7,7 +7,7 @@
 //   decor()：作戰區域外面的城市（看得到、進不去）：便宜的方塊（每層一圈深色的窗帶）、外面那段高架（橋面 + 橋墩）
 // 作戰區域裡面的建築、高架道路、紀念碑走 buildings.js（打得壞）；路邊的東西（路燈、紅綠燈、樹、車）走 clutter.js（踩得扁）
 import * as THREE from 'three';
-import { HEADLESS, UNIT_BOX } from './core.js';
+import { GFX, HEADLESS, UNIT_BOX } from './core.js';
 import { GROUND, cityMap } from './citygen.js';
 import { fogMaterial } from './fog.js';
 
@@ -223,17 +223,17 @@ function cityClutter(M) {
     }
     if (dirs.length === 1 && hash(c, r, 3) < 0.2) {
       const [a, b] = dirs[0];
-      out.push({ type: 'lamp', x: wx(c) + a * 0.35, z: wz(r) + b * 0.35, yaw: Math.atan2(-b, a) });
+      out.push({ type: M.layout === 'strip' ? 'lampN' : 'lamp', x: wx(c) + a * 0.35, z: wz(r) + b * 0.35, yaw: Math.atan2(-b, a) });   // 賭城大道（夜裡）：燈會亮
     }
   }
   for (const p of M.props) {
     if (!near(p.c, p.r)) continue;
-    if (p.type === 'tree') out.push({ type: 'tree', x: wx(p.c) + (hash(p.c, p.r, 4) - 0.5) * 0.4, z: wz(p.r) + (hash(p.c, p.r, 5) - 0.5) * 0.4, yaw: hash(p.c, p.r, 6) * 3, u: hash(p.c, p.r, 7) });
+    if (p.type === 'tree') out.push({ type: M.layout === 'strip' ? 'palm' : 'tree', x: wx(p.c) + (hash(p.c, p.r, 4) - 0.5) * 0.4, z: wz(p.r) + (hash(p.c, p.r, 5) - 0.5) * 0.4, yaw: hash(p.c, p.r, 6) * 3, u: hash(p.c, p.r, 7) });   // 賭城大道的分隔島：棕櫚樹
     else {
       // 車：照所在那條路的方向停（停車場隨便）
       const o = M.roads.find(o => p.c >= o.x && p.c < o.x + o.w && p.r >= o.y && p.r < o.y + o.h);
       const yaw = (o ? (o.dir === 'v' ? Math.PI / 2 : 0) : (hash(p.c, p.r) < 0.5 ? 0 : Math.PI / 2)) + (hash(p.c, p.r, 8) - 0.5) * 0.3;
-      out.push({ type: 'car', x: wx(p.c), z: wz(p.r), yaw, u: hash(p.c, p.r, 9) });
+      out.push({ type: M.layout === 'buried' && hash(p.c, p.r, 10) < 0.6 ? 'sunk' : 'car', x: wx(p.c), z: wz(p.r), yaw, u: hash(p.c, p.r, 9) });   // 沙埋廢城：大多半埋在沙裡
     }
   }
   // 圓環的島：一圈樹
@@ -241,7 +241,118 @@ function cityClutter(M) {
     const a = i / 10 * Math.PI * 2, rr = o.island - 0.9;
     out.push({ type: 'tree', x: o.x + Math.cos(a) * rr - W / 2, z: o.y + Math.sin(a) * rr - H / 2, yaw: a, u: hash(i, o.x) });
   }
+  if (!HEADLESS) dressing(M, out, near);
   return out;
+}
+
+// ---------- 街景（2026-12-07，畫面打磨）：每種骨架多擺一些路邊的東西 ----------
+// 全部是 clutter.js 的物件（踩得扁、不擋路、不擋子彈、不影響任何數值）；照地圖已經有的地面種類 / 建築種類決定擺什麼，
+//   位置用格子座標的雜湊（同一張地圖每次一樣，不吃亂數）；只放在空的格子（不是建築、不是 '#' / 'v'、還沒放別的東西）
+//   市區（市中心 / 河岸 / 港區 / 舊城 / 新市鎮，城郊和賭城大道的市區那段也算）：人行道邊的長椅、垃圾桶、消防栓、路牌；廣場的花台；偶爾一小段施工三角錐
+//   港區：碼頭邊一排繫船柱、照明燈柱（燈頭會亮）、貨櫃旁的油桶
+//   賭城大道（夜裡）：分隔島的樹換成棕櫚、人行道邊再一排棕櫚；賭場、度假村、霓虹塔、汽車旅館前面的霓虹招牌（發光 + 地上一圈光）；路燈會亮
+//   峽谷：礦場營地（小屋附近）的礦車、油桶、木箱；岩地上零星的仙人掌
+//   林道：林地上倒下的木頭、樹樁；伐木場旁邊一堆一堆的木材
+//   沙埋廢城：沙堆；路上的車大多半埋在沙裡
+//   城郊：公路邊一排電線桿；沙漠裡的仙人掌、沙堆
+const CITYISH = new Set(['core', 'river', 'port', 'oldtown', 'grid', 'outskirts', 'strip']);
+function dressing(M, out, near) {
+  const { W, H } = M, L = M.layout;
+  const occ = new Uint8Array(W * H), kindAt = new Array(W * H);
+  M.buildings.forEach((b, i) => { for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) if (c >= 0 && r >= 0 && c < W && r < H) { occ[r * W + c] = 1; kindAt[r * W + c] = M.kinds[i]; } });
+  const used = new Set();
+  for (const o of out) used.add(Math.floor(o.z + H / 2) * W + Math.floor(o.x + W / 2));
+  const G_ = (c, r) => M.ground[r]?.[c];
+  const wx = c => c - W / 2 + 0.5, wz = r => r - H / 2 + 0.5;
+  const free = (c, r) => c > 0 && r > 0 && c < W - 1 && r < H - 1 && near(c, r) && M.grid[r][c] === '.' && !occ[r * W + c] && !used.has(r * W + c) && G_(c, r) !== GROUND.water;
+  const put = (type, c, r, yaw = 0, u = 0, ox = 0, oz = 0) => { out.push({ type, x: wx(c) + ox, z: wz(r) + oz, yaw, u }); used.add(r * W + c); };
+  const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  // 附近 d 格內有沒有某些種類的建築
+  const nearKind = (c, r, d, set) => { for (let y = r - d; y <= r + d; y++) for (let x = c - d; x <= c + d; x++) if (x >= 0 && y >= 0 && x < W && y < H && set.has(kindAt[y * W + x])) return true; return false; };
+  const yawTo = (a, b) => Math.atan2(a, b);   // 物件的 +z（長椅的正面、招牌的字面）朝 (a, b)
+  const cityish = CITYISH.has(L);
+  const NEON = new Set(['casino', 'resort', 'pylon', 'motel', 'gas']), PORTK = new Set(['container', 'crane', 'industrial']), CAMP = new Set(['shack', 'garage']), MILL = new Set(['sawmill', 'logs', 'cabin']);
+  // 城郊：公路旁一排電線桿（橫的公路上緣外面那一排，每 7 格一根）
+  if (L === 'outskirts') for (const o of M.roads) {
+    if (o.dir !== 'h' || o.type === 'street') continue;
+    for (let c = o.x + 2; c < o.x + o.w; c += 7) if (free(c, o.y - 1)) put('pole', c, o.y - 1, 0, 0, 0, 0.3);
+  }
+  for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) {
+    if (!free(c, r)) continue;
+    const t = G_(c, r), h = hash(c, r, 21), u = hash(c, r, 22);
+    const roads = D4.filter(([a, b]) => G_(c + a, r + b) === GROUND.road);
+    // 賭城大道：賭場 / 度假村 / 霓虹塔 / 汽車旅館 / 加油站 2 格內（不在車道上）立霓虹招牌，字面朝馬路（旁邊沒有馬路就背對建築）
+    if (L === 'strip' && t !== GROUND.road && h < 0.045 && nearKind(c, r, 2, NEON)) {
+      const bd = D4.find(([a, b]) => occ[(r + b) * W + c + a]);
+      const [a, b] = roads[0] ?? (bd ? [-bd[0], -bd[1]] : D4[Math.floor(u * 4)]);
+      put('neon', c, r, yawTo(a, b), u, -a * 0.2, -b * 0.2);
+      continue;
+    }
+    if (cityish && t === GROUND.walk && roads.length === 1) {
+      const [a, b] = roads[0];
+      if (L === 'strip' && (c + r) % 4 === 0 && hash(c, r, 23) < 0.7) { put('palm', c, r, u * 6, u, a * 0.2, b * 0.2); continue; }
+      if (h < 0.035) put('bench', c, r, yawTo(a, b), u, -a * 0.22, -b * 0.22);
+      else if (h < 0.06) put('bin', c, r, 0, u, a * 0.32 + b * 0.2, b * 0.32 + a * 0.2);
+      else if (h < 0.072) put('hydrant', c, r, 0, 0, a * 0.36, b * 0.36);
+      else if (h < 0.095) put('sign', c, r, yawTo(a, b), u, a * 0.4, b * 0.4);
+      continue;
+    }
+    if (cityish && t === GROUND.plaza) {
+      if (h < 0.03) put('planter', c, r, 0, u);
+      else if (h < 0.05) put('bench', c, r, Math.floor(u * 4) * Math.PI / 2, u);
+      else if (h < 0.06) put('bin', c, r, 0, u);
+      continue;
+    }
+    // 施工的一小段三角錐（車道上順著路排三個）
+    if (cityish && t === GROUND.road && h < 0.0008) {
+      const o = M.roads.find(o => c >= o.x && c < o.x + o.w && r >= o.y && r < o.y + o.h), v = o?.dir === 'v';
+      for (let k = 0; k < 3; k++) out.push({ type: 'cone', x: wx(c) + (v ? 0 : (k - 1) * 0.35), z: wz(r) + (v ? (k - 1) * 0.35 : 0), yaw: 0, u: 0 });
+      used.add(r * W + c);
+      continue;
+    }
+    // 港區：碼頭邊（旁邊就是水）
+    if (L === 'port') {
+      const wet = D4.find(([a, b]) => G_(c + a, r + b) === GROUND.water);
+      if (wet && t !== GROUND.road) {
+        const [a, b] = wet;
+        if (h < 0.035) put('mast', c, r, yawTo(a, b), u, -a * 0.15, -b * 0.15);
+        else if ((c + r) % 2 === 0) put('bollard', c, r, 0, 0, a * 0.36, b * 0.36);
+        continue;
+      }
+      if (h < 0.025 && nearKind(c, r, 2, PORTK)) {
+        for (let k = 0; k < 2 + Math.floor(u * 2); k++) out.push({ type: 'drum', x: wx(c) + (hash(c, r, 30 + k) - 0.5) * 0.6, z: wz(r) + (hash(c, r, 40 + k) - 0.5) * 0.6, yaw: 0, u: hash(c, r, 50 + k) });
+        used.add(r * W + c);
+        continue;
+      }
+    }
+    if (L === 'canyon') {
+      if (nearKind(c, r, 4, CAMP)) {
+        if (h < 0.06) { for (let k = 0; k < 2 + Math.floor(u * 2); k++) out.push({ type: 'drum', x: wx(c) + (hash(c, r, 30 + k) - 0.5) * 0.6, z: wz(r) + (hash(c, r, 40 + k) - 0.5) * 0.6, yaw: 0, u: hash(c, r, 50 + k) * 0.5 }); used.add(r * W + c); }
+        else if (h < 0.1) put('cart', c, r, Math.floor(u * 2) * Math.PI / 2, u);
+        else if (h < 0.13) { for (let k = 0; k < 2; k++) out.push({ type: 'crate', x: wx(c) + (hash(c, r, 60 + k) - 0.5) * 0.6, z: wz(r) + (hash(c, r, 70 + k) - 0.5) * 0.6, yaw: hash(c, r, 80 + k) * 3, u: hash(c, r, 90 + k) }); used.add(r * W + c); }
+        continue;
+      }
+      if (t === GROUND.rock && h < 0.006) put('cactus', c, r, u * 6, u);
+      continue;
+    }
+    if (L === 'forest') {
+      if (h < 0.12 && nearKind(c, r, 3, MILL)) { put('logpile', c, r, Math.floor(u * 2) * Math.PI / 2, u); continue; }
+      if (t === GROUND.forest || t === GROUND.park) {
+        if (h < 0.022) put('log', c, r, u * 6, u);
+        else if (h < 0.055) put('stump', c, r, 0, u, (u - 0.5) * 0.4, (hash(c, r, 24) - 0.5) * 0.4);
+      }
+      continue;
+    }
+    if (L === 'buried') {
+      if (t === GROUND.sand && h < 0.02) put('drift', c, r, u * 3, u);
+      else if ((t === GROUND.road || t === GROUND.sand) && h < 0.024) put('sunk', c, r, Math.floor(u * 2) * Math.PI / 2 + (hash(c, r, 25) - 0.5) * 0.6, u);
+      continue;
+    }
+    if (L === 'outskirts' && t === GROUND.sand) {
+      if (h < 0.007) put('cactus', c, r, u * 6, u);
+      else if (h < 0.014) put('drift', c, r, u * 3, u);
+    }
+  }
 }
 
 // ---------- 作戰區域外面：便宜的方塊城市 ----------
@@ -250,8 +361,9 @@ const ZC = { container: 0x7a5a48, downtown: 0x9a8a6a, midtown: 0x7c8590, residen
   thicket: 0x34502a, rubble: 0x8a7a62, wreck: 0x8a7a62, pylon: 0x6a4a9a, kiosk: 0x9a9a8a, barrier: 0x9a968c, crane: 0xc08a30 };
 function decor(M, outside) {
   if (HEADLESS) return [];
-  const { W, H } = M, boxes = [];
+  const { W, H } = M, boxes = [], glows = [], night = M.layout === 'strip';
   const box = (x, y, z, sx, sy, sz, c) => boxes.push([x, y, z, sx, sy, sz, c]);
+  const glow = (x, y, z, sx, sy, sz, c, k = 1) => glows.push([x, y, z, sx, sy, sz, c, k]);   // 發光的（2026-12-07）：夜裡的窗帶、霓虹、吊車頂的紅燈
   for (const { E, kind } of outside) {
     const [c, r, w, h, f] = E, x = c + w / 2 - W / 2, z = r + h / 2 - H / 2;
     if (kind === 'highway') {
@@ -269,6 +381,16 @@ function decor(M, outside) {
     box(x, hgt / 2, z, w, hgt, h, col);
     box(x, hgt + 0.04, z, w - 0.3, 0.08, h - 0.3, 0x4a4844);                          // 屋頂
     for (let k = 0; k < f2; k++) if (kind !== 'industrial' || k === 0) box(x, k + 0.55, z, w + 0.04, 0.32, h + 0.04, k === 0 ? 0x2a2e34 : 0x30363e);   // 每層一圈窗帶
+    // 夜裡（賭城大道）：賭場、度假村、霓虹塔每隔一層一圈霓虹；其他的建築有些樓層亮燈（窗帶換成暖色的光）
+    if (night) {
+      const neon = kind === 'casino' || kind === 'resort' || kind === 'pylon', nc = [0xff3cb4, 0x38e0ff, 0x8a5cff, 0xffd040][Math.floor(hash(c, r, 31) * 4)];
+      for (let k = 0; k < f2; k++) {
+        if (neon && k % 2 === 1) glow(x, k + 0.92, z, w + 0.08, 0.05, h + 0.08, nc, 1.2);
+        else if (!neon && hash(c + k, r, 32) < 0.3) glow(x, k + 0.55, z, w + 0.05, 0.2, h + 0.05, 0xffc070, 0.35);
+      }
+      if (neon) glow(x, hgt + 0.12, z, w - 0.2, 0.06, h - 0.2, nc, 1.4);
+    }
+    if (kind === 'crane') glow(x, hgt + 0.2, z, 0.12, 0.12, 0.12, 0xff2010, 1.5);   // 吊車頂：紅色的航空警示燈
   }
   // 水面（河岸、港區，2026-12-07）：水的格子在遊戲裡是懸空 'v'（地板挖掉）→ 下面鋪一層水；一列一列合併成長條
   //   橋（路的格子旁邊就是水）和碼頭邊：一道矮護欄（只是外觀，水本來就走不過去）
@@ -293,7 +415,14 @@ function decor(M, outside) {
   mesh.count = boxes.length;
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.computeBoundingSphere();
-  return [mesh, ...wildDecor(M)];
+  const out = [mesh, ...wildDecor(M)];
+  if (glows.length) {   // 一個 InstancedMesh（一次繪圖）；顏色超過白 → 泛光（post.js）
+    const gm = new THREE.InstancedMesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), glows.length);
+    glows.forEach(([x, y, z, sx, sy, sz, c, k], i) => { m4.makeScale(sx, sy, sz).setPosition(x, y, z); gm.setMatrixAt(i, m4); gm.setColorAt(i, col.setHex(c).multiplyScalar(k * 1.6 * GFX.hdr)); });
+    gm.computeBoundingSphere();
+    out.push(gm);
+  }
+  return out;
 }
 
 // ---------- 懸崖、密林（2026-12-07，峽谷、林道）----------
