@@ -1,19 +1,24 @@
 // ---------- 難度額度（2026-12-07，使用者的想法）：每場作戰有自己的額度，額度決定補給點和信標 ----------
 // 額度的單位 = 預期讓玩家失去的耐久（%，以出擊時的總耐久為 100）
 //   每個目標 = KIND_K[目標種類] × 這個目標分波一輪的兵種權重加總（THREAT）；最後一個目標再加王牌（THREAT.ace × 台數）
-//   THREAT：模擬（tools/sim/theseus.mjs --calib → tools/sim/calib.mjs，3 個種子 × 16 輪、240 個目標）量到的「生出來一台平均讓玩家失去多少耐久」
+//   THREAT：模擬（node tools/sim/calib.mjs --run --write，日期和樣本數在 CALIB）量到的「生出來一台平均讓玩家失去多少耐久」
 //   KIND_K：同一份資料，每種目標實際失去的 ÷ 一輪分波的權重加總（含增援循環、固定目標、砲塔、指揮所、信標那一批）
 //   模擬的駕駛比真人笨 → 這些數字大概偏高；真人玩過覺得太鬆就整體調 BUDGET.scale
 // 額度 → 資源（aidOf）：
 //   補給點：每 BUDGET.supplyPer 點一個（BUDGET.supplies 之間），地圖上的候選點照順序挑
 //   信標：一定有一個；額度超過 BUDGET.safe 的部分要靠信標補回來 → 修復量跟著加；一個信標修不夠（超過 BUDGET.second）而且有兩個以上的空檔 → 兩個信標
+// 下面 @calib 兩行之間是 tools/sim/calib.mjs --write 自動寫的（手改會被下一次校正蓋掉；樣本不夠的兵種保留舊值）
+// 新增兵種 / 菁英怪之後：theseus.mjs --test 會提醒「沒有權重」→ 跑 node tools/sim/calib.mjs --run --write
+// @calib-begin
 export const THREAT = {
-  jeep: 0.4, ifv: 0.31, atgm: 0.36, tank: 0.85, 'gun*': 2.44, gunship: 2.57, skull: 1.26, mortar: 0.5, spotter: 0.3,
-  brawler: 0.68, charger: 0.35, bomber: 0.65, stick: 0.6, scout: 0.4, trooper: 0.4, marksman: 0.6,
-  'rocket*': 1.12, 'blade*': 1.0, 'rifle*': 1.0, turret: 1.48, fortress: 5.74, ace: 10.4,
+  jeep: 0.36, ifv: 0.31, atgm: 0.35, tank: 0.99, 'gun*': 2.16, gunship: 2.57, skull: 1.54, mortar: 0.5, spotter: 0.3,
+  brawler: 0.55, charger: 0.31, bomber: 0.51, stick: 0.6, scout: 0.4, trooper: 0.4, marksman: 0.6, 'rocket*': 1.12,
+  'blade*': 1, 'rifle*': 1, turret: 1.48, fortress: 6.89, ace: 10.62,
 };
-const DEF_W = 0.6;   // 沒量到的兵種
-export const KIND_K = { capture: 2.69, destroy: 3.36, garrison: 3.62, convoy: 0.92 };
+export const KIND_K = { capture: 2.65, destroy: 4.03, garrison: 3.91, convoy: 1.19 };
+export const CALIB = { date: '2026-12-07', objectives: 240, guessed: ['mortar', 'spotter', 'stick', 'scout', 'trooper', 'marksman', 'blade*', 'rifle*'] };
+// @calib-end
+const DEF_W = 0.6;   // 沒有權重的兵種（--test 會擋下來，不會默默用這個）
 export const BUDGET = {
   scale: 1,              // 整體倍率（真人試玩後調）
   safe: 20,              // 不靠修復能吃下的損傷（%；過半擊毀 = 50，模擬的實際損傷常比額度高，留多一點餘裕）

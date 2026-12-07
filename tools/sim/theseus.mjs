@@ -171,6 +171,11 @@ async function rulesTest() {
       const lo = aidOf(30, 3), mid = aidOf(45, 3), hi = aidOf(100, 3), two = aidOf(100, 2);
       check('難度額度：每組作戰都有額度、補給點、至少一個信標；平均額度逐場往上', !avg.bad && avg.every((v, i) => !i || v > avg[i - 1]), avg.map(v => v.toFixed(0)).join(' → '));
       check('額度越高補給點越多、修越多；超過門檻有兩個空檔就給兩個信標，只有一個空檔就修多一點', hi.supplies > lo.supplies && mid.beacons[0] > lo.beacons[0] && hi.beacons.length === 2 && two.beacons.length === 1 && two.beacons[0] > mid.beacons[0] && hi.gaps.join() === '0,1' && lo.gaps.join() === '1', JSON.stringify({ lo, mid, hi, two })); }
+    // 校正機制（budget.js @calib，tools/sim/calib.mjs）：作戰裡會出現的每個兵種都要有權重；新加的兵種 / 菁英怪 → 這裡擋下來，提醒重跑校正
+    { const { THREAT } = await import('../../src/budget.js'), keys = new Set(['ace', 'turret', 'fortress']);
+      for (let op = 1; op <= 4; op++) for (let k = 0; k < 60; k++) { const Q = T.newRun(); Q.stage = op; for (const x of T.choices(Q)) for (const w of x.waves) for (const g of w.groups) for (const u of g.units) keys.add(typeof u === 'string' ? u : u?.id ?? u?.name); }
+      const miss = [...keys].filter(k => THREAT[k] == null);
+      check('難度額度：作戰會出現的兵種都有權重（沒有 → node tools/sim/calib.mjs --run --write）', !miss.length, miss.length ? `沒有權重：${miss.join('、')}` : `${keys.size} 種`); }
     // 目標 × 骨架的權重：× 的很少出現但不是不會
     let conv = 0, convCore = 0, cap = 0; for (let k = 0; k < 4000; k++) { const L = T.pickKinds('core', 1); if (L[0] === 'convoy') convCore++; if (T.pickKinds('river', 1)[0] === 'convoy') conv++; if (T.pickKinds('oldtown', 1)[0] === 'capture') cap++; }
     check('目標照地圖加權但不禁止（市中心的車隊、舊城的據點很少）', convCore > 0 && convCore < conv / 3 && cap > 0 && cap < 400, `市中心車隊 ${convCore}、河岸車隊 ${conv}、舊城據點 ${cap}（各 4000 次）`);
