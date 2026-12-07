@@ -673,7 +673,9 @@ function updatePunch(m, dt) {
 // ---------- 命中 ----------
 // 火花依剋制關係：被裝甲擋下 = 藍白、剋制 = 更多更大
 function impact(s, o, nx, nz, dmg, forced, struck = null) {
+  const W = WEAPONS[s.wid]; HIT.pen = W?.pen ?? 0; HIT.veh = W?.vsVeh ?? 1;   // 只有直接命中帶穿甲 / 反戰車（parts.js ROLE_OF）
   const r = att(s.owner, s.wid, () => hitMech(o, dmg, nx, nz, s.kb, s.type, forced, s.power ?? dmg, false, struck));
+  HIT.pen = 0; HIT.veh = 1;
   const p = (s.heavy ? 2 : 1) * (r && r.eff > 1 ? 1.4 : 1);
   hitSparks(s.x, s.y, s.z, -nx, -nz, p, r && r.eff < 1);
   if (s.type === 'energy') sparks(s.x, s.y, s.z, 0x60e0ff, 6, -nx, -nz);

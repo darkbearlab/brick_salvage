@@ -10,6 +10,19 @@
 import { CHIPS, DEVICES, techWeight } from './tech.js';
 import { GRUNT_BODIES } from './gruntbodies.js';
 
+// 對什麼目標（2026-12-08 方案 A：照理想目標分，跟傷害屬性 / 攻擊方式分開）：只對載具（戰車、吉普、步兵戰車、飛彈車）有作用
+//   pen 穿甲：正面 / 側面的減傷少多少（正面 ×0.6、pen 0.7 → ×0.88）；vsVeh：直接命中載具的傷害倍率（mech.js hitMech 的 HIT）
+//   高爆只是標籤：本來就有爆風，打一群 / 建築好用、打戰車正面吃滿減傷
+export const ROLES = {
+  ap: { name: '穿甲', css: '#d8e0ea', tip: '打戰車：正面、側面裝甲的減傷大幅降低' },
+  at: { name: '反戰車', css: '#ff6a6a', tip: '打戰車：直接命中傷害加成' },
+  he: { name: '高爆', css: '#ffb050', tip: '爆風打一群、打建築；打戰車正面吃滿減傷' },
+};
+export const ROLE_OF = {
+  sniper: { role: 'ap', pen: 0.7 }, autocannon: { role: 'ap', pen: 0.35 },
+  rocket: { role: 'at', pen: 0.5, vsVeh: 1.25 }, vmissile: { role: 'at', vsVeh: 1.3 },
+  cannon: { role: 'he' }, missile: { role: 'he' }, split: { role: 'he' }, glauncher: { role: 'he' }, mortar: { role: 'he' }, howitzer: { role: 'he' }, demo: { role: 'he' },
+};
 export const DMG_TYPES = {
   kinetic: { name: '動能', css: '#e8d070', hex: 0xe8d070 },
   chemical: { name: '化學', css: '#ff8a40', hex: 0xff8a40 },
@@ -245,6 +258,7 @@ const HIT_PROF = {
   napalm: { ground: 1 }, acid: { ground: 1 }, glauncher: { ground: 0.5 }, mortar: { ground: 0.5 }, howitzer: { ground: 0.5 }, demo: { ground: 0.5 },
 };
 for (const k in WEAPONS) WEAPONS[k].hit = HIT_PROF[k.replace(/_l$/, '')] ?? {};
+for (const k in ROLE_OF) if (WEAPONS[k]) Object.assign(WEAPONS[k], ROLE_OF[k]);   // 只標玩家那把（low / _l 版本已經複製過了，不帶標籤）
 // ---------- 平衡實驗開關（預設 = 現在的玩法） ----------
 // tools/sim 的 --patch 檔可以改這些、也可以直接改 WEAPONS 的數值，拿來先模擬再決定要不要正式改
 //   staggerAccum：true = 失衡改成累積制（短時間內的威力加總超過腳的門檻才失衡，累積值每秒消退 門檻 × staggerDecay）

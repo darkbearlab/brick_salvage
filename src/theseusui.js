@@ -2,7 +2,7 @@
 // 一個面板三步：loot 收穫（換裝、放庫存，沒拿的會拆掉）→ prep 整備（修理、補彈藥、庫存）→ pick 選下一場的對手
 //   左：身上的部位；中：這個部位可以做什麼；右：整台的數值、庫存、廢料、下一步
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
-import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
+import { ARMORS, DMG_TYPES, ROLES, WEAPONS, computeSpec, gruntOf } from './parts.js';
 import { TH_TERRAINS, thMapDef, theseusMap } from './blockgen.js';
 import { CITY_LIKE, LAYOUT_NAMES, layoutOf } from './citygen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
@@ -47,6 +47,7 @@ function lines(it) {
   if (it.a != null) out.push(`彈藥 ${pc(it.a)}`);
   out.push(`<span class="tag" style="--c:${ARMORS[it.armor].css}">${ARMORS[it.armor].name}</span>`);
   if (T.isWeapon(it)) out.push(`<span class="tag" style="--c:${DMG_TYPES[D.type].css}">${DMG_TYPES[D.type].name}</span>`);
+  if (T.isWeapon(it) && D.role) out.push(`<span class="tag" style="--c:${ROLES[D.role].css}" title="${ROLES[D.role].tip}">${ROLES[D.role].name}</span> ${ROLES[D.role].tip}`);   // 對什麼目標（parts.js ROLES）
   if (it.kind === 'arm') out.push(`武器負重 ${D.load}`, `瞄準轉速 ${D.aim.turn}・往外 ${D.aim.out}°・往內 ${D.aim.in}°`);
   if (it.kind === 'torso') out.push(`轉速 ${D.turn}・背部負重 ${D.backLoad}`);
   if (it.kind === 'legs') out.push(`極速 ${D.vmax}・加速 ${D.acc}・剎車 ${D.brake}・滑行 ${D.glide.speed}・負重 ${D.maxLoad}`);

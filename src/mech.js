@@ -537,7 +537,7 @@ const HIT_TABLE = {
 };
 const TORSO_MUL = { front: 0.6, side: 0.85, rear: 1.35 };
 // 從上面打下來（weapons.js 命中前設 HIT.top）：垂直飛彈直接命中、曲射彈落在車身上 → 載具吃頂部裝甲（2026-12-08：現實的戰車頂部最薄）
-export const HIT = { top: false };
+export const HIT = { top: false, pen: 0, veh: 1 };   // pen / veh：這發的穿甲、對載具倍率（parts.js ROLE_OF；weapons.js impact 設）
 const TOP_MUL = 1.35;
 function pickPart(m, dir, right) {
   const T = HIT_TABLE[dir], near = right ? 'R' : 'L';
@@ -626,9 +626,11 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
     if (Math.random() < 0.15) mul *= 2;
   } else if (m.vehicle && !forced) {
     mul = TORSO_MUL[hdir];
+    if (mul < 1) mul += (1 - mul) * HIT.pen;   // 穿甲：正面 / 側面的減傷少一截
     if (hdir === 'rear' && Math.random() < 0.15) mul *= 2;
     if (hdir !== 'front' && !m.immobile && Math.random() < 0.3 && (m.trackHp -= dmg) <= 0) { m.immobile = true; smoke(m.x, 0.5, m.z, 8, 1.4, 0x55585f); sparks(m.x, 0.4, m.z, 0xffc070, 12, dx, dz); if (CL.on) log('break', { tgt: m.id, part: 'tracks', ...srcOf() }); }
   }
+  if (m.vehicle) mul *= HIT.veh;   // 反戰車：直接命中載具加成
   const eff = EFFECT[type][m.parts[part].armor] ?? 1;
   m.vx += dx * kb; m.vz += dz * kb;
   // 反應裝甲：每個部位每 8 秒，第一次被打中傷害減半

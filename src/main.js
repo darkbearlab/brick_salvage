@@ -40,7 +40,7 @@ import { CHIPS, DEVICES, hasChip, smokeHides, techName } from './tech.js';
 import { clearDevices, deviceReady, updateDeviceCd, updateDevices, useDevice } from './devices.js';
 import { clearStatus, updateStatus } from './status.js';
 import { closeReasm, openReasm, reasmActive, renderReasm, updateReasm } from './reasm.js';
-import { ARMORS, BAL, DMG_TYPES, ELITES, ENEMY_PRESETS, NEW_ACES, GRUNTS, GRUNTS_LOW, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, SQUADS, WEAPONS, gruntOf, loadLoadout, randomGrunt, randomLoadout, canEnter, pickEntry, REINFORCE_ENTRIES } from './parts.js';
+import { ARMORS, BAL, DMG_TYPES, ROLES, ELITES, ENEMY_PRESETS, NEW_ACES, GRUNTS, GRUNTS_LOW, LEGS, SLOTS, SLOT_KEYS, SLOT_NAMES, SQUADS, WEAPONS, gruntOf, loadLoadout, randomGrunt, randomLoadout, canEnter, pickEntry, REINFORCE_ENTRIES } from './parts.js';
 import { clearPickups, pickups, restorePickups, spawnPickup, stashPickups, updatePickups } from './pickups.js';
 import { drawFcs, drawSensors, sensorView, sensors, setSensorsVisible, updateSensors } from './sensors.js';
 import { closeGarage, garage, openGarage } from './garage.js';
@@ -1094,7 +1094,7 @@ function updateExplore(dt) {
   updatePickups(dt, player, takePickup, canTake);
 }
 // ---------- 互動：箱子、武器、傳送門 ----------
-const weaponLine = id => { const W = WEAPONS[id]; const tg = `<span class="wt" style="--c:${DMG_TYPES[W.type].css}">${DMG_TYPES[W.type].name}</span>`;
+const weaponLine = id => { const W = WEAPONS[id]; const tg = `<span class="wt" style="--c:${DMG_TYPES[W.type].css}">${DMG_TYPES[W.type].name}</span>` + (W.role ? ` <span class="wt" style="--c:${ROLES[W.role].css}">${ROLES[W.role].name}</span>` : '');
   if (W.desc) return `${tg} 手臂・${W.name}：${W.desc}・${W.info}・重量 ${W.weight}`;
   if (W.kind === 'flame') return `${tg} 手臂・火焰噴射：${W.range} 格內扇形、穿透、疊燃燒・燃料 ${W.ammo}・重量 ${W.weight}`;
   if (W.kind === 'napalm') return `${tg} 背部・燒夷彈：拋到游標、留下 ${W.zoneT} 秒火海・彈藥 ${W.ammo}・重量 ${W.weight}`;
