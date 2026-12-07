@@ -94,6 +94,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
     grunt: opts.grunt ? { hp: P.hp * gruntHpK(P) } : null });
   e.diff = opts.grunt && (AI_TUNE.gruntErrK !== 1 || AI_TUNE.gruntRestK !== 1 || P.errK) ? { ...D, err: D.err * AI_TUNE.gruntErrK * (P.errK ?? 1), rest: D.rest * AI_TUNE.gruntRestK } : D;   // errK：戰鬥載具準度差一點（parts.js VEHICLE_GRUNTS）
   e.dmgMul = D.dmg * (opts.grunt ? AI_TUNE.gruntDmgK : 1);
+  e.leadK = P.leadK ?? 1;   // 預判倍率（戰車 0.5：會動的玩家打不到，parts.js HEAVY_GRUNTS）
   e.seed = Math.random() * 10;
   e.guns = makeGuns(P);
   e.preset = P;
@@ -464,7 +465,7 @@ export function updateEnemy(e, dt, player) {
   e.drive = { mx, mz };
 
   // 瞄準：稍微預判
-  const lead = AI_TUNE.leadReal ? dist / shotSpeedOf(e) : dist / 18 * 0.5;
+  const lead = (AI_TUNE.leadReal ? dist / shotSpeedOf(e) : dist / 18 * 0.5) * (e.leadK ?? 1);
   e.aimYaw = !los && W?.emerge ? Math.atan2(W.emerge.x - e.x, W.emerge.z - e.z) : K ? (K.free ? Math.atan2(e.drive?.mx || Math.sin(e.torsoYaw), e.drive?.mz || Math.cos(e.torsoYaw)) : Math.atan2(K.x - e.x, K.z - e.z)) : Math.atan2(player.x + player.vx * lead - e.x, player.z + player.vz * lead - e.z) + Math.sin(G.now * 1.7 + e.seed) * DF.err;   // 看不到：預瞄記憶裡的位置
   if (blindAt) e.aimYaw = Math.atan2(blindAt.x - e.x, blindAt.z - e.z);
   const canShoot = los && player.alive && !AI.passive;

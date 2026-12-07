@@ -336,9 +336,10 @@ for (const [k, B] of Object.entries(GRUNT_BODIES)) { const G = GRUNTS[k] ?? GRUN
 // 新數值才有的敵人（heavy.js 套用時放進 GRUNTS_LOW / GRUNTS / SQUADS，還原時拿掉；REALISM_REPORT 第四輪）
 //   tank 戰車：履帶、重軀幹（炮塔轉得慢）、主砲（全威力加農砲）；vehicle：裝甲照車身方向（正面 ×0.6、背面 ×1.35，背面偶爾打到彈藥艙 ×2）、
 //     側面 / 背面的命中有機會打斷履帶 → 不能動但炮塔照打；體型比雜魚大（gscale）；停下來會把車身轉向上半身（正面裝甲朝敵）
+//     2026-12-07 加農砲不動、改平台：leadK 0.5 預判只算一半（持續橫移 / 滑行的玩家砲彈落後面）、turretTurn 1.0 炮塔每秒 1 弧度（原本重裝軀幹 3.6；貼近繞圈甩得掉）
 //   spotter 偵察無人機：旋停機外型、沒有武器、站遠（16 格）看著目標 → 迫擊砲的觀測者；先打掉它迫擊砲就瞎了
 export const HEAVY_GRUNTS = {
-  tank: { name: '戰車', faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: null, armR: null, backL: null, backR: 'cannon', hp: 300, vehicle: true, gscale: 1.15, speedMul: 0.85, body: GRUNT_BODIES.tank },
+  tank: { name: '戰車', faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: null, armR: null, backL: null, backR: 'cannon', hp: 300, vehicle: true, gscale: 1.15, speedMul: 0.85, leadK: 0.5, turretTurn: 1.0, body: GRUNT_BODIES.tank },
   spotter: { name: '偵察無人機', faction: 'base', head: 'hunter', core: 'light', legs: 'hover', armL: null, armR: null, backL: null, backR: null, hp: 45, fly: true, quad: true, scout: true },
 };
 // 戰鬥載具（2026-12-06，拼裝連戰：heavy.js applySwarm → applyVehicles 放進 GRUNTS_LOW、小隊裡的巡邏兵 / 機砲兵 / 射手換成這些）

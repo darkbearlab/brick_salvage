@@ -72,6 +72,7 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   }
   const shieldSlot = ['armL', 'armR'].find(s => loadout[s] && WEAPONS[loadout[s]].kind === 'shield');
   if (grunt && shieldSlot) { spec.turn *= 0.35; spec.legTurn *= 0.5; }   // 盾兵：轉得非常慢 → 繞背打得到
+  if (grunt && loadout.turretTurn) spec.turn = loadout.turretTurn;   // 戰車炮塔轉速（弧度 / 秒，parts.js HEAVY_GRUNTS）
   const M = buildMechModel(loadout, colors, !grunt);
   const k = grunt ? (loadout.gscale ?? GRUNT_SCALE) : E?.scale ?? 1;   // gscale：比較大台的雜魚（戰車）
   M.root.scale.setScalar(k);
