@@ -150,6 +150,7 @@ const RECIPES = {
     events: [[o => EV.gust(o, 1.5), 5, 12], [EV.groan, 18, 40], [EV.creak, 12, 30], [EV.pebbles, 10, 25]],
   },
 };
+RECIPES.grove = RECIPES.forest;   // 林地（2026-12-07）跟林道同一套環境音
 
 function build(key) {
   const ctx = actx(), B = buses();

@@ -10,7 +10,7 @@
 // 特殊雜魚（parts.js GRUNTS_LOW 的 bomber / charger / fly / swarm）：自爆、衝鋒、旋停、蟲群，見下面各自的函式
 import * as THREE from 'three';
 import { G, HEADLESS, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
-import { isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
+import { foliageHides, isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
 import { headStats } from './sensors.js';
 import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, canBoost, glideSpeed, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
 import { LOB_G, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
@@ -253,7 +253,7 @@ export function updateEnemy(e, dt, player) {
   const dx = player.x - e.x, dz = player.z - e.z, dist = Math.hypot(dx, dz) || 1;
   const nx = dx / dist, nz = dz / dist;
   const rayOk = rayBlock(e.x, e.z, nx, nz, dist) >= dist - 0.9;
-  const los = rayOk && !smokeHides(e.x, e.z, player.x, player.z);   // 煙霧彈：看不穿（3.5 格內貼身看得到）
+  const los = rayOk && !smokeHides(e.x, e.z, player.x, player.z) && !foliageHides(e, player);   // 煙霧彈：看不穿（3.5 格內貼身看得到）；林緣也是（arena.js FOLIAGE）
   // 盲射（2026-11-28）：只被煙擋住（沒有牆）、6 秒內看過 → 往最後看到的位置附近打（有範圍的武器優先、精準武器不打）
   if (los) { A.seenT = G.now; A.seenAt = { x: player.x, z: player.z }; }
   const blindAt = !los && rayOk && player.alive && !AI.passive && A.seenAt && G.now - (A.seenT ?? -99) < 6 && dist < 30
@@ -867,7 +867,7 @@ function lobClear(e, d, tx, tz) {
 // ---------- 新數值的王牌戰術（AI_TUNE.ace） ----------
 // 敵對、活著、在場上的
 const hostilesOf = e => mechs.filter(o => o !== e && o.alive && !o.drop && o.team !== e.team && o.team !== 'none' && !o.dormant);
-const sees = (e, o) => { const dx = o.x - e.x, dz = o.z - e.z, d = Math.hypot(dx, dz) || 1; return rayBlock(e.x, e.z, dx / d, dz / d, d) >= d - o.r - 0.5 && !smokeHides(e.x, e.z, o.x, o.z); };
+const sees = (e, o) => { const dx = o.x - e.x, dz = o.z - e.z, d = Math.hypot(dx, dz) || 1; return rayBlock(e.x, e.z, dx / d, dz / d, d) >= d - o.r - 0.5 && !smokeHides(e.x, e.z, o.x, o.z) && !foliageHides(e, o); };
 // 挑目標（每 0.35 秒）：近的、看得到的、快死的優先；近戰型避開擠在一起的（不衝進一群裡）；現在的目標有 3 格優勢
 function aceTarget(e, cur, dt) {
   const A = e.ai;

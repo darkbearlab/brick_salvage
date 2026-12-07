@@ -40,6 +40,7 @@ export function cityGameMap(seed = 1) {
     buildings: inside.map(o => o.E), scenery: outside,
     clutter: cityClutter(M),
   };
+  if (M.layout === 'grove') { map.foliage = new Uint8Array(W * H); for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (M.ground[r][c] === GROUND.forest) map.foliage[r * W + c] = 1; }   // 林緣擋 AI 視線（arena.js foliageHides）
   map.floorH = (c, r) => FLOOR_H[M.ground[r]?.[c]] ?? -0.05;
   map.paintFloor = (x2, PX) => paintFloor(M, x2, PX);
   map.decor = () => decor(M, outside);
@@ -83,7 +84,7 @@ const FLOOR_H = {
 
 // ---------- 地板貼圖 ----------
 function paintFloor(M, g, PX) {
-  const { W, H } = M, q = PX / 14, wild = M.layout === 'canyon' || M.layout === 'forest';
+  const { W, H } = M, q = PX / 14, wild = M.layout === 'canyon' || M.layout === 'forest' || M.layout === 'grove';
   const isRoad = (c, r) => M.ground[r]?.[c] === GROUND.road;
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
     const t = M.ground[r][c], x = c * PX, y = r * PX, u = hash(c, r), v = hash(c, r, 1);
@@ -338,7 +339,7 @@ function dressing(M, out, near) {
       if (t === GROUND.rock && h < 0.006) put('cactus', c, r, u * 6, u);
       continue;
     }
-    if (L === 'forest') {
+    if (L === 'forest' || L === 'grove') {
       if (h < 0.12 && nearKind(c, r, 3, MILL)) { put('logpile', c, r, Math.floor(u * 2) * Math.PI / 2, u); continue; }
       if (t === GROUND.forest || t === GROUND.park) {
         if (h < 0.022) put('log', c, r, u * 6, u);

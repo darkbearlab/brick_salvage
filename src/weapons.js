@@ -196,6 +196,7 @@ const partOf = (o, dx, dz, prof) => geo(o) ? samplePart(o, dx, dz, prof) : null;
 
 function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
   const enemy = !m.isPlayer;
+  m.firedAt = G.now;   // 林緣裡開火會暴露位置（arena.js foliageHides）
   const mz = muzzleOf(m, slot), f = armFacing(m, slot), base = Math.atan2(f.x, f.z);   // f = 這把武器指的方向（會自己瞄準的手臂 = 手臂的方向，其他 = 上半身正前方）
   const spreadK = m.spec.spreadMul * (m.parts.head.broken ? 2.5 : 1) * chipSpreadK(m) * burnSpreadK(m, slot);   // 那個掛點燒起來散布變大
   if (d.kind === 'saber') { startSwing(m, slot, d); return; }

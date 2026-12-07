@@ -13,7 +13,7 @@ import { updateTacView } from './tacview.js';
 import { HEAVY, applyHeavy, applySwarm, clearHeavy, packUnits } from './heavy.js';
 import { flowDist, flyDist, updateFlow } from './pathing.js';
 import { FEEL, feelLand, lagPoint, stepFeel } from './feel.js';
-import { landCrack, scatterClutter, updateClutter } from './clutter.js';
+import { fadeTrees, landCrack, scatterClutter, updateClutter } from './clutter.js';
 import { updateCockpit } from './cockpit.js';
 import { drawLockHud } from './hudlock.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
@@ -2224,6 +2224,7 @@ function step(t) {
   const seeMe = playing && !watching && (player.alive || shoulder) && !garage.open;
   const see = shoulder && kc && !introK ? killCam : player;   // 越肩的擊墜特寫：看得到被擊毀的那台
   fadeBlocks(seeMe ? occluders(see.x, see.z, camera.position) : NO_FADE, raw);
+  fadeTrees(see.x, see.z, camera.position, raw, seeMe);   // 擋鏡頭的樹壓矮（林地的林緣）
   cutU.cutOn.value = seeMe ? 1 : 0; cutU.cutA.value.copy(camera.position); cutU.cutB.value.set(see.x, 1.2, see.z);   // 建築：鏡頭到機體那條線周圍鏤空（fog.js）
   const mm = $('minimap'), mmBig = mm.classList.contains('big'), mmKey = mm.classList.contains('hidden') ? 'off' : `${view.yaw}|${mm.offsetWidth}|${innerWidth}|${mmBig}`;
   if (minimapYaw !== mmKey) {   // 小地圖跟著轉（上方 = 鏡頭正前方）；指北針貼在小地圖的框上、指著北邊；按住 Tab 的整張地圖：北方朝上、放大 3 倍

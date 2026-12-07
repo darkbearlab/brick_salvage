@@ -23,6 +23,7 @@ export const SURF = {
 export let W = 64, H = 48, grid = [], mapId = '', layerNo = 0;
 // 地形版本：建築倒塌 / 蓋回來就 +1（pathing.js 的流場看到版本變了才重算，不用每 0.6 秒強制重算）
 export let gridVer = 0;
+export let foliage = null;   // 林緣遮罩（見下面「林緣」那段）
 export const bumpGrid = () => { gridVer++; };
 export const SINK = 5;   // 下面那層畫在多低的地方（往下看的高度感）
 // 競技場：64 × 48，兩片泥地對中心點對稱（建築另外蓋，見 buildings.js）
@@ -86,6 +87,7 @@ export function loadMap(map) { loadLayers({ ...map, layers: [{ grid: map.grid }]
 export function loadLayers(map) {
   disposeLayers();
   W = map.W; H = map.H; mapId = map.id;
+  foliage = map.foliage ?? null;   // 林緣（林地）：cityart.js 給的遮罩
   G.lockK = map.layout === 'buried' ? 0.6 : 1;   // 沙塵暴（沙埋廢城）：雙方的鎖定距離 ×0.6（2026-12-07 任務提案第 10 節；sensors.js headStats）
   map.layers.forEach((L, k) => built.push(buildLayer(map, L, k)));
   setLayer(0);
@@ -329,6 +331,25 @@ export function rayBlock(ox, oz, dx, dz, max, y = SIGHT_Y, dy = 0) {
     return t;
   }
   return max;
+}
+
+// ---------- 林緣（2026-12-07 林地 grove，docs/FOREST_GROVES_PROPOSAL.md 方案 B）----------
+// 林緣（GROUND.forest 的格子）擋 AI 的視線、不擋子彈和走路（像煙霧彈）：
+//   視線在林緣裡走過 FOLIAGE.len 格以上 = 看不到；FOLIAGE.near 格內貼身看得到；目標開火後 FOLIAGE.reveal 秒內看得到（槍口焰）
+//   看不到但沒有牆 → ai.js 的盲射照樣往最後看到的地方打
+export const FOLIAGE = { len: 3, near: 4, reveal: 2 };
+export function foliageLen(x1, z1, x2, z2) {
+  if (!foliage) return 0;
+  const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz), n = Math.ceil(L / 0.5);
+  let k = 0;
+  for (let i = 1; i < n; i++) { const t = i / n, c = tileC(x1 + dx * t), r = tileR(z1 + dz * t); if (c >= 0 && r >= 0 && c < W && r < H && foliage[r * W + c]) k++; }
+  return k * L / n;
+}
+export function foliageHides(e, o) {
+  if (!foliage) return false;
+  const d = Math.hypot(o.x - e.x, o.z - e.z);
+  if (d <= FOLIAGE.near || G.now - (o.firedAt ?? -99) < FOLIAGE.reveal) return false;
+  return foliageLen(e.x, e.z, o.x, o.z) >= FOLIAGE.len;
 }
 
 // 走路用的射線：岩壁、建築、懸空都算擋住（敵機避障用；子彈用 rayBlock）

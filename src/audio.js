@@ -91,6 +91,7 @@ const ENVS = {
   buried: { ir: 0.8, dark: 0.7, wet: 0.14, echo: [0.26, 0.12, 0.05] },
   canyon: { ir: 2.3, dark: 0.55, wet: 0.3, echo: [0.55, 0.4, 0.32] },
   forest: { ir: 1.0, dark: 0.75, wet: 0.26, echo: [0.15, 0.1, 0.04] },
+  grove: { ir: 1.0, dark: 0.7, wet: 0.24, echo: [0.15, 0.1, 0.04] },
 };
 let envKey = 'arena', ground = null;
 export function setSoundEnv(map) {

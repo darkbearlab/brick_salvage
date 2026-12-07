@@ -155,7 +155,7 @@ export function clearClutter() {
   if (mesh) { scene.remove(mesh); mesh.dispose(); mesh = null; }
   for (const m of [glowMesh, poolMesh]) if (m) { scene.remove(m); m.dispose(); m.material.dispose(); if (m === poolMesh) m.geometry.dispose(); }
   glowMesh = poolMesh = null;
-  props = []; buckets = new Map(); moving.clear();
+  props = []; buckets = new Map(); moving.clear(); lowered.clear();
   clearDecals();
 }
 // 換場地之後（main.js resetWorld）：照地圖撒一次。isBuilding 由 main.js 傳進來（直接 import buildings.js 會造成循環載入）。同一張地圖撒出來一樣（用格子座標算的雜湊，不用 Math.random）
@@ -252,7 +252,7 @@ function place(p) {
     const T = new THREE.Matrix4().makeRotationAxis(AX, 1.48 * e * e);
     PM.premultiply(new THREE.Matrix4().makeTranslation(-p.x, 0, -p.z)).premultiply(T).premultiply(new THREE.Matrix4().makeTranslation(p.x, 0, p.z));
   }
-  const sy = p.state && HOW[p.type] === 'squash' ? 1 - 0.58 * e : 1;
+  const sy = p.state && HOW[p.type] === 'squash' ? 1 - 0.58 * e : p.low ?? 1;   // p.low：擋在鏡頭和機體之間的樹壓矮（fadeTrees）
   const gone = p.state && HOW[p.type] === 'break';
   for (const q of p.parts) {
     if (q.pool) {   // 地上的光圈：不跟著倒，被踩到就熄掉
@@ -317,6 +317,33 @@ export function updateClutter(dt, list, me) {
     }
   }
   updateDecals(dt);
+}
+
+// ---- 擋鏡頭的樹壓矮（2026-12-07 林地：躲進林緣時看得到自己和外面）----
+// 機體 TREE_FADE.r 格內、或在機體到鏡頭那條線（水平）旁 TREE_FADE.w 格內的樹：慢慢壓到 TREE_FADE.low 的高度；離開了再長回來
+export const TREE_FADE = { r: 2.6, w: 1.8, reach: 10, low: 0.18 };
+const lowered = new Set();
+export function fadeTrees(px, pz, cam, dt, on = true) {
+  if (!mesh) return;
+  const want = new Set();
+  if (on) {
+    const dx = cam.x - px, dz = cam.z - pz, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, reach = Math.min(L, TREE_FADE.reach);
+    for (const p of near(px + ux * reach / 2, pz + uz * reach / 2, reach / 2 + TREE_FADE.r)) {
+      if (p.type !== 'tree' || p.state) continue;
+      const ox = p.x - px, oz = p.z - pz, along = ox * ux + oz * uz, side = Math.abs(ox * uz - oz * ux);
+      if (Math.hypot(ox, oz) < TREE_FADE.r || along > 0 && along < reach && side < TREE_FADE.w) want.add(p);
+    }
+  }
+  const k = 1 - Math.exp(-8 * dt);
+  for (const p of want) lowered.add(p);
+  let moved = false;
+  for (const p of lowered) {
+    const to = want.has(p) && !p.state ? TREE_FADE.low : 1;
+    p.low = (p.low ?? 1) + (to - (p.low ?? 1)) * k;
+    if (to === 1 && p.low > 0.98) { p.low = 1; lowered.delete(p); }
+    if (!p.state) { place(p); moved = true; }
+  }
+  if (moved) mesh.instanceMatrix.needsUpdate = true;
 }
 
 // ---- 地上的印子：腳印、裂痕。減法混合（地面 × (1 − 貼圖 × 顏色)）：貼圖黑底、印子是亮的；每個的顏色往 0 變就是淡掉 ----

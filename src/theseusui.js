@@ -98,6 +98,7 @@ const terrainName = map => { const L = cityLayout(map); return L ? (CITY_LIKE.ha
 const LAYOUT_DESC = { core: '中央大圓環、寬大道和整排大樓', river: '一條河橫過市區，只有三座橋；河邊視野開闊', port: '一邊是海：碼頭、貨櫃堆和倉庫，掩體矮、路寬', oldtown: '沒有大道、巷子窄、街區小；轉角遭遇多', grid: '整齊的棋盤路網，一條大道斜穿過去；路口多、視線長',
   canyon: '寬大的峽谷，谷壁打不壞；谷底有孤峰和大石頭，支谷通往外面；開闊、射程長', outskirts: '城市的邊緣：越往一邊房子越矮，最後變成沙漠，只剩公路通出去',
   strip: '一條十六格寬的大道，兩旁是度假村高塔和噴水池；後面是汽車旅館和停車場', forest: '密林裡的道路和空地：密林走不過去也看不穿，路邊的疏林只擋眼睛；有小村、湖和伐木場',
+  grove: '草地上一片一片的小樹林，哪裡都繞得過去：樹林中心走不過去也打不穿；外圍的林緣走得進去，躲在裡面敵人看不到你（開火或貼近就會被發現）',
   buried: '被沙漠吞掉的城市：建築半埋、斷頂、傾斜，三成塌成瓦礫，街上堆著沙丘' };
 const terrainDesc = map => { const L = cityLayout(map); return L ? `${LAYOUT_DESC[L]}；外圍是空氣牆` : TERRAIN_DESC[thMapDef(map).terrain]; };
 const TERRAIN_DESC = { cover: '掩體多，擋視線也擋子彈', chasm: '坑洞多：只擋移動，子彈和視線過得去', mixed: '掩體和坑洞都有', city: '寬馬路和整排大樓；外圍是空氣牆' };

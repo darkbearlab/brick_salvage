@@ -22,6 +22,8 @@ export const SKIES = {
   outskirts: { name: '沙漠的霧霾', zen: 0x6a8aac, hor: 0xe8d8b0, gnd: 0x9a8460, sun: 0xfff4d8, az: 260, el: 20, haze: 0.45, light: [0xe8e0cc, 0x5a4a34, 1.35, 0xfff0d0, 2.4], dust: [0xd0b88c, 0.12], grade: { lift: [0.04, 0.035, 0.02], gain: [1.04, 1.0, 0.92], sat: 0.9 } },
   strip: { name: '入夜', zen: 0x0c0a24, hor: 0x8a3a7a, gnd: 0x241a2a, sun: 0xff7050, az: 280, el: -2, haze: 0.35, stars: true, light: [0x8a7ac8, 0x2a1c2a, 0.85, 0xffa080, 1.2], dust: [0x6a4a70, 0.07], grade: { lift: [0.02, 0, 0.05], gamma: [1.04, 1.0, 1.06], gain: [1.0, 0.93, 1.08], sat: 1.15, vig: 0.3 } },
   forest: { name: '晨霧', zen: 0x6a8aa4, hor: 0xd4dccc, gnd: 0x3a4a34, sun: 0xfff6dc, az: 70, el: 14, haze: 0.55, light: [0xd8e4d0, 0x2a3424, 1.3, 0xfff0d0, 1.9], dust: [0xb8c4ae, 0.12], grade: { lift: [0.02, 0.03, 0.02], gain: [0.97, 1.02, 0.98], sat: 0.95 } },
+
+  grove: { name: '林間晨光', zen: 0x6a8aa4, hor: 0xd4dccc, gnd: 0x3a4a34, sun: 0xfff6dc, az: 70, el: 14, haze: 0.4, light: [0xd8e4d0, 0x2a3424, 1.3, 0xfff0d0, 1.9], dust: [0xb8c4ae, 0.12], grade: { lift: [0.02, 0.03, 0.02], gain: [0.97, 1.02, 0.98], sat: 0.95 } },
   buried: { name: '沙塵暴', zen: 0x9a7a54, hor: 0xd8b07a, gnd: 0x8a6a46, sun: 0xffe0a0, az: 200, el: 30, haze: 0.8, light: [0xe0c8a0, 0x5a4430, 1.25, 0xffd8a0, 1.6], dust: [0xc8a070, 0.2], grade: { lift: [0.05, 0.035, 0.01], gain: [1.05, 0.97, 0.84], sat: 0.8, vig: 0.3 } },
 };
 const DEF = { bg: 0x0b0d12, hemiSky: 0xc8d8ff, hemiGnd: 0x2a2018, sunCol: 0xfff2e0 };

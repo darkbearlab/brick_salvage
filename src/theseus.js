@@ -383,7 +383,7 @@ export const STAGES = STAGES_OPS;
 const PAIR = {
   core: { capture: 3, destroy: 2, garrison: 3, convoy: 0.4 }, river: { capture: 3, destroy: 2, garrison: 2, convoy: 3 }, port: { capture: 2, destroy: 3, garrison: 2, convoy: 3 },
   oldtown: { capture: 0.4, destroy: 3, garrison: 3, convoy: 0.4 }, grid: { capture: 3, destroy: 2, garrison: 2, convoy: 3 }, canyon: { capture: 1, destroy: 2, garrison: 3, convoy: 3 },
-  outskirts: { capture: 0.4, destroy: 2, garrison: 3, convoy: 2 }, strip: { capture: 1, destroy: 3, garrison: 2, convoy: 2 }, forest: { capture: 3, destroy: 3, garrison: 2, convoy: 2 },
+  outskirts: { capture: 0.4, destroy: 2, garrison: 3, convoy: 2 }, strip: { capture: 1, destroy: 3, garrison: 2, convoy: 2 }, forest: { capture: 3, destroy: 3, garrison: 2, convoy: 2 }, grove: { capture: 3, destroy: 3, garrison: 2, convoy: 2 },
   buried: { capture: 1, destroy: 3, garrison: 1, convoy: 0.4 },
 };
 // 一場作戰的目標：照權重抽、不重複

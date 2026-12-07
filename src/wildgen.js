@@ -77,6 +77,7 @@ const stubV = (K, r, x, w = 5) => K.roads.push({ x: Math.round(x - w / 2), y: Ma
 export function wildMap(seed, layout, C) {
   if (layout === 'canyon') return canyon(seed, C);
   if (layout === 'forest') return forest(seed, C);
+  if (layout === 'grove') return grove(seed, C);
   return strip(seed, C);
 }
 
@@ -360,6 +361,444 @@ function forest(seed, C) {
   for (const r of [Z.y0, Z.y1]) stubV(K, r, xr(0, r), 8);
   for (const r of [Z.y0, Z.y1]) stubV(K, r, xr(1, r), 8);
   return done(K, 'forest', { plazas });
+}
+
+// ---------- 林地（2026-12-07，docs/FOREST_GROVES_PROPOSAL.md 提案 B）----------
+// 跟林道相反：作戰區域整片先是走得通的草地，樹林是一塊一塊的島（「空地上種樹叢」，不是「牆裡挖路」）
+//   一片樹林 = 硬核心（woods → '#'：走不過去、打不壞、擋子彈和視線）+ 外圈 2～4 格的林緣（forest：走得過去、樹踩得倒；
+//     AI 的視線被林緣擋 → cityart.js map.foliage、arena.js FOLIAGE，不在這裡）
+//   大小混合：大林 1～2（中間一條 5 格的林中小徑，兩頭都通）、中林 5～8（橢圓 / 彎月 / L 形，方向隨機、不對齊格線）、
+//     小林（填到核心約佔兩成）、樹叢（有的只有林緣、中間一叢灌木）
+//   核心彼此邊到邊 ≥ 7 格（3 × 3 機體 + 側移）；密 / 疏照低頻雜訊（疏的地方間隔放寬到 15）；碰到空氣牆的要嘛貼著牆、要嘛留 7 格
+//   草地 2～4 塊（直徑 25～40，最大那塊是小村）、伐木場、獵寮 / 營地（據點候選 ≥ 4，彼此 ≥ 48）、湖（岸邊 2～3 片小林遮住對岸）、
+//   四個角落的集結空地（出發點）；一條 5 格土路穿過 2～3 塊草地（兩頭 + 1～2 條岔路 + 幾條短的林間小路通到區域邊 = 入口 ≥ 6），路的兩邊不夾林子
+//   擺完之後斷線：> 70 格的視線在中點補一小片樹林（同賭城大道第三版補招牌塔），最多 3 輪
+//   作戰區域外面照舊是密林（背景）；地圖版本（MAPGEN.ver）不分
+function grove(seed, C) {
+  const K = kit(seed, C, GROUND.woods), { W, H, R, ri, ground, Z, cx, cy, disc, addB, fits, props, setG, inMap } = K;
+  const N = vnoise(seed + 5), N2 = vnoise(seed + 41), N3 = vnoise(seed + 77), TAU = Math.PI * 2;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), zA = C.zoneW * C.zoneH;
+  setG(Z.x0, Z.y0, C.zoneW, C.zoneH, GROUND.park);
+  const inZ = (c, r) => c >= Z.x0 && r >= Z.y0 && c < Z.x1 && r < Z.y1;
+  const edgeD = (c, r) => Math.min(c - Z.x0, Z.x1 - 1 - c, r - Z.y0, Z.y1 - 1 - r);
+  // 密度（0 疏 ～ 1 密）：低頻雜訊，同一張圖裡有密林區和開闊區
+  const dens = (x, y) => clamp((fbm(N, x / 55, y / 55) - 0.32) / 0.36, 0, 1);
+  // 佔用：core 樹林核心的編號（0 = 沒有）、dO 到最近障礙（核心 / 水 / 建築）的距離、dC / own 到最近核心的距離和是哪一片
+  const core = new Int16Array(W * H), dO = new Float32Array(W * H).fill(99), dC = new Float32Array(W * H).fill(99), own = new Int16Array(W * H);
+  const hard = new Uint8Array(W * H), soft = new Uint8Array(W * H);   // 不能長核心：hard 路、廣場、湖、角落；soft 草地、空地（斷線和草地裡的樹叢可以）
+  const tall = new Uint8Array(W * H), bld = new Uint8Array(W * H), keep = new Uint8Array(W * H);   // keep：林緣也不要長（廣場、角落、湖）    // 擋視線的建築（木屋、大廳、鋸木廠）、所有建築
+  const mark = (M, x, y, rad, v = 1) => { for (let r = Math.floor(y - rad); r <= y + rad; r++) for (let c = Math.floor(x - rad); c <= x + rad; c++) if (inMap(c, r) && Math.hypot(c + 0.5 - x, r + 0.5 - y) < rad) M[r * W + c] = v; };
+  const near = (F, i, rad, upd) => { const c0 = i % W, r0 = (i - c0) / W; for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) if (inMap(c, r)) upd(r * W + c, Math.hypot(c - c0, r - r0)); };
+  const obstacle = i => near(dO, i, 13, (j, d) => { if (d < dO[j]) dO[j] = d; });
+  const rimW = [0];
+  const stamp = (cells, rim) => {
+    const id = rimW.length; rimW.push(rim);
+    const S = new Set(cells);
+    for (const i of cells) core[i] = id;
+    for (const i of cells) {
+      if (S.has(i - 1) && S.has(i + 1) && S.has(i - W) && S.has(i + W)) continue;   // 只從邊上的格子更新距離
+      obstacle(i);
+      near(dC, i, 6, (j, d) => { if (d < dC[j]) { dC[j] = d; own[j] = id; } });
+    }
+    return id;
+  };
+  const addBld = (b, kind, isTall) => { addB(b, kind); for (let r = b[1]; r < b[1] + b[3]; r++) for (let c = b[0]; c < b[0] + b[2]; c++) { const i = r * W + c; bld[i] = 1; if (isTall) tall[i] = 1; if (r === b[1] || c === b[0] || r === b[1] + b[3] - 1 || c === b[0] + b[2] - 1) obstacle(i); } return b; };
+  // 形狀：幾個圓的聯集（邊緣加雜訊），cut = 挖掉的（林中小徑）
+  const blob = (parts, amp, cut = null) => {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const [x, y, rd] of parts) { x0 = Math.min(x0, x - rd); x1 = Math.max(x1, x + rd); y0 = Math.min(y0, y - rd); y1 = Math.max(y1, y + rd); }
+    const out = [];
+    for (let r = Math.floor(y0 - 2); r <= y1 + 2; r++) for (let c = Math.floor(x0 - 2); c <= x1 + 2; c++) {
+      if (!inMap(c, r) || r < 3 || c < 3 || r > H - 4 || c > W - 4) continue;
+      let d = 1e9; for (const [x, y, rd] of parts) d = Math.min(d, Math.hypot(c + 0.5 - x, r + 0.5 - y) - rd);
+      if (d < (N2(c / 4, r / 4) - 0.5) * amp && !(cut && cut(c, r))) out.push(r * W + c);
+    }
+    out.cut = cut;   // place() 先用沒填的形狀快速篩，放得下才 closeUp
+    return out;
+  };
+  // 填平窄於 7 格的凹口（L 形的內角、彎月的尖端、雜訊的缺口）：膨脹 3.5 再收縮 3.5 → 機體走不進去的窄縫不會留成死角
+  const closeUp = (cells, cut) => {
+    if (cells.length < 5) return cells;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const i of cells) { const c = i % W, r = (i - c) / W; x0 = Math.min(x0, c); x1 = Math.max(x1, c); y0 = Math.min(y0, r); y1 = Math.max(y1, r); }
+    const P = 5, bw = x1 - x0 + 1 + 2 * P, bh = y1 - y0 + 1 + 2 * P, at = (c, r) => (r - y0 + P) * bw + c - x0 + P;
+    const inS = new Uint8Array(bw * bh), edge = [];
+    for (const i of cells) { const c = i % W, r = (i - c) / W; inS[at(c, r)] = 1; }
+    for (let r = y0 - P; r <= y1 + P; r++) for (let c = x0 - P; c <= x1 + P; c++) if (!inZ(c, r)) inS[at(c, r)] = 1;   // 作戰區域外面（密林）也算 → 貼著空氣牆的樹林跟牆之間的窄縫也填掉
+    for (let r = y0 - P + 1; r < y1 + P; r++) for (let c = x0 - P + 1; c < x1 + P; c++) if (inS[at(c, r)] && (!inS[at(c - 1, r)] || !inS[at(c + 1, r)] || !inS[at(c, r - 1)] || !inS[at(c, r + 1)])) edge.push([c, r]);
+    const dil = new Uint8Array(bw * bh);
+    for (let r = y0 - P; r <= y1 + P; r++) for (let c = x0 - P; c <= x1 + P; c++) { const k = at(c, r); if (inS[k]) { dil[k] = 1; continue; } for (const [a, b] of edge) if ((a - c) ** 2 + (b - r) ** 2 <= 12.25) { dil[k] = 1; break; } }
+    const hole = []; for (let r = y0 - P; r <= y1 + P; r++) for (let c = x0 - P; c <= x1 + P; c++) if (!dil[at(c, r)] && (dil[at(c - 1, r)] || dil[at(c + 1, r)] || dil[at(c, r - 1)] || dil[at(c, r + 1)])) hole.push([c, r]);   // 只要貼著膨脹邊的那圈
+    const out = cells.slice();
+    for (let r = y0; r <= y1; r++) for (let c = x0; c <= x1; c++) {
+      const k = at(c, r); if (inS[k] || !dil[k] || (cut && cut(c, r)) || !inZ(c, r)) continue;
+      let far = true; for (const [a, b] of hole) if ((a - c) ** 2 + (b - r) ** 2 <= 12.25) { far = false; break; }
+      if (far) out.push(r * W + c);
+    }
+    return out;
+  };
+  const capsule = (x, y, a, len, wid) => {
+    const ux = Math.cos(a), uy = Math.sin(a), half = Math.max(0, (len - wid) / 2), n = Math.max(1, Math.ceil(len / 2)), parts = [];
+    for (let k = 0; k <= n; k++) { const t = k / n * 2 - 1; parts.push([x + ux * half * t, y + uy * half * t, wid / 2 * (1 - 0.22 * t * t)]); }
+    return parts;
+  };
+  // 彎月：沿著一段圓弧排圓（凹口深度 R(1 - cos(A/2)) ≤ 6、開口 > 100°，不會變成只有一個入口的口袋）
+  const crescent = (x, y, a, len, wid) => {
+    const A = 1.75 + R() * 0.75; let Rc = len / A; if (Rc * (1 - Math.cos(A / 2)) > 6) Rc = 6 / (1 - Math.cos(A / 2));
+    const ox = x - Math.cos(a) * Rc, oy = y - Math.sin(a) * Rc, n = Math.ceil(Rc * A / 1.5), parts = [];
+    for (let k = 0; k <= n; k++) { const t = k / n * 2 - 1, th = a + t * A / 2; parts.push([ox + Math.cos(th) * Rc, oy + Math.sin(th) * Rc, wid / 2 * (1 - 0.35 * t * t)]); }
+    return parts;
+  };
+  const elbow = (x, y, a, len, wid) => {   // L 形：兩條從同一個角伸出去的橢圓
+    const b = a + (R() < 0.5 ? -1 : 1) * (1.2 + R() * 0.7), l2 = len * (0.6 + R() * 0.3);
+    return [...capsule(x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2, a, len, wid), ...capsule(x + Math.cos(b) * l2 / 2, y + Math.sin(b) * l2 / 2, b, l2, wid * 0.9)];
+  };
+  // 放得下嗎：不碰 hard（soft 看 okSoft）、跟其他障礙的距離 ≥ gap、碰到空氣牆的要嘛貼著要嘛 ≥ 7
+  const place = (raw, gap, rim, okSoft = false) => {
+    if (!fitsCore(raw, gap, okSoft)) return 0;
+    const cells = closeUp(raw, raw.cut);
+    return cells.length === raw.length || fitsCore(cells, gap, okSoft) ? stamp(cells, rim) : 0;
+  };
+  const fitsCore = (cells, gap, okSoft) => {
+    if (cells.length < 5) return false;
+    let minE = 1e9, nIn = 0;
+    for (const i of cells) {
+      const c = i % W, r = (i - c) / W, e = edgeD(c, r);
+      if (e < minE) minE = e;
+      if (!inZ(c, r)) continue;
+      nIn++;
+      if (hard[i] || (soft[i] && !okSoft) || dO[i] < gap) return false;
+    }
+    return !((minE > 0 && minE < 7) || nIn < cells.length * 0.5);   // 大半在作戰區域外面的不算（外面本來就是密林）
+  };
+  const gapAt = (x, y) => 7 + (1 - dens(x, y)) * 4;
+
+  // 1. 角落的集結空地（出發點；半徑 10 不長核心 → 三個方向都出得去）
+  const corners = [[Z.x0 + 16, Z.y0 + 16], [Z.x1 - 16, Z.y0 + 16], [Z.x0 + 16, Z.y1 - 16], [Z.x1 - 16, Z.y1 - 16]];
+  for (const [x, y] of corners) { mark(hard, x, y, 10); mark(keep, x, y, 8); }
+  // 2. 草地 2～4 塊（第一塊最大，是小村）、伐木場、營地：彼此 ≥ 54（據點 ≥ 48）
+  const holders = [], farC = (x, y, d) => corners.every(([a, b]) => Math.hypot(a - x, b - y) > d);
+  const putHolder = (kind, rad, minGap, tries = 400) => {
+    for (let t = 0; t < tries; t++) {
+      const x = Z.x0 + rad + 12 + R() * (C.zoneW - 2 * rad - 24), y = Z.y0 + rad + 12 + R() * (C.zoneH - 2 * rad - 24);
+      if (!farC(x, y, rad + 28) || holders.some(o => Math.hypot(o.x - x, o.y - y) < Math.max(minGap, o.rad + rad + 18))) continue;
+      const o = { kind, x, y, rad }; holders.push(o); return o;
+    }
+    return null;
+  };
+  const nM = ri(2, 4);
+  for (let k = 0; k < nM; k++) putHolder('meadow', k ? 12.5 + R() * 6 : 16 + R() * 4, 56);
+  putHolder('yard', 12 + R() * 2, 56, 800);
+  for (let t = 0; t < 6 && holders.length < 6; t++) putHolder('camp', 9, 56, 300);
+  for (const o of holders) { mark(soft, o.x, o.y, o.rad + (N3(o.x, o.y) - 0.5) * 3); }
+  // 3. 土路：從左邊（或右邊）進來，穿過 2～3 塊草地，從另一邊出去；岔路 1～2 條（經過伐木場 / 營地）通到上下邊
+  const meadows = holders.filter(o => o.kind === 'meadow');
+  const onRoad = meadows.slice().sort((a, b) => Math.abs(a.y - cy) - Math.abs(b.y - cy)).slice(0, 3).sort((a, b) => a.x - b.x);
+  const yIn = y => clamp(y, Z.y0 + 28, Z.y1 - 28);
+  const way = [[Z.x0 - 26, yIn((onRoad[0]?.y ?? cy) + (R() - 0.5) * 50)]];
+  // 路從草地靠一邊穿過（中間偏 0.45 個半徑），另一邊留給廣場
+  const side = o => { const a = R() * TAU; o.ra = a; return [o.x + Math.cos(a) * o.rad * 0.45, o.y + Math.sin(a) * o.rad * 0.45]; };
+  for (const o of onRoad) way.push(side(o));
+  way.push([Z.x1 + 26, yIn((onRoad[onRoad.length - 1]?.y ?? cy) + (R() - 0.5) * 50)]);
+  // 太遠的兩點中間加一個偏一邊的點（路彎一點）
+  const bend = P => { const out = [P[0]]; for (let k = 1; k < P.length; k++) { const [a, b] = P[k - 1], [c, d] = P[k], L = Math.hypot(c - a, d - b); if (L > 70) { const s = (R() - 0.5) * 0.4 * L; out.push([(a + c) / 2 - (d - b) / L * s, (b + d) / 2 + (c - a) / L * s]); } out.push(P[k]); } return out; };
+  const spline = P => {   // Catmull-Rom：每 0.5 格一點
+    const out = [];
+    for (let k = 0; k < P.length - 1; k++) {
+      const p0 = P[Math.max(0, k - 1)], p1 = P[k], p2 = P[k + 1], p3 = P[Math.min(P.length - 1, k + 2)], n = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 2);
+      for (let s = 0; s < n; s++) { const t = s / n, t2 = t * t, t3 = t2 * t; out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3))); }
+    }
+    out.push(P[P.length - 1]);
+    return out;
+  };
+  const main = spline(bend(way));
+  const dR = new Float32Array(W * H).fill(99), dB = new Float32Array(W * H).fill(99);
+  const trace = (P, F) => { for (const [x, y] of P) for (let r = Math.floor(y - 10); r <= y + 10; r++) for (let c = Math.floor(x - 10); c <= x + 10; c++) if (inMap(c, r)) { const d = Math.hypot(c + 0.5 - x, r + 0.5 - y); if (d < F[r * W + c]) F[r * W + c] = d; } };
+  trace(main, dR);
+  const branches = [];
+  const sideOf = o => (o.y < yAt(o.x) ? -1 : 1);
+  function yAt(x) { let b = main[0]; for (const p of main) if (Math.abs(p[0] - x) < Math.abs(b[0] - x)) b = p; return b[1]; }
+  const brT = [holders.find(o => o.kind === 'yard'), ...holders.filter(o => o.kind === 'camp' || (o.kind === 'meadow' && !onRoad.includes(o)))].filter(Boolean);
+  const usedSide = new Set();
+  for (const o of brT) {
+    if (branches.length >= 2) break;
+    const sd = sideOf(o);
+    if (usedSide.has(sd) || Math.abs(o.y - yAt(o.x)) < 25) continue;
+    usedSide.add(sd);
+    let s = main[0]; for (const p of main) if (Math.hypot(p[0] - o.x, p[1] - o.y) < Math.hypot(s[0] - o.x, s[1] - o.y)) s = p;
+    const ex = clamp(o.x + (R() - 0.5) * 40, Z.x0 + 30, Z.x1 - 30), ey = sd < 0 ? Z.y0 - 26 : Z.y1 + 26;
+    const P = spline(bend([s, side(o), [ex, ey]]));
+    trace(P, dB); branches.push({ P, ex, sd });
+  }
+  // 林間小路（4 格）：從區域邊往裡面 25～40 格的短路（增援、車隊從這裡開進來）；入口湊到 6 個以上（objectives.js entriesOf），彼此 ≥ 35、離角落 ≥ 26
+  const ends = [[Z.x0, yAt(Z.x0)], [Z.x1, yAt(Z.x1)]], trails = [];
+  for (const b of branches) { const ey = b.sd < 0 ? Z.y0 : Z.y1; let p = b.P[0]; for (const q of b.P) if (Math.abs(q[1] - ey) < Math.abs(p[1] - ey)) p = q; b.at = p[0]; ends.push([p[0], ey]); }
+  for (let t = 0; t < 300 && ends.length < 7; t++) {
+    const sd = Math.floor(R() * 4), u = R(), horiz = sd < 2;   // 0 上 1 下 2 左 3 右
+    const x = horiz ? Z.x0 + 26 + u * (C.zoneW - 52) : sd === 2 ? Z.x0 : Z.x1, y = horiz ? (sd === 0 ? Z.y0 : Z.y1) : Z.y0 + 26 + u * (C.zoneH - 52);
+    if (ends.some(([a, b]) => Math.hypot(a - x, b - y) < 35)) continue;
+    const nx = horiz ? 0 : sd === 2 ? 1 : -1, ny = horiz ? (sd === 0 ? 1 : -1) : 0, depth = 25 + R() * 15, sw = (R() - 0.5) * 14;
+    const P = spline([[x - nx * 26, y - ny * 26], [x + nx * depth * 0.5 + ny * sw * 0.3, y + ny * depth * 0.5 + nx * sw * 0.3], [x + nx * depth + ny * sw, y + ny * depth + nx * sw]]);
+    if (P.some(([a, b]) => { return holders.some(o => Math.hypot(o.x - a, o.y - b) < o.rad) || corners.some(([cx0, cy0]) => Math.hypot(cx0 - a, cy0 - b) < 14); })) continue;
+    trace(P, dB); ends.push([x, y]); trails.push({ x, y, horiz });
+  }
+  for (let i = 0; i < W * H; i++) {
+    const c = i % W, r = (i - c) / W;
+    if (c < 2 || r < 2 || c > W - 3 || r > H - 3) continue;
+    if (dR[i] < 2.5 || dB[i] < 2) ground[r][c] = GROUND.track;
+    if (dR[i] < 6 || dB[i] < 5.5) hard[i] = 1;   // 樹林核心離路邊至少 3 格
+  }
+  // 4. 據點：每塊草地 / 空地一塊廣場（半徑 4.5 ≈ 60 格），離路中線 ≥ 9；小村、伐木場、獵寮
+  let plazas = 0;
+  const PARK = new Set([GROUND.park]);
+  for (const o of holders) {
+    let best = null;
+    for (let t = 0; t < 200; t++) {
+      const a = o.ra != null && t < 40 ? o.ra + Math.PI + (R() - 0.5) * 1.2 : R() * TAU, d = t < 5 ? 0 : R() * Math.max(1, o.rad - 3), x = o.x + Math.cos(a) * d, y = o.y + Math.sin(a) * d, i = Math.floor(y) * W + Math.floor(x);
+      if (Math.min(dR[i], dB[i]) < 8.5 || bld[i]) continue;
+      if (!best || d < best.d) best = { x, y, d };
+      if (d < 3) break;
+    }
+    if (!best) continue;
+    o.px = best.x; o.py = best.y;
+    disc(o.px, o.py, 4.5, GROUND.plaza, PARK); plazas++;
+    mark(hard, o.px, o.py, 10); mark(keep, o.px, o.py, 9);
+    const ring = (n, d0, d1, w0, w1, h0, h1, f, kind, tallK = true, pad = 2) => {
+      let got = 0;
+      for (let t = 0; t < 300 && got < n; t++) {
+        const a = R() * TAU, d = d0 + R() * (d1 - d0), w = ri(w0, w1), h = ri(h0, h1), bx = Math.round(o.px + Math.cos(a) * d - w / 2), by = Math.round(o.py + Math.sin(a) * d - h / 2);
+        if (!fits(bx, by, w, h, PARK, pad) || dO[by * W + bx] < 3 || dO[(by + h - 1) * W + bx + w - 1] < 3) continue;
+        addBld([bx, by, w, h, typeof f === 'function' ? f() : f, kind === 'logs' ? 5 : kind === 'sawmill' ? 0 : 5], kind, tallK); got++;
+      }
+      return got;
+    };
+    if (o === holders[0]) { ring(1, 8, 10, 6, 6, 5, 5, 2, 'hall'); ring(ri(6, 10), 8, Math.min(14, o.rad - 1), 3, 4, 3, 4, () => ri(1, 2), 'cabin'); o.kind = 'village'; }
+    else if (o.kind === 'yard') { ring(1, 7.5, 9, 8, 8, 5, 5, 2, 'sawmill'); ring(ri(3, 5), 6.5, 10, 4, 4, 2, 2, 1, 'logs', false, 1); }
+    else ring(1, 7, 9, 4, 5, 4, 4, 1, 'cabin');   // 獵寮 / 營地的小屋（另一半當直升機坪：只有廣場）
+  }
+  // 5. 湖：密的那一區（半徑 8～12），岸邊 2～3 片小林（擋住橫過湖面的長射線）
+  let lake = null;
+  for (let t = 0, bd = -1; t < 600; t++) {
+    const rad = 8 + R() * 4, x = Z.x0 + rad + 14 + R() * (C.zoneW - 2 * rad - 28), y = Z.y0 + rad + 14 + R() * (C.zoneH - 2 * rad - 28), i = Math.floor(y) * W + Math.floor(x);
+    if (!farC(x, y, rad + 26) || holders.some(o => Math.hypot(o.x - x, o.y - y) < o.rad + rad + 12) || Math.min(dR[i], dB[i]) < rad + 10) continue;
+    const s = dens(x, y) + R() * 0.2;
+    if (s > bd) { bd = s; lake = { x, y, rad }; }
+  }
+  if (lake) {
+    const cells = [];
+    for (let r = Math.floor(lake.y - lake.rad - 3); r <= lake.y + lake.rad + 3; r++) for (let c = Math.floor(lake.x - lake.rad - 3); c <= lake.x + lake.rad + 3; c++)
+      if (Math.hypot(c + 0.5 - lake.x, (r + 0.5 - lake.y) * 1.15) < lake.rad + (N2(c / 5, r / 5) - 0.5) * 4) { ground[r][c] = GROUND.water; cells.push(r * W + c); hard[r * W + c] = keep[r * W + c] = 1; }
+    const a0 = R() * TAU, nS = ri(2, 3);
+    for (let k = 0; k < nS; k++) {
+      const a = a0 + k / nS * TAU + (R() - 0.5) * 0.6, rad = 3 + R() * 1.5, x = lake.x + Math.cos(a) * (lake.rad + 1), y = lake.y + Math.sin(a) * (lake.rad + 1) / 1.15;
+      const g = blob([[x, y, rad]], 2).filter(i => ground[(i - i % W) / W][i % W] !== GROUND.water);
+      if (g.length) stamp(g, 2 + R() * 1.5);
+    }
+    for (const i of cells) obstacle(i);
+  }
+  // 6. 樹林：大 → 中 → 小（小的一直放到核心約佔兩成）→ 樹叢；位置隨機（越密的地方越容易放），間隔照密度
+  const spot = (m = 6) => { for (let t = 0; t < 50; t++) { const x = Z.x0 - m + R() * (C.zoneW + 2 * m), y = Z.y0 - m + R() * (C.zoneH + 2 * m); if (R() < 0.2 + 0.8 * dens(x, y)) return [x, y]; } return [cx, cy]; };
+  let coreN = 0;
+  const zoneCore = () => { let n = 0; for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) if (core[r * W + c]) n++; return n; };
+  const paths = [];
+  for (let k = 0, n = ri(1, 2), t = 0; k < n && t < 500; t++) {   // 大林：中間一條 5 格的林中小徑（提案 4 格；斜的 4 格 3 × 3 機體卡住）（橫過短的那一邊）
+    const [x, y] = spot(-14), a = R() * Math.PI, len = 24 + R() * 10, wid = 12 + R() * 6;
+    const s = (R() - 0.5) * len / 3, px = x + Math.cos(a) * s, py = y + Math.sin(a) * s, pa = a + Math.PI / 2 + (R() - 0.5) * 0.5, ux = Math.cos(pa), uy = Math.sin(pa);
+    const onPath = (c, r) => Math.abs((c + 0.5 - px) * uy - (r + 0.5 - py) * ux) < 2.6;   // 寬 5（斜的時候 3 × 3 機體也過得去）
+    if (place(blob(capsule(x, y, a, len, wid), 3, onPath), gapAt(x, y), 2.5 + R() * 0.8)) { k++; paths.push({ px, py, ux, uy, len: wid + 10 }); }
+  }
+  for (let k = 0, n = ri(5, 8), t = 0; k < n && t < 1500; t++) {   // 中林：橢圓 / 彎月 / L 形
+    const [x, y] = spot(), a = R() * TAU, len = 14 + R() * 8, wid = 8 + R() * 4, u = R();
+    const parts = u < 0.4 ? capsule(x, y, a, len, wid) : u < 0.7 ? crescent(x, y, a, len, wid * 0.75) : elbow(x, y, a, len * 0.7, wid * 0.75);
+    if (place(blob(parts, 2.5), gapAt(x, y), 2.5 + R() * 0.8)) k++;
+  }
+  coreN = zoneCore();
+  // 小林：先大後小（不然小的先把縫塞滿、大的放不進去）；六成是長條（長 8～16、寬 4～7，方向隨機：同樣的面積擋得到更多條視線），其他是圓
+  for (let t = 0, T = 30000; t < T && coreN < zA * 0.22; t++) {
+    const [x, y] = spot(), k = 1 - 0.6 * t / T, a = R() * TAU;
+    const i0 = Math.floor(y) * W + Math.floor(x), g0 = gapAt(x, y);
+    if (inZ(Math.floor(x), Math.floor(y)) && (hard[i0] || soft[i0] || dO[i0] < g0 + 2)) continue;   // 中心就放不下：不用畫形狀
+    let parts, need;
+    if (R() < 0.6) { const len = (11 + R() * 9) * k, wid = Math.min(len - 1, (5.5 + R() * 3) * Math.sqrt(k)); parts = capsule(x, y, a, len, wid); need = len * wid * 0.55; }
+    else { const rad = (4.8 + R() * 2) * k; parts = [[x, y, rad]]; need = rad * rad * 2.2; }
+    const g = blob(parts, 2);
+    if (g.length < need) continue;
+    if (place(g, g0, 2 + R() * 0.6)) coreN += g.filter(i => inZ(i % W, (i - i % W) / W)).length;
+  }
+  // 有核心的樹叢（半徑 2～3）：每次抽 30 個點挑離障礙最遠的（最空曠、8 格內沒有掩護的地方，草地裡也可以）
+  for (let k = 0, n = ri(14, 22), t = 0; k < n && t < 300; t++) {
+    let best = null;
+    for (let j = 0; j < 30; j++) { const [x, y] = spot(0), i = Math.floor(y) * W + Math.floor(x); if (inZ(Math.floor(x), Math.floor(y)) && !hard[i] && (!best || dO[i] > best[0])) best = [dO[i], x, y]; }
+    if (best && best[0] >= 10 && place(blob([[best[1], best[2], 2 + R()]], 1.5), 7, 1.5 + R(), true)) k++;
+  }
+  // 7. 斷線：每 4 格一點、16 個方向，> 70 格的視線在中點附近補一小片樹林（核心半徑 2.5；草地裡可以、路上和廣場不行），最多 3 輪
+  const sightBlk = i => core[i] || tall[i];
+  const plugs = [];
+  for (let round = 0; round < 3; round++) {
+    const lines = [];
+    for (let r = Z.y0 + 2; r < Z.y1 - 2; r += 4) for (let c = Z.x0 + 2; c < Z.x1 - 2; c += 4) {
+      const i = r * W + c; if (core[i] || bld[i] || ground[r][c] === GROUND.water) continue;
+      for (let k = 0; k < 16; k++) {
+        const a = k / 16 * TAU, dx = Math.cos(a), dy = Math.sin(a);
+        let t = 0.5;
+        for (; t < 150; t += 0.5) { const cc = Math.floor(c + 0.5 + dx * t), rr = Math.floor(r + 0.5 + dy * t); if (!inZ(cc, rr) || sightBlk(rr * W + cc)) break; }
+        if (t > 70) lines.push({ x: c + 0.5, y: r + 0.5, dx, dy, t });
+      }
+    }
+    if (!lines.length) break;
+    lines.sort((a, b) => b.t - a.t);
+    const now = [];
+    for (const L of lines) {
+      if (now.length >= 90) break;
+      const mx = L.x + L.dx * L.t / 2, my = L.y + L.dy * L.t / 2;
+      if (now.some(p => Math.hypot(p[0] - mx, p[1] - my) < 12)) continue;
+      // 沿著這條線（兩頭各留兩成）找最空的地方（離障礙最遠），不一定是正中間
+      let ok = false;
+      const cand = [];
+      for (let f = 0.2; f <= 0.8; f += 2 / L.t) for (const s of [0, 1, -1]) {
+        const x = L.x + L.dx * L.t * f - L.dy * s, y = L.y + L.dy * L.t * f + L.dx * s, c = Math.floor(x), r = Math.floor(y), i = r * W + c;
+        if (inZ(c, r) && !hard[i] && dO[i] >= 9) cand.push([dO[i] - Math.abs(f - 0.5) * 6, x, y]);
+      }
+      cand.sort((a, b) => b[0] - a[0]);
+      for (const [, x, y] of cand.slice(0, 8)) if (place(blob([[x, y, 2 + R() * 0.8]], 1.2), 7, 2 + R(), true)) { now.push([x, y]); plugs.push([x, y]); ok = true; break; }
+      if (!ok) now.push([mx, my]);   // 這條補不了：附近的線也別試了
+    }
+  }
+  // 7a. 據點（廣場）往外 32 個方向：看得到 90 格以上的（tactics.js siteScore 的 lane90）也在線上補一小片樹林
+  for (const o of holders) if (o.px != null) for (let k = 0; k < 32; k++) {
+    const dx = Math.cos(k / 32 * TAU), dy = Math.sin(k / 32 * TAU);
+    let t = 0.5; for (; t < 90; t += 0.5) { const c = Math.floor(o.px + dx * t), r = Math.floor(o.py + dy * t); if (!inMap(c, r) || core[r * W + c] || ground[r][c] === GROUND.woods) break; }
+    if (t < 90) continue;
+    const cand = [];
+    for (let f = 14; f <= 80; f += 1) for (const s of [0, 1, -1]) { const x = o.px + dx * f - dy * s, y = o.py + dy * f + dx * s, c = Math.floor(x), r = Math.floor(y), i = r * W + c; if (inZ(c, r) && !hard[i] && dO[i] >= 9) cand.push([dO[i] - f * 0.02, x, y]); }
+    cand.sort((a, b) => b[0] - a[0]);
+    for (const [, x, y] of cand.slice(0, 6)) if (place(blob([[x, y, 2 + R() * 0.8]], 1.2), 7, 2 + R(), true)) { plugs.push([x, y]); break; }
+  }
+  // 8. 修邊：核心凹進去一格的縫補起來、孤零零的一格拿掉（不然留下機體碰不到的死角）
+  for (let r = Z.y0 - 2; r < Z.y1 + 2; r++) for (let c = Z.x0 - 2; c < Z.x1 + 2; c++) {
+    const i = r * W + c; if (!inMap(c, r)) continue;
+    let n = 0, id = 0;
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if ((x || y) && core[i + y * W + x]) { n++; id = core[i + y * W + x]; }
+    if (!core[i] && n >= 5 && ground[r][c] === GROUND.park && !bld[i]) core[i] = id;
+    else if (core[i] && n <= 1) core[i] = 0;
+  }
+  // 8b. 被樹林（和空氣牆）整個圍住的小空地（U 形貼著牆之類）：填成樹林（走不進去的地方留著只是死角）
+  {
+    const comp = new Int32Array(W * H).fill(-1), sizes = [];
+    for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) {
+      const s0 = r * W + c; if (comp[s0] >= 0 || core[s0] || ground[r][c] === GROUND.water) continue;
+      const id = sizes.length, Q = [s0]; comp[s0] = id;
+      for (let h = 0; h < Q.length; h++) { const i = Q[h], x = i % W, y = (i - x) / W; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = i + dy * W + dx; if (inZ(x + dx, y + dy) && comp[j] < 0 && !core[j] && ground[y + dy][x + dx] !== GROUND.water) { comp[j] = id; Q.push(j); } } }
+      sizes.push(Q.length);
+    }
+    const big = sizes.indexOf(Math.max(...sizes));
+    for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) { const i = r * W + c, k = comp[i]; if (k >= 0 && k !== big && sizes[k] < 400 && !bld[i]) core[i] = own[i] || 1; }
+  }
+  // 同上，照 3 × 3 機體走不走得到（finishMap 的連通檢查同一個規則）：從窄縫才進得去的小空地也填掉
+  {
+    const free = i => !core[i] && !bld[i] && ground[(i - i % W) / W][i % W] !== GROUND.water;
+    const ok3 = new Uint8Array(W * H);
+    for (let r = Z.y0 + 1; r < Z.y1 - 1; r++) for (let c = Z.x0 + 1; c < Z.x1 - 1; c++) { let f = 1; for (let y = -1; y <= 1 && f; y++) for (let x = -1; x <= 1; x++) if (!free((r + y) * W + c + x)) { f = 0; break; } ok3[r * W + c] = f; }
+    const comp = new Int32Array(W * H).fill(-1), sizes = [];
+    for (let i = 0; i < W * H; i++) {
+      if (!ok3[i] || comp[i] >= 0) continue;
+      const id = sizes.length, Q = [i]; comp[i] = id;
+      for (let h = 0; h < Q.length; h++) for (const d of [1, -1, W, -W]) { const j = Q[h] + d; if (ok3[j] && comp[j] < 0) { comp[j] = id; Q.push(j); } }
+      sizes.push(Q.length);
+    }
+    const big = sizes.indexOf(Math.max(...sizes)), nearB = new Uint8Array(sizes.length);   // 被建築擋住的不填（finishMap 會拆建築打通）
+    for (let i = 0; i < W * H; i++) if (comp[i] >= 0) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (bld[i + y * W + x]) nearB[comp[i]] = 1;
+    for (let i = 0; i < W * H; i++) {
+      const k = comp[i]; if (k < 0 || k === big || sizes[k] >= 300 || nearB[k]) continue;
+      const c = i % W, r = (i - c) / W;
+      for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = i + y * W + x; if (!bld[j] && ground[r + y][c + x] === GROUND.park) core[j] = own[j] || 1; }
+    }
+  }
+  // 9. 地面：核心 → 密林；林緣（離核心 2～4 格）→ 疏林 + 樹；大林的小徑也是疏林
+  for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) {
+    const i = r * W + c;
+    if (core[i]) { ground[r][c] = GROUND.woods; continue; }
+    if (ground[r][c] !== GROUND.park || bld[i] || dR[i] < 4 || dB[i] < 3.5) continue;
+    if (own[i] && dC[i] <= rimW[own[i]] + (N3(c / 6, r / 6) - 0.5) * 1.5) ground[r][c] = GROUND.forest;
+  }
+  for (const p of paths) for (let t = -p.len / 2; t <= p.len / 2; t += 0.5) for (let s = -2.6; s < 2.6; s += 0.5) {
+    const c = Math.floor(p.px + p.ux * t - p.uy * s), r = Math.floor(p.py + p.uy * t + p.ux * s);
+    if (inZ(c, r) && !core[r * W + c] && ground[r][c] === GROUND.park) ground[r][c] = GROUND.forest;
+  }
+  // 只有林緣的樹叢（純遮眼，一半中間一叢灌木）：放在空的地方（離障礙 ≥ 7、離路 ≥ 7）
+  const FOR = new Set([GROUND.forest]);
+  for (let k = 0, n = ri(14, 20), t = 0; k < n && t < 2000; t++) {
+    const [x, y] = spot(-8), i = Math.floor(y) * W + Math.floor(x);
+    if (dO[i] < 7 || Math.min(dR[i], dB[i]) < 8 || hard[i] || !inZ(Math.floor(x), Math.floor(y)) || ground[Math.floor(y)][Math.floor(x)] !== GROUND.park) continue;
+    disc(x, y, 2.5 + R() * 2, GROUND.forest, PARK, (a, b) => (N2(a / 3, b / 3) - 0.5) * 2);
+    k++;
+    if (R() < 0.6) {
+      const w = ri(2, 3), h = ri(2, 3), bx = Math.round(x - w / 2), by = Math.round(y - h / 2);
+      if (fits(bx, by, w, h, FOR, 2)) addBld(Object.assign([bx, by, w, h, 0, 0], { hk: 0.6 + R() * 0.2 }), 'thicket', false);
+    }
+  }
+  // 7b. 林緣斷線（提案 B：穿過 ≥ 4 格林緣 = AI 看不到）：照林緣也擋的規則，> 45 格的視線在線上最空的地方補一叢只有林緣的樹叢（走得過去），最多 3 輪
+  const rimHit = (x, y, dx, dy, max) => {
+    let t = 0.5, n = 0, last = -1;
+    for (; t < max; t += 0.5) { const c = Math.floor(x + dx * t), r = Math.floor(y + dy * t), i = r * W + c; if (!inZ(c, r) || sightBlk(i)) break; if (ground[r][c] === GROUND.forest && i !== last) { last = i; if (++n >= 4) break; } }
+    return t;
+  };
+  let rimPlugs = 0;
+  for (let round = 0; round < 3; round++) {
+    const lines = [];
+    for (let r = Z.y0 + 2; r < Z.y1 - 2; r += 4) for (let c = Z.x0 + 2; c < Z.x1 - 2; c += 4) {
+      const i = r * W + c; if (core[i] || bld[i] || ground[r][c] === GROUND.water) continue;
+      for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, dx = Math.cos(a), dy = Math.sin(a), t = rimHit(c + 0.5, r + 0.5, dx, dy, 150); if (t > 45) lines.push({ x: c + 0.5, y: r + 0.5, dx, dy, t }); }
+    }
+    if (!lines.length) break;
+    lines.sort((a, b) => b.t - a.t);
+    const now = [];
+    for (const L of lines) {
+      if (now.length >= 120) break;
+      const mx = L.x + L.dx * L.t / 2, my = L.y + L.dy * L.t / 2;
+      if (now.some(p => Math.hypot(p[0] - mx, p[1] - my) < 10)) continue;
+      let best = null;
+      for (let f = 0.25; f <= 0.75; f += 1 / L.t) {
+        const x = L.x + L.dx * L.t * f, y = L.y + L.dy * L.t * f, c = Math.floor(x), r = Math.floor(y), i = r * W + c;
+        if (!inZ(c, r) || keep[i] || ground[r][c] !== GROUND.park || Math.min(dR[i], dB[i]) < 5 || dO[i] < 4) continue;
+        const sc = Math.min(dO[i], 9) - Math.abs(f - 0.5) * 4;
+        if (!best || sc > best[0]) best = [sc, x, y];
+      }
+      now.push(best ? [best[1], best[2]] : [mx, my]);
+      if (!best) continue;
+      const [, x, y] = best, rad = 2.3 + R() * 1.2;
+      for (let r = Math.floor(y - rad - 1); r <= y + rad + 1; r++) for (let c = Math.floor(x - rad - 1); c <= x + rad + 1; c++) {
+        const i = r * W + c;
+        if (inZ(c, r) && ground[r][c] === GROUND.park && !keep[i] && !bld[i] && Math.min(dR[i], dB[i]) >= 4 && Math.hypot(c + 0.5 - x, r + 0.5 - y) < rad + (N2(c / 3, r / 3) - 0.5) * 2) ground[r][c] = GROUND.forest;
+      }
+      rimPlugs++;
+      if (R() < 0.35 && dO[Math.floor(y) * W + Math.floor(x)] >= 7) {   // 有的中間一叢灌木（打得掉的掩護）
+        const w = ri(2, 3), h = ri(2, 3), bx = Math.round(x - w / 2), by = Math.round(y - h / 2);
+        if (fits(bx, by, w, h, FOR, 2)) addBld(Object.assign([bx, by, w, h, 0, 0], { hk: 0.6 + R() * 0.2 }), 'thicket', false);
+      }
+    }
+  }
+  // 草地 / 空地裡的石堆（矮掩護，打得碎）
+  for (const o of holders) for (let k = 0, n = ri(1, 2), t = 0; k < n && t < 60; t++) {
+    const a = R() * TAU, d = 7 + R() * (o.rad - 6), x = o.x + Math.cos(a) * d, y = o.y + Math.sin(a) * d, i = Math.floor(y) * W + Math.floor(x);
+    if (Math.min(dR[i], dB[i]) < 6 || dO[i] < 6 || (o.px != null && Math.hypot(o.px - x, o.py - y) < 9)) continue;
+    let got = 0;
+    for (let j = 0; j < 12 && got < 3; j++) { const w = ri(2, 3), h = ri(2, 3), bx = Math.round(x + (R() - 0.5) * 5), by = Math.round(y + (R() - 0.5) * 5); if (fits(bx, by, w, h, PARK, 1)) { addBld([bx, by, w, h, 0, 0], 'boulder', false); got++; } }
+    if (got) k++;
+  }
+  // 樹：林緣 2 成、小徑 1 成、草地零星
+  for (let r = Z.y0; r < Z.y1; r++) for (let c = Z.x0; c < Z.x1; c++) {
+    const i = r * W + c; if (bld[i]) continue;
+    if (ground[r][c] === GROUND.forest && R() < (own[i] && dC[i] <= 4.5 ? 0.2 : 0.12)) props.push({ type: 'tree', c, r });
+    else if (ground[r][c] === GROUND.park && !soft[i] && R() < 0.008) props.push({ type: 'tree', c, r });
+  }
+  // 角落的集結點：一小塊土路（遊戲的出發點找最近的路）
+  for (const [x, y] of corners) disc(x, y, 3.5, GROUND.track, new Set([GROUND.park, GROUND.forest]));
+  // 入口記號：主路兩頭、岔路
+  stubH(K, Z.x0, yAt(Z.x0), 5); stubH(K, Z.x1, yAt(Z.x1), 5);
+  for (const b of branches) stubV(K, b.sd < 0 ? Z.y0 : Z.y1, b.at, 4);
+  for (const t of trails) if (t.horiz) stubV(K, t.y, t.x, 4); else stubH(K, t.x, t.y, 4);
+  return done(K, 'grove', { plazas });
 }
 
 // ---------- 賭城大道 ----------

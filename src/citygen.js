@@ -31,16 +31,16 @@ export const BLOCK_G = new Set([GROUND.cliff, GROUND.woods]);
 //   水面在遊戲格子是 'v'（懸空）：走不過去（會飛的可以）、子彈和視線過得去；cityart.js 在下面鋪水
 // 2026-12-07 第二批（野外和特殊的城市，wildgen.js）：canyon 峽谷、outskirts 城郊（市區往沙漠漸漸變矮變疏）、strip 賭城大道、
 //   forest 林道（密林裡的道路、空地、小村）、buried 沙埋廢城（半埋、傾斜的廢墟）
-export const LAYOUTS = ['core', 'river', 'port', 'oldtown', 'grid', 'canyon', 'outskirts', 'strip', 'forest', 'buried'];
-export const LAYOUT_NAMES = { core: '市中心', river: '河岸', port: '港區', oldtown: '舊城', grid: '新市鎮', canyon: '峽谷', outskirts: '城郊', strip: '賭城大道', forest: '林道', buried: '沙埋廢城' };
-export const WILD = new Set(['canyon', 'forest', 'strip']);   // 整張自己畫（wildgen.js wildMap）；outskirts、buried 是城市再加工（wildgen.js postCity）
+export const LAYOUTS = ['core', 'river', 'port', 'oldtown', 'grid', 'canyon', 'outskirts', 'strip', 'grove', 'buried'];   // 2026-12-07 grove 林地 換掉 forest 林道的位置（同一格 → 其他種子不變）；forest 還做得出來（opt.layout）
+export const LAYOUT_NAMES = { core: '市中心', river: '河岸', port: '港區', oldtown: '舊城', grid: '新市鎮', canyon: '峽谷', outskirts: '城郊', strip: '賭城大道', forest: '林道', grove: '林地', buried: '沙埋廢城' };
+export const WILD = new Set(['canyon', 'forest', 'grove', 'strip']);   // 整張自己畫（wildgen.js wildMap）；outskirts、buried 是城市再加工（wildgen.js postCity）
 export const CITY_LIKE = new Set(['core', 'river', 'port', 'oldtown', 'grid', 'outskirts', 'strip']);   // 出擊選單叫「市區・…」的
 const LAYOUT_OPT = { oldtown: { maxBlock: 16, minBlock: 7, street: 3, jit: 8 }, grid: { maxBlock: 24, minBlock: 10 }, buried: { maxBlock: 24, minBlock: 10 } };
 // 城市再加工的骨架：先照哪一種城市蓋
 const BASE_OF = { outskirts: 'core', buried: 'grid' };
 // 停用中的骨架：抽到就再抽一次（第一抽照舊 → 其他種子的地圖不變）；opt.layout 指定的還是做得出來（比較工具用）
-//   2026-12-07 forest 林道停用：路線多但實際上都是隘口，戰車在裡面太強；等「很多小片樹林」的新設計
-export const LAYOUT_OFF = new Set(['forest']);
+//   2026-12-07 forest 林道停用（路線多但實際上都是隘口，戰車在裡面太強）→ 換成 grove 林地（很多小片樹林，docs/FOREST_GROVES_PROPOSAL.md）
+export const LAYOUT_OFF = new Set([]);
 export const layoutOf = seed => { const r = rng(seed * 7 + 3); let L; do L = LAYOUTS[Math.floor(r() * LAYOUTS.length)]; while (LAYOUT_OFF.has(L)); return L; };
 const ZONES = ['downtown', 'midtown', 'residential', 'industrial'];
 import { desertT, postCity, wildMap } from './wildgen.js';
