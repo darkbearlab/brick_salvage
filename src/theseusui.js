@@ -113,8 +113,8 @@ const unitName = k => typeof k === 'string' ? `${k.endsWith('*') ? '精英・' :
 function opCard(c, i) {
   const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(unitName);
   const steps = c.phases.map((p, k) => `${k + 1}. ${OBJ_KINDS[p.obj].name}`).join('　');
-  return `${i ? '' : '<p class="bnote">作戰：同一張地圖連續幾個目標，中間不能整備，地圖上的補給點可以補彈藥和主動裝置；目標失敗兩次這一輪就結束</p>'}<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.phases.length} 個目標</span></div>
-    <small>目標　${steps}<br>王牌　${c.aces.map(p => p.name).join(' ＋ ')}（最後一個目標，打不打隨意；擊毀才拿得到零件）<br>${F.desc}<br>${terrainDesc(c.map)}<br>兵種　${names.join('、')}</small>${rewardHtml(c.reward)}
+  return `${i ? '' : '<p class="bnote">作戰：同一張地圖連續幾個目標，中間不能整備，地圖上的補給點可以補彈藥和主動裝置；額度＝預期會失去多少耐久（%），額度越高補給點越多、修復信標修越多；目標失敗兩次這一輪就結束</p>'}<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.phases.length} 個目標${c.budget ? `・額度 ${Math.round(c.budget.total)}` : ''}</span></div>
+    <small>目標　${steps}<br>王牌　${c.aces.map(p => p.name).join(' ＋ ')}（最後一個目標，打不打隨意；擊毀才拿得到零件）${c.aid ? `<br>支援　補給點 ${c.aid.supplies} 個・修復信標 ${c.aid.beacons.map(h => `${Math.round(h * 100)}%`).join(' ＋ ') || '沒有'}` : ''}<br>${F.desc}<br>${terrainDesc(c.map)}<br>兵種　${names.join('、')}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
 function middleHtml() {

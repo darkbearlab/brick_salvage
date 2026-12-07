@@ -4,8 +4,9 @@
 //   車隊跑掉（失敗或只打掉一半多）→ 下一段開場多一批增援；車隊全滅 → 下一段少一批守備
 // 最後一段開場時王牌出現在目標旁邊（打不打隨意；沒打掉就沒有王牌零件）
 // 階段失敗照樣往下打；失敗 2 次 = 這一輪結束（theseus.js RULES.maxFails）；有失敗的作戰沒有關卡獎勵
-// 空投信標（2026-12-07 使用者的設計）：每場作戰一次，在最後一個目標之前的空檔投下；敵人派一批直接往信標打（一次）
-//   那一批全滅才能用：走過去站著 OP.supplyT 秒 → 每個沒壞的部位回復最大耐久的 OP.beaconHeal、彈藥和主動裝置補滿（壞掉的部位不會修好）
+// 難度額度（budget.js，2026-12-07）：補給點幾個、信標幾個、每個修多少照這場作戰的額度（c.aid）
+// 空投信標（2026-12-07 使用者的設計）：在最後一個（額度高：最後兩個）目標之前的空檔投下；敵人派一批直接往信標打（一次）
+//   那一批全滅才能用：走過去站著 OP.supplyT 秒 → 每個沒壞的部位回復最大耐久的 B.heal（照額度）、彈藥和主動裝置補滿（壞掉的部位不會修好）
 //   信標還在打的時候空檔暫停倒數（最多多停 OP.beaconHold 秒）；打完沒去拿，下一個目標進行中也還能拿
 // 遊戲（main.js）和模擬（tools/sim/theseus.mjs）共用：這裡只有規則，生成 / 補給的實際動作由 ctx 給
 import * as THREE from 'three';
@@ -13,14 +14,17 @@ import { HEADLESS, addMat, scene } from './core.js';
 import { OBJ_KINDS, clearObjective, objMarks, objPost, objSpots, objText, postTo, sendTo, startObjective, stepLeftover, stepObjective } from './objectives.js';
 import { analyzeMap, pickNear } from './tactics.js';
 import { DEVICES } from './tech.js';
+import { aidOf, opBudget } from './budget.js';
 
 export const OP = { gap: 25, supplyR: 4.5, supplyT: 3, stillV: 2.5, stage: [1, 2, 2, 3], beaconDrop: 3, beaconHeal: 0.5, beaconHold: 75, beaconR: [14, 30] };
 
 // c = { op 第幾場作戰 1～4, phases: [{ obj, waves }], aces }；start 玩家出發點
 export function startOp(c, map, start, rand = Math.random, opt = {}) {
   const tac = analyzeMap(map);
-  const P = { c, map, rand, noRoles: !!opt.noRoles, i: -1, O: null, old: [], gapT: 0, mods: {}, used: [], results: [], done: false, fails: 0, events: [], aceDue: false,
-    supplies: tac.anchors.filter(a => a.type === 'supply').map(a => ({ x: a.x, z: a.z, used: false, t: 0 })), meshes: [] };
+  // 難度額度（budget.js）：補給點幾個、信標幾個 / 修多少照額度；舊的存檔或測試沒帶 → 這裡算
+  const budget = c.budget ?? opBudget(c), aid = c.aid ?? aidOf(budget.total, c.phases.length);
+  const P = { c, map, rand, noRoles: !!opt.noRoles, i: -1, O: null, old: [], gapT: 0, mods: {}, used: [], results: [], done: false, fails: 0, events: [], aceDue: false, budget, aid,
+    supplies: tac.anchors.filter(a => a.type === 'supply').slice(0, aid.supplies).map(a => ({ x: a.x, z: a.z, used: false, t: 0 })), meshes: [] };
   buildSupplyMarks(P);
   nextPhase(P, start);
   return P;
@@ -58,13 +62,16 @@ export function stepOp(P, dt, ctx) {
   clearObjective(O); P.old.push(O);
   if (P.i >= P.c.phases.length - 1) { P.done = true; return; }
   P.gapT = OP.gap;
-  if (P.i === P.c.phases.length - 2 && !P.beacon) dropBeacon(P, me);
+  const bk = P.aid.gaps.indexOf(P.i);
+  if (bk >= 0) dropBeacon(P, me, P.aid.beacons[bk]);
   P.events.push(P.supplies.some(s => !s.used) ? `NEXT PHASE IN ${OP.gap}s · RESUPPLY AVAILABLE` : `NEXT PHASE IN ${OP.gap}s`);
 }
 // ---------- 空投信標 ----------
-function dropBeacon(P, me) {
+// 上一個信標還沒用掉：不再投新的，修復量加到舊的上面
+function dropBeacon(P, me, heal) {
+  if (P.beacon && P.beacon.state !== 'used') { P.beacon.heal = Math.min(1, P.beacon.heal + heal); P.events.push('BEACON UPGRADED'); return; }
   const T = P.O.tac, at = pickNear(T.open, me, OP.beaconR[0], OP.beaconR[1], () => P.rand()) ?? pickNear(T.pts, me, 8, 40, () => P.rand()) ?? { x: me.x, z: me.z };
-  P.beacon = { x: at.x, z: at.z, state: 'drop', t: OP.beaconDrop, held: 0, Q: null, hold: 0, mesh: null };
+  P.beacon = { heal, n: (P.beacon?.n ?? 0) + 1, x: at.x, z: at.z, state: 'drop', t: OP.beaconDrop, held: 0, Q: null, hold: 0, mesh: null };
   buildBeaconMark(P);
   P.events.push('SUPPLY BEACON INBOUND');
 }
@@ -88,7 +95,7 @@ function stepBeacon(P, dt, ctx) {
   const inR = Math.hypot(me.x - B.x, me.z - B.z) < OP.supplyR;
   B.hold = inR && still(me) ? B.hold + dt : inR ? B.hold : 0;
   if (B.hold >= OP.supplyT) {
-    B.state = 'used'; repairMech(me, OP.beaconHeal); ctx.refill?.(me); P.events.push('REPAIRED · RESUPPLIED');
+    B.state = 'used'; repairMech(me, B.heal ?? OP.beaconHeal); ctx.refill?.(me); P.events.push('REPAIRED · RESUPPLIED');
     if (B.mesh) B.mesh.visible = false;
   }
 }

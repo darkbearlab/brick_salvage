@@ -165,6 +165,12 @@ async function rulesTest() {
     check('作戰的王牌：兩組不同、沒有第 3 階', okAce, R.used.join('、'));
     check('兩組的地圖骨架不一樣、不會連續同一張地圖', !sameLay && !same);
     check('路線記得作戰的部隊、目標、台數、王牌', R.route.length === 4 && R.route[0].force in FORCES && R.route[0].phases.length === 2 && R.route[0].grunts >= 6 && R.route[3].aces.length === 2);
+    // 難度額度（budget.js）：每組作戰都有額度和支援；額度越高補給越多、修復越多；平均額度逐場往上
+    { const { aidOf, BUDGET } = await import('../../src/budget.js'), avg = [];
+      for (let op = 1; op <= 4; op++) { let a = 0, n = 0, okA = true; for (let k = 0; k < 30; k++) { const Q = T.newRun(); Q.stage = op; for (const x of T.choices(Q)) { a += x.budget.total; n++; if (!x.aid || x.aid.supplies < BUDGET.supplies[0] || !x.aid.beacons.length) okA = false; } } avg.push(a / n); if (!okA) avg.bad = true; }
+      const lo = aidOf(30, 3), mid = aidOf(45, 3), hi = aidOf(100, 3), two = aidOf(100, 2);
+      check('難度額度：每組作戰都有額度、補給點、至少一個信標；平均額度逐場往上', !avg.bad && avg.every((v, i) => !i || v > avg[i - 1]), avg.map(v => v.toFixed(0)).join(' → '));
+      check('額度越高補給點越多、修越多；超過門檻有兩個空檔就給兩個信標，只有一個空檔就修多一點', hi.supplies > lo.supplies && mid.beacons[0] > lo.beacons[0] && hi.beacons.length === 2 && two.beacons.length === 1 && two.beacons[0] > mid.beacons[0] && hi.gaps.join() === '0,1' && lo.gaps.join() === '1', JSON.stringify({ lo, mid, hi, two })); }
     // 目標 × 骨架的權重：× 的很少出現但不是不會
     let conv = 0, convCore = 0, cap = 0; for (let k = 0; k < 4000; k++) { const L = T.pickKinds('core', 1); if (L[0] === 'convoy') convCore++; if (T.pickKinds('river', 1)[0] === 'convoy') conv++; if (T.pickKinds('oldtown', 1)[0] === 'capture') cap++; }
     check('目標照地圖加權但不禁止（市中心的車隊、舊城的據點很少）', convCore > 0 && convCore < conv / 3 && cap > 0 && cap < 400, `市中心車隊 ${convCore}、河岸車隊 ${conv}、舊城據點 ${cap}（各 4000 次）`);
@@ -448,7 +454,7 @@ function fight(R, c) {
     pts.forEach((p, i) => { const e = spawnEnemy(me, gruntOf(g.units[i]), p, { team: 'enemy', diff: D, noDrop: true, grunt: true }); e.squad = S; S.members.push(e); reds.push(e); });
     return pts.length;
   };
-  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); return e; };
+  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); if (e) { e._ck = calKey(k); if (CAL.on) { const ph = CAL.ph(c, P); ph.sp[e._ck] = (ph.sp[e._ck] ?? 0) + 1; } } return e; };
   while (t < (waves || O ? MAX_T * 1.5 : MAX_T) && me.alive && (O ? !O.done : reds.some(e => e.alive) || waves && !waves.done)) {
     G.now += DT; t += DT;
     if (waves) { stepWaves(waves, DT, reds.filter(e => e.alive).length, spawn); peak = Math.max(peak, reds.filter(e => e.alive).length); }
@@ -479,9 +485,9 @@ function fightOp(R, c) {
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
   const dummy = { x: 0, z: 0, alive: true, team: 'none' }, D = waveDiff(DIFFS, c.power);
   const me = spawnEnemy(dummy, T.loadoutOf(R), MAP.start ?? { x: 0, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
-  setHalfBase(me);
+  setHalfBase(me); me._maxSum = Object.values(me.parts).reduce((a, q) => a + q.max, 0);
   const reds = [], P = startOp(c, MAP, me, Math.random, { noRoles: !!args.noroles }), post = args.nosupply ? e => { if (P.gapT > 0) e.hold = null; else objPost(P.O, e, reds); } : e => opPost(P, e, reds);   // 自動駕駛：彈藥不夠先去補給點（--nosupply = 舊的：只照目標走）
-  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); return e; };
+  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); if (e) { e._ck = calKey(k); if (CAL.on) { const ph = CAL.ph(c, P); ph.sp[e._ck] = (ph.sp[e._ck] ?? 0) + 1; } } return e; };
   const ctx = { me, foes: reds, spawn: ospawn, remove: e => removeMech(e), refill: refillMech };
   let t = 0;
   const LIM = MAX_T * 1.5 * c.phases.length;
@@ -490,7 +496,8 @@ function fightOp(R, c) {
     const ph0 = P.i, gap0 = P.gapT > 0;
     stepOp(P, DT, ctx); if (P.events.includes('RESUPPLIED')) OPS.sup++; if (P.events.includes('REPAIRED · RESUPPLIED')) { OPS.rep++; OPS.repK.push(lifeK(me)); } if (P.events.includes('BEACON SECURED · REPAIR AVAILABLE')) OPS.won++; P.events.length = 0;
     if (P.gapT > 0 && !gap0 || P.done) (OPS.lifeAt[`${c.op}-${ph0 + 1}`] ??= []).push(lifeK(me));
-    if (P.aceDue) aceSpots(P, c.aces.length).forEach((p, i) => { const e = spawnEnemy(me, c.aces[i], p, { team: 'enemy', diff: DIFFS[c.diff], noDrop: true }); setHalfBase(e); reds.push(e); });
+    if (P.aceDue) aceSpots(P, c.aces.length).forEach((p, i) => { const e = spawnEnemy(me, c.aces[i], p, { team: 'enemy', diff: DIFFS[c.diff], noDrop: true }); setHalfBase(e); e._ck = 'ace'; reds.push(e); if (CAL.on) { const ph = CAL.ph(c, P); ph.sp.ace = (ph.sp.ace ?? 0) + 1; } });
+    const hp0 = CAL.on ? hpSum(me) : 0;
     peak = Math.max(peak, reds.filter(e => e.alive).length);
     for (const e of reds) if (e.alive) resupply(e);
     for (const e of [me, ...reds]) {
@@ -503,7 +510,9 @@ function fightOp(R, c) {
     collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
     for (const m of mechs.slice()) updateStatus(m, DT);
     updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
+    if (CAL.on) { const drop = hp0 - hpSum(me); if (drop > 0) { const ph = CAL.ph(c, P), k = me.lastHitBy?._ck ?? 'other', f = drop / me._maxSum; ph.loss += f; ph.by[k] = (ph.by[k] ?? 0) + f; } }
   }
+  if (CAL.on) { for (const ph of CAL.cur) ph.dead = !me.alive && ph === CAL.cur.at(-1); CAL.rows.push(...CAL.cur); CAL.cur = []; }
   const failOut = R.fails + P.fails >= RULES.maxFails, win = me.alive && P.done && !failOut;
   if (win) T.readBack(R, me);
   if (!me.alive && args.deaths) {
@@ -517,6 +526,15 @@ function fightOp(R, c) {
   return { win, failOut, timeout: me.alive && !win && !failOut, t, fails: P.fails, opFailed: opFailed(P), results: P.results, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
 }
 const DEATHS = [];
+// --calib 檔名（2026-12-07 難度額度）：每個目標記下照分波排的一輪部隊、實際生出來的各兵種台數、玩家失去的耐久（照最後打中的兵種分）→ 寫成 JSON 給 tools/sim/calib.mjs 算權重
+const calKey = k => typeof k === 'string' ? k : k?.id ?? k?.name ?? '?';
+const hpSum = m => Object.values(m.parts).reduce((a, q) => a + Math.max(0, q.hp), 0) + (m.shield?.hp > 0 ? m.shield.hp : 0);
+const CAL = { on: !!args.calib, rows: [], cur: [], ph(c, P) {
+  const i = Math.max(0, P.i), op = c.op;
+  let r = this.cur.find(q => q.i === i);
+  if (!r) { const ph = c.phases[i]; r = { op, i, obj: ph.obj, last: i === c.phases.length - 1, pass: ph.waves.flatMap(w => w.groups.flatMap(g => g.units.map(calKey))), sp: {}, loss: 0, by: {}, t: 0 }; this.cur.push(r); }
+  return r;
+} };
 const OPS = { rep: 0, won: 0, repK: [], sup: 0, lifeAt: {}, deathAt: {}, phases: 0, fails: 0, partial: 0, by: {}, endFails: 0 };
 // ---------- 換裝策略（src/theseus.js nextDress / nextStock / bestOffer，遊戲的自動駕駛用同一套）：差很多（耐久多一成半以上）就換；不要超重；剩下的好武器放庫存 ----------
 const worth = T.worthOf;
@@ -567,6 +585,7 @@ console.log(`小兵戰同時在場最多 ${peak} 台`); if (!args.brief && OPS.p
 if (args.bylayout) for (const k of Object.keys(BYL).sort()) { const o = BYL[k]; console.log(`${k.padEnd(12, '　')} ${o.n} 場　贏 ${Math.round(100 * o.win / o.n)}%　陣亡 ${o.dead}　贏的平均失去耐久 ${o.win ? Math.round(100 * o.lost / o.win) : '-'}%　${Math.round(o.t / o.n)} 秒`); }
 function opLine() { return (DEATHS.length ? DEATHS.join(String.fromCharCode(10)) + String.fromCharCode(10) : '') + (OPS.phases ? `補給 ${OPS.sup} 次　信標打贏 ${OPS.won}・修了 ${OPS.rep}（修完剩 ${OPS.repK.length ? Math.round(100 * OPS.repK.reduce((a, b) => a + b, 0) / OPS.repK.length) : '-'}%）　陣亡在 ${JSON.stringify(OPS.deathAt)}　目標結束時剩 ${Object.entries(OPS.lifeAt).map(([k, L]) => `${k}:${Math.round(100 * L.reduce((a, b) => a + b, 0) / L.length)}%`).join(' ')}
 ` + `目標 ${OPS.phases} 個・失敗 ${OPS.fails}・車隊部分 ${OPS.partial}・失敗兩次出局 ${OPS.endFails} 輪　` + Object.entries(OPS.by).map(([k, o]) => `${k} ${o.ok}/${o.n}`).join(' ') : ''); }
+if (CAL.on) { (await import('node:fs')).writeFileSync(String(args.calib), JSON.stringify(CAL.rows)); console.log(`calib: ${CAL.rows.length} 個目標 → ${args.calib}`); }
 if (args.brief) { console.log(opLine()); console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　迎擊 ${DEV_STATS.downed}（${DEV_STATS.rounds} 發）煙幕 ${DEV_STATS.smokes}　` + S.map((s, i) => `${{ ace: '王', op: '戰' }[T.STAGES[i].kind] ?? '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
 console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 ${p(RULES.keep)}・復原 ×${RULES.revive}　打完 ${RULES.stages} 場 ${full} 輪（${p(full / RUNS)}）　備用零件 ${backups} 次`);
 S.forEach((s, i) => {

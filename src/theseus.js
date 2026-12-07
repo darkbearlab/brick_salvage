@@ -17,6 +17,7 @@ import { TH_MAPS, TH_WAVE_MAPS, mapKey, thMapId } from './blockgen.js';
 import { layoutOf } from './citygen.js';
 import { OBJ_KINDS } from './objectives.js';
 import { FORCES, SWARM_DENSE, makeWaves, waveUnits } from './thwaves.js';
+import { BUDGET, aidOf, opBudget } from './budget.js';
 
 export const RULES = {
   stages: 4,        // 2026-12-07：9 場 → 4 場作戰（每場 2～3 個目標，operation.js）
@@ -369,11 +370,12 @@ const STAGES_BASE = [
 ];
 // 2026-12-07 一輪 = 4 場作戰（docs/MISSION_PROPOSAL.md 第 10 節）：kind 'op'，op 第幾場（危險預算 operation.js OP.stage）、phases 幾個目標、
 //   每個目標的分波 = makeWaves(tier / waves / size)；最後一個目標開場時 aces 台王牌（從 tiers 挑、diff 難度）出現在目標旁邊；scrap ≈ 原本 9 場的總和分給 4 場
+// 2026-12-07 難度額度：第 4 場的分波 4 → 3（產生器的額度中位數 120 → 約 82，對準 budget.js BUDGET.target）
 const STAGES_OPS = [
   { kind: 'op', op: 1, tier: 1, power: 0, scrap: 230, phases: 2, waves: 3, size: [2, 3], tiers: [1], aces: 1, diff: 'easy' },
   { kind: 'op', op: 2, tier: 2, power: 0.1, scrap: 300, phases: 3, waves: 3, size: [2, 3], tiers: [1, 2], aces: 1, diff: 'normal' },
   { kind: 'op', op: 3, tier: 2, power: 0.15, scrap: 300, phases: 2, waves: 4, size: [2, 3], tiers: [1, 2], aces: 1, diff: 'normal' },
-  { kind: 'op', op: 4, tier: 3, power: 0.2, scrap: 360, phases: 3, waves: 4, size: [2, 3], tiers: [1, 2], aces: 2, diff: 'normal' },
+  { kind: 'op', op: 4, tier: 3, power: 0.2, scrap: 360, phases: 3, waves: 3, size: [2, 3], tiers: [1, 2], aces: 2, diff: 'normal' },
 ];
 export const STAGES_OLD = SWARM_DENSE ? STAGES_DENSE : STAGES_BASE;   // 舊的 9 場（封存）
 export const STAGES = STAGES_OPS;
@@ -448,14 +450,20 @@ export function choices(R, rand = Math.random) {
       let sd = Math.floor(rand() * 2 ** 31);
       for (let k = 0; k < 12 && n && layoutOf(sd) === layoutOf(seeds[0]); k++) sd = Math.floor(rand() * 2 ** 31);
       seeds.push(sd);
-      const phases = pickKinds(layoutOf(sd), S.phases, rand).map(obj => ({ obj, waves: makeWaves(S, forces[n], rand) }));
       const aces = [];
       for (let i = 0; i < S.aces; i++) {
         const all = CQ_ACES.filter(p => S.tiers.includes(p.tier) && !aces.includes(p)), fresh = all.filter(p => !seen.has(p.name));
         const P = draw(fresh.length ? fresh : all);
         seen.add(P.name); aces.push(P);
       }
-      out.push({ kind: 'op', op: S.op, map: thMapId('city', sd), power: S.power, diff: S.diff, force: forces[n], phases, waves: phases.flatMap(p => p.waves), obj: phases[0].obj, aces, grunts: [], reward: rewards[n] });
+      // 2026-12-07 難度額度（budget.js）：分波產生 BUDGET.tries 次，挑額度最接近這一場目標額度的；補給點和信標照額度給
+      const kinds = pickKinds(layoutOf(sd), S.phases, rand), goal = BUDGET.target[Math.min(BUDGET.target.length, S.op) - 1];
+      let phases = null, B = null;
+      for (let k = 0; k < BUDGET.tries; k++) {
+        const ph = kinds.map(obj => ({ obj, waves: makeWaves(S, forces[n], rand) })), b = opBudget({ phases: ph, aces });
+        if (!B || Math.abs(b.total - goal) < Math.abs(B.total - goal)) { phases = ph; B = b; }
+      }
+      out.push({ kind: 'op', op: S.op, map: thMapId('city', sd), power: S.power, diff: S.diff, force: forces[n], phases, waves: phases.flatMap(p => p.waves), obj: phases[0].obj, aces, grunts: [], reward: rewards[n], budget: B, aid: aidOf(B.total, phases.length) });
     }
     return out;
   }
