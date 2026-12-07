@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音效評分表</title>
+<meta name="claude:search" content="方塊機甲遊戲的音效盤點與評分表：列出遊戲裡每一種音效、目前狀態與預定素材，第一批已切好的真實錄音可以逐段試聽並評好、可、不要，另外能寫備註。外觀像錄音室的混音台提示表，深色底配琥珀色播放鍵。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 錄音師的工作單，安靜、精準、一眼看出還剩多少沒評
+   IDEA: 混音台的 cue sheet：每一聲是一條音軌，左邊播放、右邊打分
+   PICTURE: 頂部的進度條就是整張表的總覽（每格一段候選，評過就亮）
+   COLOUR/TYPE: 石墨底、琥珀播放、綠好 / 黃可 / 紅不要；Noto Sans TC + IBM Plex Sans 數字
+   LAYOUT: 單欄，分組標題 → 音效卡 → 候選列；手機上評分鍵換到下一行 */
+:root{color-scheme:light dark;--bg:light-dark(#f3f1ec,#15171a);--panel:light-dark(#fff,#1d2024);--line:light-dark(#dcd8cf,#2c3036);--ink:light-dark(#1b1d20,#e6e8eb);--mute:light-dark(#6b6f76,#8d949d);--amber:#e8a325;--good:#2f9e5b;--ok:#c9a227;--bad:#d2493c;--b1:light-dark(#e9f3ec,#1d2b22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC","IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:980px;margin:0 auto;padding:clamp(20px,4vw,44px) max(4vw,14px) 80px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 18px;max-width:62ch}
+.meter{display:grid;grid-template-columns:repeat(auto-fill,minmax(10px,1fr));gap:3px;margin:14px 0 8px}
+.meter i{height:22px;border-radius:2px;background:var(--line)}
+.meter i.good{background:var(--good)}.meter i.ok{background:var(--ok)}.meter i.bad{background:var(--bad)}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute)}
+.stats b{color:var(--ink);font-family:"IBM Plex Sans",sans-serif;font-size:17px}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer;min-height:40px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.save{margin-left:auto;font-size:13px;color:var(--mute)}
+h2{font-size:20px;margin:34px 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 12px;overflow:hidden}
+.card.b1{border-color:color-mix(in srgb,var(--good) 45%,var(--line))}
+.head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:12px 14px}
+.head h3{margin:0;font-size:17px}
+.code{font-family:"IBM Plex Sans",monospace;font-size:13px;color:var(--mute)}
+.st{font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mute)}
+.st.b1{background:var(--b1);color:var(--good);border-color:transparent}
+.use,.plan{flex-basis:100%;font-size:14px;color:var(--mute)}
+.plan::before{content:"預定素材："}
+.rows{border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:44px 3.2em minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row.inuse{background:var(--b1)}
+.play{width:44px;height:44px;border-radius:50%;border:0;background:var(--amber);color:#1b1406;font-size:16px;cursor:pointer}
+.play.on{background:var(--ink);color:var(--bg)}
+.play:focus-visible,.chip:focus-visible,.rate button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.id{font-family:"IBM Plex Sans",monospace;color:var(--amber);font-weight:600}
+.info{font-size:14px}.info small{display:block;color:var(--mute);font-size:13px}
+.tag{color:var(--good);font-size:12px;font-weight:700;margin-left:6px}
+.rate{display:flex;gap:4px}
+.rate button{min-width:52px;min-height:40px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;font:inherit;font-size:14px;cursor:pointer}
+.rate button[data-r=good][aria-pressed=true]{background:var(--good);border-color:var(--good);color:#fff}
+.rate button[data-r=ok][aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#1b1406}
+.rate button[data-r=bad][aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
+.note{display:block;width:calc(100% - 28px);margin:8px 14px 12px;min-height:44px;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+.empty{padding:10px 14px;font-size:14px;color:var(--mute);border-top:1px solid var(--line)}
+.warn{background:color-mix(in srgb,var(--bad) 14%,var(--panel));border:1px solid var(--bad);border-radius:8px;padding:10px 12px;font-size:14px;margin:10px 0;display:none}
+@media(max-width:600px){.row{grid-template-columns:44px 3em minmax(0,1fr)}.rate{grid-column:1/-1;justify-content:flex-end}}
+@media(prefers-reduced-motion:no-preference){.meter i{transition:background .25s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>音效評分表</h1>
+  <p class="lead">遊戲裡每一種音效都列在這裡。有候選錄音的可以逐段試聽，按「好 / 可 / 不要」評分，下面的欄位可以寫備註（例如「太悶」「要更短」）。評分和備註會即時存起來，Claude 讀得到，下一輪就照著換。綠底的那段是遊戲現在正在用的。</p>
+  <div class="meter" id="meter" aria-label="評分進度"></div>
+  <div class="stats" id="stats"></div>
+  <div class="warn" id="warn"></div>
+  <div class="bar">
+    <button class="chip" data-f="all" aria-pressed="true">全部</button>
+    <button class="chip" data-f="b1" aria-pressed="false">有候選可聽</button>
+    <button class="chip" data-f="todo" aria-pressed="false">待做</button>
+    <button class="chip" data-f="synth" aria-pressed="false">維持合成</button>
+    <span class="save" id="save">連線中…</span>
+  </div>
+  <div id="list"><p class="lead">載入清單中…</p></div>
+</div>
+<script>
+{
+const ST = { b1: '有候選・遊戲在用', todo: '待做', synth: '建議維持合成' };
+const RL = [['good', '好'], ['ok', '可'], ['bad', '不要']];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let D = null, filter = 'all', db = null;
+const R = {}, N = {};   // R[ev--id] = good/ok/bad；N[ev] = 備註
+const LS = 'sfxreview.v1';
+try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) { Object.assign(R, s.R || {}); Object.assign(N, s.N || {}); } } catch (e) {}
+const keep = () => { try { localStorage.setItem(LS, JSON.stringify({ R, N })); } catch (e) {} };
+const $ = id => document.getElementById(id);
+const audio = new Audio();
+let playing = null;
+
+function cands() { return D.groups.flatMap(g => g.items).flatMap(it => (it.cands || []).map(c => ({ ev: it.ev, ...c }))); }
+function stats() {
+  const all = cands();
+  $('meter').innerHTML = all.map(c => `<i class="${R[c.ev + '--' + c.id] || ''}" title="${esc(c.ev + ' ' + c.id)}"></i>`).join('');
+  const n = k => all.filter(c => R[c.ev + '--' + c.id] === k).length;
+  const items = D.groups.flatMap(g => g.items), cnt = s => items.filter(i => i.status === s).length;
+  $('stats').innerHTML = `<span>候選 <b>${all.length}</b> 段・已評 <b>${n('good') + n('ok') + n('bad')}</b></span><span>好 <b>${n('good')}</b>・可 <b>${n('ok')}</b>・不要 <b>${n('bad')}</b></span><span>音效 <b>${items.length}</b> 種：有候選 ${cnt('b1')}・待做 ${cnt('todo')}・維持合成 ${cnt('synth')}</span>`;
+}
+function render() {
+  $('list').innerHTML = D.groups.map(g => {
+    const items = g.items.filter(it => filter === 'all' || it.status === filter);
+    if (!items.length) return '';
+    return `<h2>${esc(g.name)}</h2>` + items.map(it => `
+      <section class="card ${it.status}" data-ev="${esc(it.ev)}">
+        <div class="head"><h3>${esc(it.zh)}</h3><span class="code">${esc(it.ev)}</span><span class="st ${it.status}">${ST[it.status]}</span>
+          <span class="use">${esc(it.use)}</span>${it.plan ? `<span class="plan">${esc(it.plan)}</span>` : ''}</div>
+        ${it.cands?.length ? `<div class="rows">${it.cands.map(c => { const k = it.ev + '--' + c.id; return `
+          <div class="row${c.inUse ? ' inuse' : ''}">
+            <button class="play" data-src="${esc(c.mp3)}" aria-label="播放 ${esc(c.id)}">▶</button>
+            <span class="id">${esc(c.id)}</span>
+            <span class="info">${esc(c.note)}${c.inUse ? '<span class="tag">遊戲在用</span>' : ''}<small>${esc(c.len)} 秒・${esc(c.lib)}</small></span>
+            <span class="rate" data-k="${esc(k)}">${RL.map(([r, t]) => `<button data-r="${r}" aria-pressed="${R[k] === r}">${t}</button>`).join('')}</span>
+          </div>`; }).join('')}</div>` : (it.status === 'todo' ? '<div class="empty">還沒切候選，下一輪做。</div>' : '')}
+        <textarea class="note" data-ev="${esc(it.ev)}" placeholder="備註（例如：太悶、要更短、不要重複感）">${esc(N[it.ev] || '')}</textarea>
+      </section>`).join('');
+  }).join('');
+  stats();
+}
+async function putRate(k, r) {
+  if (r) R[k] = r; else delete R[k];
+  keep(); stats();
+  if (!db) return;
+  const [ev, id] = k.split('--');
+  $('save').textContent = '儲存中…';
+  try { r ? await db.collection('ratings').doc(k).set({ ev, id, r, at: Date.now() }) : await db.collection('ratings').doc(k).delete(); $('save').textContent = '已存'; }
+  catch (e) { $('save').textContent = '存不了（只留在這台裝置）'; }
+}
+const noteT = {};
+function putNote(ev, t) {
+  N[ev] = t; keep();
+  clearTimeout(noteT[ev]);
+  noteT[ev] = setTimeout(async () => {
+    if (!db) return;
+    $('save').textContent = '儲存中…';
+    try { await db.collection('notes').doc(ev).set({ t, at: Date.now() }); $('save').textContent = '已存'; }
+    catch (e) { $('save').textContent = '存不了（只留在這台裝置）'; }
+  }, 800);
+}
+document.addEventListener('click', e => {
+  const p = e.target.closest('.play');
+  if (p) {
+    if (playing === p) { audio.pause(); p.classList.remove('on'); p.textContent = '▶'; playing = null; return; }
+    if (playing) { playing.classList.remove('on'); playing.textContent = '▶'; }
+    audio.src = p.dataset.src; audio.currentTime = 0;
+    audio.play().then(() => { p.classList.add('on'); p.textContent = '■'; playing = p; }).catch(() => {});
+    return;
+  }
+  const b = e.target.closest('.rate button');
+  if (b) {
+    const k = b.parentElement.dataset.k, r = R[k] === b.dataset.r ? null : b.dataset.r;
+    for (const x of b.parentElement.children) x.setAttribute('aria-pressed', String(x.dataset.r === r));
+    putRate(k, r); return;
+  }
+  const f = e.target.closest('.chip');
+  if (f) { filter = f.dataset.f; for (const x of document.querySelectorAll('.chip')) x.setAttribute('aria-pressed', String(x === f)); render(); }
+});
+audio.addEventListener('ended', () => { if (playing) { playing.classList.remove('on'); playing.textContent = '▶'; playing = null; } });
+document.addEventListener('input', e => { const t = e.target.closest('.note'); if (t) putNote(t.dataset.ev, t.value); });
+
+fetch('data.json').then(r => r.json()).then(d => { D = d; render(); }).catch(() => { $('list').innerHTML = '<p class="lead">清單載入失敗，重新整理一次。</p>'; });
+
+// 雲端儲存：評分 / 備註（Claude 讀這兩個集合）
+(async () => {
+  for (let i = 0; i < 50 && !window.claude; i++) await new Promise(r => setTimeout(r, 200));   // 執行環境可能晚一點才掛上
+  try { db = window.claude ? await window.claude.use('db') : null; } catch (e) { db = null; }
+  if (!db) { $('save').textContent = '只存在這台裝置'; const w = $('warn'); w.textContent = '現在連不上雲端儲存，評分只會留在這台裝置的瀏覽器，Claude 讀不到。登入後重新打開就會同步。'; w.style.display = 'block'; return; }
+  const timer = setTimeout(() => { $('save').textContent = '雲端還沒回應，評分先存在這台裝置'; }, 10000);
+  const pending = { ...R }, pendN = { ...N };
+  let first = true;
+  db.collection('ratings').onSnapshot(s => {
+    clearTimeout(timer);
+    for (const d of s.docs) { const v = d.data(); if (v && ['good', 'ok', 'bad'].includes(v.r)) R[d.id] = v.r; }
+    if (first && !s.metadata.fromCache) {
+      first = false;
+      const have = new Set(s.docs.map(d => d.id));
+      for (const [k, r] of Object.entries(pending)) if (!have.has(k)) putRate(k, r);   // 先前只存在這台裝置的補上去
+      $('save').textContent = '已同步';
+    }
+    keep(); if (D) render();
+  }, () => { clearTimeout(timer); $('save').textContent = '雲端讀取失敗，評分先存在這台裝置'; });
+  db.collection('notes').onSnapshot(s => {
+    const active = document.activeElement?.classList?.contains('note') ? document.activeElement.dataset.ev : null;
+    for (const d of s.docs) { const v = d.data(); if (v && typeof v.t === 'string' && d.id !== active) N[d.id] = v.t; }
+    for (const [ev, t] of Object.entries(pendN)) if (t && !s.docs.some(d => d.id === ev)) { putNote(ev, t); delete pendN[ev]; }
+    keep(); if (D && !active) render();
+  }, () => {});
+})();
+}
+</script>
+</body>
+</html>
