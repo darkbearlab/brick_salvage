@@ -18,7 +18,7 @@ export const weightOf = m => Math.max(0, Math.min(1, (((m.spec?.mass ?? m.spec?.
 export function feelStep(m) {
   const w = weightOf(m);
   FEEL.dipV -= 0.55 + 1.1 * w;
-  sfx.step(w);
+  sfx.step(w, m);   // m：照腳下的地面換腳步聲
 }
 export function feelLand(k = 1) { FEEL.dipV -= 2.2 * k; }
 // 開火的後座：k = 0.4 加農砲、0.2 狙擊、0.15 霰彈

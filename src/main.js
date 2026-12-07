@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sfx, unlockAudio } from './audio.js';
+import { audioTick, setAmbience, sting } from './soundscape.js';   // 環境音、選單音樂、結束短樂句、介面音
 import { CAM_PITCH, G, addMat, angleDiff, camDist, camTarget, camera, hemi, renderer, scene, sun } from './core.js';
 import { clearPressed, input, padUi, updateInput } from './input.js';
 import { arenaMap, fadeBlocks, isSolid, occluders, layerCount, layerGrid, layerGroup, layerU, loadLayers, loadMap, mapId, randomOpenSpot, spreadPack, rayBlock, setLayer, tileC, tileR } from './arena.js';
@@ -136,6 +137,7 @@ function resetWorld(map = null) {
   setPropLayer(0);
   applyLight(false, want.terrain);
   scene.background.setHex(want.layers ? 0x000000 : 0x0b0d12);   // 遠征：地圖外面跟沒去過的地方一樣全黑
+  setAmbience(want);   // 環境音：每種骨架一組（ambience.js）+ 殘響空間（audio.js）
   setSky(want.city ? want.layout : null);   // 市區 / 野外：每種骨架一片天空和對應的光線（sky.js）；其他地圖還原
   hideMinimap(); $('thWave').classList.add('hidden');
   fogOff();
@@ -318,6 +320,7 @@ function updateCombatState(watching) {
   } else if (combatState === 'on' && MODE.result) {
     combatState = 'over'; G.combatLock = true; AI.passive = true;
     const win = MODE.result === 'win';
+    sting(!win ? 'lose' : MODE.name === 'theseus' && TH?.R?.stage >= TR.RULES.stages ? 'run' : 'win');   // 結束短樂句（music.js）
     combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? (TH?.obj?.failed ? 'OBJECTIVE FAILED · NO REWARD' : TH?.obj ? 'OBJECTIVE COMPLETE' : 'ALL TARGETS DESTROYED') : 'COMBAT CAPABILITY LOST', win ? 'end' : 'lost');
   }
 }
@@ -2169,6 +2172,7 @@ function step(t) {
   let lkX = camTarget.x + ox, lkY = 0, lkZ = camTarget.z + oz;
   // 重量感（feel.js，只有鏡頭）：跟隨點用彈簧慢半拍、踩步下沉、重武器後座抬頭、滑行視野變寬
   stepFeel(raw, player, playing && !watching && !garage.open && !G.paused);
+  audioTick(raw, playing ? player : null, camera, !playing || garage.open, G.paused);   // 聲音：聽的位置、環境音、選單音樂（soundscape.js）
   const [fpx, fpz] = lagPoint(player.x, player.z, raw, acK > 0.001 && playing && !watching);
   if (acK > 0.001) {
     const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw), bump = (FEEL.dip * 0.09 + FEEL.kick * 0.05) * acK;

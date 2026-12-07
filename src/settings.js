@@ -13,6 +13,7 @@ import { padCfg, setPadLayout } from './input.js';
 import { LIVE_VIEWS, VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, turning, view, viewLocked } from './camview.js';
 import { BAL } from './parts.js';
 import { autoCfg, setAuto } from './autolock.js';
+import { VOL, setVol } from './audio.js';
 
 const KEY = 'bricksalvage.gfx';
 // 每一項：選項（值、顯示文字）、說明（花在哪）
@@ -116,6 +117,14 @@ function render() {
   row('地圖版本', '只有拼裝連戰的市區 / 野外地圖：1 = 第一版、2 = 第一輪評審後改的、3 = 第二輪評審後改的（同一個種子、不同版本可以比較）。下一場開始生效', Array.from({ length: MAPGEN.max }, (_, i) => [i + 1, `v${i + 1}`]), MAPGEN.ver, v => setRule('mapVer', v));
   row('來襲標記', BAL.threatMarks ? '只有拼裝連戰：追你的飛彈、會打到你的火箭和加農砲彈跟著畫記號 + 幾秒會到；砲擊標落點和倒數；火箭 / 加農砲響一聲、砲擊有來襲警報' : '只有拼裝連戰：不畫（飛彈還是有方向箭頭和警示條）', [[true, '開'], [false, '關']], BAL.threatMarks, v => setRule('threatMarks', v));
   const sep5 = document.createElement('div'); sep5.className = 'ssep'; body.appendChild(sep5);
+  // 聲音（存在 bricksalvage.audio，audio.js）：主音量乘在全部上面；音效 = 武器、爆炸、腳步、警示；環境音 = 每種地圖的背景聲；音樂 = 選單音樂和勝利 / 敗北的短樂句
+  const VOLS = [[0, '關'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']];
+  row('主音量', '所有聲音', VOLS, VOL.master, v => setVol('master', v));
+  row('音效', '武器、爆炸、腳步、推進、警示音', VOLS, VOL.sfx, v => setVol('sfx', v));
+  row('環境音', '每種地圖自己的背景聲（車流、水聲、風、鳥叫…）', VOLS, VOL.amb, v => setVol('amb', v));
+  row('音樂', '選單音樂、勝利 / 敗北的短樂句', VOLS, VOL.mus, v => setVol('mus', v));
+  row('選單音樂', '主選單和整備畫面的背景音樂（關掉照樣有勝利 / 敗北的短樂句）', [[true, '開'], [false, '關']], VOL.menuMusic, v => setVol('menuMusic', v));
+  const sep6 = document.createElement('div'); sep6.className = 'ssep'; body.appendChild(sep6);
   row('手把按鍵配置', padCfg.layout === 'nintendo' ? 'A（確認 / 互動）在右、B（取消）在下；Y 在左 = 切左邊武器、X 在上 = 切右邊' : 'A（確認 / 互動）在下、B（取消）在右；X 在左 = 切左邊武器、Y 在上 = 切右邊', [['xbox', 'Xbox'], ['nintendo', '任天堂']], padCfg.layout, v => setPadLayout(v));
 }
 export const settingsOpen = () => !root.classList.contains('hidden');

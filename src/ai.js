@@ -1225,7 +1225,7 @@ function updateBomber(e, dt, player, dist, los) {
 function bomberBlast(e, k) {
   const R = 4.5 * (0.7 + 0.3 * k), x = e.x, z = e.z;
   explosion(x, 1, z, 1.3 * k);
-  sfx.explode(); addTrauma(0.5 * k);
+  sfx.explode(e, k); addTrauma(0.5 * k);
   blastBuildings(x, 0.6, z, 90 * k, 2.4);
   for (const m of mechs.slice()) {
     if (m === e || !m.alive) continue;

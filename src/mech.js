@@ -947,7 +947,7 @@ function destroyMech(m, dx, dz, cause = 'torso') {
     gruntBoom(m, dx, dz);
     burnAt(m.x, 0.25, m.z, 2.2, 0.7);
     scene.remove(m.model.root);
-    sfx.explode();
+    sfx.explode(m);
     addTrauma(0.22);
     m.onDeath?.(m);
     return;
@@ -956,7 +956,7 @@ function destroyMech(m, dx, dz, cause = 'torso') {
   setTimeout(() => explosion(m.x + (Math.random() - 0.5) * 0.8, 0.8, m.z + (Math.random() - 0.5) * 0.8, 0.6), 160);
   burnAt(m.x, 0.25, m.z, 5, 1.1);
   scene.remove(m.model.root);
-  sfx.explode();
+  sfx.explode(m, 1.3);
   G.hitStop = Math.max(G.hitStop, 0.1);
   G.slowMo = Math.max(G.slowMo, 0.5);
   addTrauma(0.7);

@@ -225,16 +225,16 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
       casing(mz.x - f.x * back, mz.y + 0.05, mz.z - f.z * back, f.x, f.z, st, slot.endsWith('L') ? -1 : 1, m.vx, m.vz);
     }
     const rk = d.recoil * impulseK(m); m.vx -= f.x * rk; m.vz -= f.z * rk;   // 後座照自己的重量（BAL.massImpulse）
-    if (d.heavy) { sfx.cannon(); if (!enemy) { addTrauma(0.4); feelKick(0.4); } }
-    else if (d.kind === 'beam') sfx.beam();
-    else if (d === WEAPONS.sniper) { sfx.sniper(); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
-    else if (d === WEAPONS.shotgun) { sfx.shotgun(); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
-    else enemy ? sfx.enemyShot() : sfx.autocannon();
+    if (d.heavy) { sfx.cannon(m); if (!enemy) { addTrauma(0.4); feelKick(0.4); } }
+    else if (d.kind === 'beam') sfx.beam(m);
+    else if (d === WEAPONS.sniper) { sfx.sniper(m); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
+    else if (d === WEAPONS.shotgun) { sfx.shotgun(m); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
+    else enemy ? sfx.enemyShot(m) : sfx.autocannon(m);
     return;
   }
   // 飛彈：一發一發錯開射出，每發分配一個鎖定目標
   const n = salvoN;
-  sfx.missile();
+  sfx.missile(m);
   m.salvo ??= [];
   for (let i = 0; i < n; i++) {
     m.salvo.push({ t: i * (d.kind === 'rocket' ? 0.07 : 0.09), fn: () => {
@@ -316,7 +316,7 @@ function flameCone(m, d, mz, base, spreadK) {
   if (Math.random() < 0.35) spawnPuff({ x: mz.x + fx * reach, y: mz.y + 0.3, z: mz.z + fz * reach, vx: 0, vy: R(0.8, 1.4), vz: 0, life: R(0.6, 1), s: R(0.25, 0.4), c0: 0x2a2a2e, c1: 0x4a4c52, drag: 0.6 });
   if (reach < d.range - 0.1) damageBuilding(mz.x + fx * reach, mz.y, mz.z + fz * reach, d.dmg * 0.5, fx, fz);
   m._flameN = (m._flameN ?? 0) + 1;
-  if (m._flameN % 3 === 0) sfx.flame();
+  if (m._flameN % 3 === 0) sfx.flame(m);
   const dmg = d.dmg * (m.dmgMul ?? 1) * chipDmgK(m);
   for (const o of mechs) {
     if (!o.alive || o.drop || o.team === m.team) continue;
@@ -346,7 +346,7 @@ function sprayFuel(m, d, mz, base, spreadK, slot) {
     dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m), power: d.dmg, kb: d.kb, type: 'chemical', fresh: true });
   if (Math.random() < 0.5) spawnGlow({ x: mz.x, y: mz.y, z: mz.z, vx: vx * 0.25, vy: R(0, 0.6), vz: vz * 0.25, life: R(0.08, 0.14), s0: R(0.14, 0.2), s1: 0.05, ramp: RAMP.fire });
   m._flameN = (m._flameN ?? 0) + 1;
-  if (m._flameN % 4 === 0) sfx.flame();
+  if (m._flameN % 4 === 0) sfx.flame(m);
 }
 function stepFuel(s, i, dt) {
   const D = s.d;
@@ -688,7 +688,7 @@ function blast(s, x, y, z, direct) {
   const shell = s.kind === 'bullet';
   explosion(x, y, z, shell ? 0.95 : 0.38);
   if (shell) { addTrauma(0.2); smoke(x, y, z, 6, 1.6, 0x55585f); }
-  sfx.blast();
+  sfx.blast({ x, z }, shell ? 1.4 : 1);   // 位置：遠的小聲、悶；砲彈多一層低頻
   blastBuildings(x, y, z, s.dmg * (BAL.bldByWeapon ? 1.5 : 1) * (s.d?.bldK ?? 1), s.splash);   // bldK：爆破炸藥打建築 ×4   // 高爆：打建築 ×1.5
   if (y < 1.8) scorch(x, z, Math.min(1.8, 0.5 + (s.splash ?? 1) * (shell ? 0.6 : 0.4)));   // 地上留一塊焦痕、噴土
   for (const o of mechs) {
