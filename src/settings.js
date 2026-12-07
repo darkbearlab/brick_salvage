@@ -38,7 +38,16 @@ const PRESETS = {
   low: { name: '低', v: { scale: 0.7, msaa: 0, shadow: 1024, tone: true, surf: false, bloom: false, lights: false, haze: 0, hfog: true, dio: false, grade: true, grain: false } },
 };
 const S = { ...PRESETS.high.v, perf: false };
-try { Object.assign(S, JSON.parse(localStorage.getItem(KEY)) ?? {}); } catch { /* 讀不到就用預設 */ }
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY)) ?? {};
+  // 舊存檔沒有 grade / grain：照它原本對得上的預設補（中 / 低沒有顆粒），對不上就關掉顆粒
+  if (!('grain' in saved) || !('grade' in saved)) {
+    const base = Object.values(PRESETS).find(P => Object.keys(P.v).every(k => k === 'grade' || k === 'grain' || k === 'dio' || !(k in saved) || saved[k] === P.v[k]));
+    if (!('grade' in saved)) saved.grade = base ? base.v.grade : true;
+    if (!('grain' in saved)) saved.grain = base ? base.v.grain : false;
+  }
+  Object.assign(S, saved);
+} catch { /* 讀不到就用預設 */ }
 S.dio = dioramaOn();
 const save = () => { try { const { dio, ...rest } = S; localStorage.setItem(KEY, JSON.stringify(rest)); } catch { /* 存不了就算了 */ } };
 

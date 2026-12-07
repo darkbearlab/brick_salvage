@@ -40,12 +40,14 @@ export function setRubbleLayer(k, parent = scene, U = fogU) {
   debris.length = 0;
   clearMenders();
 }
+// 換層（遠征）：舊層的焦痕、悶燒、火點不要留在新層
+export function clearLayerFx() { if (HEADLESS) return; clearDecals(); clearSmolders(); burners.length = 0; }
 export function clearRubble() {
   if (HEADLESS) return;
   for (const P of rubblePools.values()) for (const o of [P.mesh, P.soot]) { o.parent?.remove(o); o.dispose(); o.material.dispose(); }
   rubblePools.clear(); rubble = null;
   clearLights();
-  clearDecals(); clearSmolders();
+  clearDecals(); clearSmolders(); burners.length = 0;
   for (const d of debris) scene.remove(d.m);
   debris.length = 0;
   clearMenders();

@@ -34,7 +34,7 @@ import { aimLine, clearShots, makeGuns, updateGuns, updateShots } from './weapon
 import { dropIn, updateDrop, AI, DIFFS, clearEnemies, enemies, keepEnemies, parkEnemy, release, removeEnemy, spawnEnemy, stepMech, takeOver, unparkEnemy, updateEnemy } from './ai.js';
 import { applyFrame, pushFrame, setCtrl } from './control.js';
 import { connectOnline, disconnectOnline, loginOnline, online, onlineInfo, onlineSpecTarget, onlineStep, reconnectOnline, sendPick, sitOnline, standOnline } from './online.js';
-import { burst, clearCasings, clearRubble, makeLaser, repairFx, setLaser, setRubbleLayer, smoke, updateParticles } from './fx.js';
+import { burst, clearCasings, clearLayerFx, clearRubble, makeLaser, repairFx, setLaser, setRubbleLayer, smoke, updateParticles } from './fx.js';
 import { clearWarp, startWarp, updateWarp } from './warp.js';
 import { CHIPS, DEVICES, hasChip, smokeHides, techName } from './tech.js';
 import { clearDevices, deviceReady, updateDeviceCd, updateDevices, useDevice } from './devices.js';
@@ -58,7 +58,7 @@ import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
-import { aarBegin, aarEnd, aarTick, menuEnter, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
+import { aarBegin, aarEnd, aarTick, hideBrief, menuEnter, veilActive, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
 
 const $ = id => document.getElementById(id);
 
@@ -322,7 +322,7 @@ function updateCombatState(watching) {
   } else if (combatState === 'on' && MODE.result) {
     combatState = 'over'; G.combatLock = true; AI.passive = true;
     const win = MODE.result === 'win';
-    sting(!win ? 'lose' : MODE.name === 'theseus' && TH?.R?.stage >= TR.RULES.stages ? 'run' : 'win');   // 結束短樂句（music.js）
+    sting(!win ? 'lose' : MODE.name === 'theseus' && TH?.R?.stage >= TR.RULES.stages ? 'run' : TH?.obj?.failed ? 'lose' : 'win');   // 結束短樂句（music.js）
     combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? (TH?.obj?.failed ? 'OBJECTIVE FAILED · NO REWARD' : TH?.obj ? 'OBJECTIVE COMPLETE' : 'ALL TARGETS DESTROYED') : 'COMBAT CAPABILITY LOST', win ? 'end' : 'lost');
   }
 }
@@ -1299,7 +1299,7 @@ function switchLayer(to) {
 // 換到第 k 層（地圖、建築、迷霧、小地圖、之後新增的物件、燈光、那層地上的掉落物）
 function enterLayer(k) {
   EX.layer = k;
-  setLayer(k); setBuildingLayer(k); setFogLayer(k); setMinimapLayer(k); setPropLayer(k); setRubbleLayer(k, layerGroup(k), layerU(k)); setHuskLayer(k);
+  setLayer(k); setBuildingLayer(k); setFogLayer(k); setMinimapLayer(k); setPropLayer(k); clearLayerFx(); setRubbleLayer(k, layerGroup(k), layerU(k)); setHuskLayer(k);
   applyLight(!!EX.map.layers[k].under, EX.map.terrain);
   restorePickups(EX.stash[k]); EX.stash[k] = null;
   updateFog(1, player.x, player.z);
@@ -1473,6 +1473,7 @@ function showHud() {
   $('help').classList.toggle('hidden', MODE.name !== 'sandbox');
 }
 function showMenu() {
+  const fromPlay = MODE.name !== 'menu';
   resetWorld();
   MODE.name = 'menu';
   AI.sandbox = false;
@@ -1480,7 +1481,7 @@ function showMenu() {
   $('hud').classList.add('hidden'); $('duel').classList.add('hidden'); $('watch').classList.add('hidden');
   $('menu').classList.remove('hidden'); hideSub();
   setSensorsVisible(false);
-  menuEnter();   // 遮幕掀開、選單進場動畫（frontend.js）
+  menuEnter(fromPlay);   // 遮幕掀開、選單進場動畫（frontend.js）
 }
 
 // ---------- 面板（暫停、結果、說明） ----------
@@ -1504,6 +1505,8 @@ function restart() { MODE.name === 'city' ? startCity(MODE.city.seed) : MODE.nam
 const WATCH_LIMIT = 180;   // 觀戰一場最多幾秒（遊戲時間）
 const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : startBrainPack();
 function pause() {
+  if (veilActive()) return;   // 轉場遮幕蓋著的時候不能暫停（不然離開模式後遮幕的 callback 還會跑）
+  hideBrief();
   G.paused = true;
   showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}・視角 ${VIEW_NAMES[TH.R.view]}<br>重新開始會從第 1 場重來（可以重選視角）` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
     { label: '繼續', primary: true, run: () => { hidePanel(); G.paused = false; } },
@@ -2028,7 +2031,7 @@ function step(t) {
       toast('時間到');
     }
     // 對戰結束：倒下的動畫播一下再出結果；觀戰：自動下一場
-    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? veilIn(thEnd) : showResult(MODE.result === 'win');
+    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? veilIn(() => { if (MODE.name === 'theseus') thEnd(); }) : showResult(MODE.result === 'win');
   }
   if (!playing || dt > 0 || garage.open) updateParticles(playing ? dt : raw);
   else if ((warping || hopping) && !G.paused) updateParticles(raw);

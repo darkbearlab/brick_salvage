@@ -191,7 +191,7 @@ const ACT = {
   next: () => { U.cb.onNext?.(); return null; },
   back: () => { U.cb.onBack?.(); return null; },
   // 出擊：遮幕蓋上、簡報卡出來，蓋好地圖才真的開打（frontend.js deploy）
-  go: a => { const c = U.options[+a]; if (c) deploy(briefHtml(U.R, c), () => U.cb.onGo?.(c)); return null; },
+  go: a => { const c = U.options[+a]; if (c) deploy(briefHtml(U.R, c), () => { if (U.open) U.cb.onGo?.(c); }); return null; },
   autopilot: () => { U.auto = !U.auto; U.cb.onAuto?.(U.auto); U.note = U.auto ? '接手' : ''; autoSchedule(); return 'view'; },
 };
 $('bench').addEventListener('click', e => {
@@ -228,7 +228,7 @@ const partList = L => L.map(k => T.SLOT_LABEL[k] ?? k).join('、');
 function aarHtml(a, title) {
   const kills = a.aces + a.grunts, pct = a.max ? Math.round(100 * a.dmg / a.max) : 0;
   const got = a.gained.map(q => T.defOf(q)?.name ?? q.id);
-  return `<div class="baar"><div class="bt"><b>${title}</b><span class="${a.win ? 'up' : 'bad'}">${a.win ? 'MISSION COMPLETE' : 'UNIT LOST'}</span></div>
+  return `<div class="baar"><div class="bt"><b>${title}</b><span class="${a.failed ? 'warn' : a.win ? 'up' : 'bad'}">${a.failed ? 'OBJECTIVE FAILED' : a.win ? 'MISSION COMPLETE' : 'UNIT LOST'}</span></div>
     <div class="aarg"><div><u>用時</u><b>${mmss(a.time)}</b></div><div><u>擊毀</u><b>${kills}</b><small>${a.kind === 'ace' || a.aces ? `王牌 ${a.aces}・` : ''}小兵 ${a.grunts}</small></div><div><u>承受傷害</u><b>${n0(a.dmg)}</b><small>總耐久的 ${pct}%</small></div><div><u>彈藥</u><b>${n0(a.shots)}</b><small>發</small></div></div>
     <small>損毀部位　${a.broken.length ? `<b class="bad">${partList(a.broken)}</b>` : '沒有'}</small>
     ${a.win ? `<small>取得零件　${got.length ? got.join('、') : '沒有'}${a.offer ? '　＋三選一' : ''}${a.scrap ? `・廢料 +${n0(a.scrap)}` : ''}</small>` : ''}

@@ -153,7 +153,7 @@ const key = (c, r) => r * 4096 + c;
 export function clearClutter() {
   if (HEADLESS) return;
   if (mesh) { scene.remove(mesh); mesh.dispose(); mesh = null; }
-  for (const m of [glowMesh, poolMesh]) if (m) { scene.remove(m); m.dispose(); m.material.dispose(); }
+  for (const m of [glowMesh, poolMesh]) if (m) { scene.remove(m); m.dispose(); m.material.dispose(); if (m === poolMesh) m.geometry.dispose(); }
   glowMesh = poolMesh = null;
   props = []; buckets = new Map(); moving.clear();
   clearDecals();

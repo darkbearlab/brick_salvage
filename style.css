@@ -755,7 +755,7 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .baar .bt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .baar .bt b { font-size: 14px; font-weight: 400; letter-spacing: .15em; }
 .baar .bt span { font-size: 10px; letter-spacing: .3em; }
-.baar .up { color: #6ae08a; } .baar .bad { color: #ff6050; }
+.baar .up { color: #6ae08a; } .baar .bad { color: #ff6050; } .baar .warn { color: var(--amber); }
 .aarg { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 6px; }
 .aarg div { display: flex; flex-direction: column; padding: 2px 8px; border-left: 1px solid var(--hudLine); min-width: 0; }
 .aarg u { text-decoration: none; font-size: 10px; letter-spacing: .2em; color: var(--hudDim); }

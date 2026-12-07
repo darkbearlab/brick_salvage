@@ -265,7 +265,10 @@ function dressing(M, out, near) {
   const G_ = (c, r) => M.ground[r]?.[c];
   const wx = c => c - W / 2 + 0.5, wz = r => r - H / 2 + 0.5;
   const free = (c, r) => c > 0 && r > 0 && c < W - 1 && r < H - 1 && near(c, r) && M.grid[r][c] === '.' && !occ[r * W + c] && !used.has(r * W + c) && G_(c, r) !== GROUND.water;
-  const put = (type, c, r, yaw = 0, u = 0, ox = 0, oz = 0) => { out.push({ type, x: wx(c) + ox, z: wz(r) + oz, yaw, u }); used.add(r * W + c); };
+  // 長的道具（沙堆、半埋的車、倒木、木頭堆）會轉任意角度：周圍 8 格也要是空地，才不會插進房子、崖壁、密林
+  const LONG = new Set(['drift', 'sunk', 'log', 'logpile']);
+  const roomy = (c, r) => { for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const cc = c + dc, rr = r + dr; if (M.grid[rr]?.[cc] !== '.' || occ[rr * W + cc] || G_(cc, rr) === GROUND.water) return false; } return true; };
+  const put = (type, c, r, yaw = 0, u = 0, ox = 0, oz = 0) => { if (LONG.has(type) && !roomy(c, r)) return; out.push({ type, x: wx(c) + ox, z: wz(r) + oz, yaw, u }); used.add(r * W + c); };
   const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   // 附近 d 格內有沒有某些種類的建築
   const nearKind = (c, r, d, set) => { for (let y = r - d; y <= r + d; y++) for (let x = c - d; x <= c + d; x++) if (x >= 0 && y >= 0 && x < W && y < H && set.has(kindAt[y * W + x])) return true; return false; };

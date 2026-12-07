@@ -51,8 +51,9 @@ export function veilOut() {
 
 // ---------- 主選單 ----------
 // 回到主選單：遮幕掀開、選單的進場動畫重播
-export function menuEnter() {
-  veilOut(); hideBrief();
+export function menuEnter(hard = true) {
+  if (hard || veilEl()?.className === 'in') veilOut();   // 從戰鬥回來才從黑掀開；只是換面板就不要閃黑
+  hideBrief();
   const m = $('menu');
   if (!m) return;
   m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter');
@@ -119,7 +120,7 @@ export function aarEnd(R, m, result, th, got) {
     if (used > 0) ammo.push({ slot: s, name: a.name, used, left: b ? b.ammo / b.max : 0 });
   }
   const r = {
-    stage: C.stage, kind: C.kind, win: result === 'win', time: C.time,
+    stage: C.stage, kind: C.kind, win: result === 'win', failed: !!th?.obj?.failed, time: C.time,
     aces: th?.infos?.filter(i => i.team === 'enemy').length ?? 0, grunts: th?.grunts ?? 0,
     dmg, max, broken, ammo, shots: ammo.reduce((a, q) => a + q.used, 0),
     gained: got ? R.pool.map(it => ({ kind: it.kind, id: it.id, k: it.k })) : [], offer: got ? R.offer.length : 0, scrap: got ? got.junk + got.grunts + got.reward : 0,
