@@ -267,7 +267,7 @@ for (const k in WEAPONS) WEAPONS[k].hit = HIT_PROF[k.replace(/_l$/, '')] ?? {};
 export const fcsOn = m => !!m && (m.isPlayer || BAL.fcsAI === true || (BAL.fcsAI === 'ace' && !m.grunt));
 // geoHit：命中判定照模型（hitbox.js）：子彈有上下方向、打中哪塊方塊就算哪個部位；false = 舊判定（一個圓 + 照方向的機率表）。設定「命中判定」
 // halfKill：總耐久（所有部位加總）只剩一半就擊毀，不管軀幹還剩多少；雜魚、蟲子只有一條血不受影響，據點戰的大本營除外。設定「總耐久過半擊毀」
-export const BAL = { longRange: true, threatMarks: true, activeDef: true, geoHit: true, halfKill: false, headLockDmg: false, fcsAI: false, fcsPassive: false, lockHold: 0, lockHeat: 0.4, missilePerLock: false, missileTurnK: 1, bldByWeapon: true, lobHitsBuildings: true, massMove: true, massImpulse: true, hullFacing: true, wallLockK: 2, relock: 'during', staggerAccum: false, staggerDecay: 0.6, missileK: 0.8, lanceMode: 'dash', lanceIgnite: null, thrustT: 0.4, clearAheadK: 1, lanceWallK: 1 };   // 武器 id（戰鬥紀錄用；低階版是自己的 id）
+export const BAL = { longRange: true, threatMarks: true, activeDef: true /* 主動防禦（2026-12-07 轉正）：拼裝連戰開局裝近迫機砲 + 自動煙幕；只有模擬 --nodef 會關 */, geoHit: true, halfKill: false, headLockDmg: false, fcsAI: false, fcsPassive: false, lockHold: 0, lockHeat: 0.4, missilePerLock: false, missileTurnK: 1, bldByWeapon: true, lobHitsBuildings: true, massMove: true, massImpulse: true, hullFacing: true, wallLockK: 2, relock: 'during', staggerAccum: false, staggerDecay: 0.6, missileK: 0.8, lanceMode: 'dash', lanceIgnite: null, thrustT: 0.4, clearAheadK: 1, lanceWallK: 1 };   // 武器 id（戰鬥紀錄用；低階版是自己的 id）
 export const HP_MUL = 1.35;
 
 // ---------- 敵人的主題（派系） ----------
@@ -488,7 +488,7 @@ export const NEW_ACES = [
 const A4 = (t, h = t, a = t, l = t) => ({ head: h, torso: t, arms: a, legs: l });
 export const CQ_ACES = [
   { name: '堡壘佔點機', tier: 1, pw: 1.0, prior: -0.08, role: 'hold', want: 9, faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', gen: 'heavy', jet: 'eco', armL: 'shield', armR: 'autocannon', backL: 'ammorack', backR: 'rocket',
-    device: 'shieldGen', chips: ['reactive'], armor: A4('composite', 'composite', 'ceramic', 'ceramic'),
+    device: 'shieldGen', device2: 'ciws', chips: ['reactive'], armor: A4('composite', 'composite', 'ceramic', 'ceramic'),
     note: '履帶不會失衡、盾擋正面，站在巢穴圈裡讀條；彈藥架讓火箭撐得久；被集火開護盾' },
   { name: '護盾修理機', tier: 1, pw: 0.8, prior: -0.2, role: 'hold', want: 8, faction: 'base', head: 'std', core: 'heavy', legs: 'tread', gen: 'heavy', jet: 'eco', armL: 'shield', armR: 'plasma', backL: 'repairdrone', backR: 'rocket',
     device: 'mine', armor: A4('mirror', 'composite', 'ceramic', 'composite'),
@@ -509,7 +509,7 @@ export const CQ_ACES = [
     device: 'grenade', armor: A4('mirror', 'composite', 'composite', 'composite'),
     note: '榴彈發射器 + 重迫擊砲：越過前排打擠在巢穴旁的蟲' },
   { name: '懸浮遊獵機', tier: 2, pw: 1.3, prior: -0.05, role: 'hunt', want: 10, faction: 'base', head: 'hunter', core: 'light', legs: 'hover', gen: 'rapid', jet: 'race', armL: 'beam', armR: 'mg', backL: 'power', backR: null,
-    device: 'smoke', armor: A4('mirror'),
+    device: 'smoke', device2: 'ciws', armor: A4('mirror'),
     note: '最快的一台：跑營地迴圈、側路；光束不吃彈藥' },
   { name: '高速打野機', tier: 1, pw: 1.0, role: 'hunt', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'strider', gen: 'light', jet: 'high', armL: 'glauncher', armR: 'mg', backL: 'rocket', backR: 'ammorack',
     device: 'grenade', armor: A4('composite', 'composite', 'ceramic', 'composite'),
@@ -518,7 +518,7 @@ export const CQ_ACES = [
     device: 'overload', armor: A4('composite'),
     note: '剋陶瓷：電漿連射 + 光束步槍都不吃彈藥，供能模組撐住能量' },
   { name: '穿甲狙擊機', tier: 2, pw: 1.4, role: 'duel', want: 15, faction: 'base', head: 'hunter', core: 'std', legs: 'biped', gen: 'light', jet: 'eco', armL: 'sniper', armR: 'autocannon', backL: 'ammorack', backR: 'cannon',
-    device: 'decoy', chips: ['steady'], armor: A4('ceramic', 'ceramic', 'ceramic', 'composite'),
+    device: 'decoy', device2: 'autoSmoke', chips: ['steady'], armor: A4('ceramic', 'ceramic', 'ceramic', 'composite'),
     note: '剋鏡面：狙擊 + 機砲 + 加農砲，彈藥架撐久；被貼近放誘餌' },
   { name: '酸蝕突擊機', tier: 2, pw: 1.8, prior: -0.05, role: 'duel', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'std', jet: 'high', armL: 'acidcannon', armR: 'acidcannon', backL: 'missile', backR: 'ammorack',
     device: 'grenade', armor: A4('ceramic'),

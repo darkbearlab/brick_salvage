@@ -10,6 +10,7 @@ import { enemies } from './ai.js';
 import { blastBuildings } from './buildings.js';
 import { RAMP, burst, explosion, hitSparks, smoke, spawnGlow, spawnPuff, sparks } from './fx.js';
 import { downShot, shots } from './weapons.js';
+import { sensors } from './sensors.js';
 import { sfx } from './audio.js';
 import { DEVICES, smokes } from './tech.js';
 import { applyStatus, hasStatus } from './status.js';
@@ -283,7 +284,8 @@ const TICK = {
     let src = null, best = Infinity;
     for (const o of mechs) {
       if (!o.alive || o.team === m.team) continue;
-      if (!(o.lasing?.tgt === m || (o.lockOn?.tgt === m && o.lockOn.k > AUTO_SMOKE.lockK))) continue;
+      const lk = o.isPlayer ? sensors.progress.get(m) ?? 0 : o.lockS ? o.lockS.progress.get(m) ?? 0 : o.lockOn?.tgt === m ? o.lockOn.k : 0;   // 玩家 / 遠端的鎖定進度在 sensors，AI 的在 lockOn
+      if (!(o.lasing?.tgt === m || lk > AUTO_SMOKE.lockK)) continue;
       const dd = Math.hypot(o.x - m.x, o.z - m.z);
       if (dd < best) { best = dd; src = o; }
     }

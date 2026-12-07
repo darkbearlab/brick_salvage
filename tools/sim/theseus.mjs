@@ -32,7 +32,7 @@ const { RULES } = T;
 applyHeavy(); applySwarm();   // 拼裝連戰的弱小兵海（2026-12-05）
 if (args.mapver) MAPGEN.ver = +args.mapver;   // --mapver 1/2/3：地圖版本（citygen.js MAPGEN）
 if (args.sense) AI_TUNE.sense = 'player';   // --sense：測試駕駛會躲照射 / 鎖定（ai.js sensePick、laseDodge）
-if (args.nodef) BAL.activeDef = false;   // --nodef：開局不裝主動防禦（設定「主動防禦（試玩）」關）
+if (args.nodef) BAL.activeDef = false;   // --nodef：開局不裝主動防禦（對照用）
 if (args.keep) RULES.keep = +args.keep;
 if (args.revive) RULES.revive = +args.revive;
 if (args.grunt) RULES.grunt = +args.grunt;
