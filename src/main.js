@@ -58,6 +58,7 @@ import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
+import { aarBegin, aarEnd, aarTick, menuEnter, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
 
 const $ = id => document.getElementById(id);
 
@@ -259,6 +260,7 @@ function thFight(c) {
   c.grunts.forEach((k, i) => spawnEnemy(player, gruntOf(k), FS?.[(c.aces.length + i) % FS.length] ?? { x: SIDE_B.x - 4, z: (i - (c.grunts.length - 1) / 2) * 5 + 2 }, { grunt: true }));
   showHud();
   initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
+  aarBegin(R, c, player);   // 戰後報告：記下開場的耐久和彈藥（frontend.js）
   toast(obj ? `STAGE ${R.stage} · ${OBJ_KINDS[obj].en}` : waves ? `STAGE ${R.stage}` : `STAGE ${R.stage} · ${c.aces.map(p => p.name).join(' + ')}`);   // 2026-12-06：波次 / 場次提示用英文
 }
 // 自動駕駛（2026-12-05）：內建王牌 AI（ai.js takeOver）+ 會用新規格的駕駛（pilot.js）開玩家的機體；兩場之間的選擇在 theseusui.js
@@ -334,6 +336,7 @@ function thCheckWin() {
 function thEnd() {
   const R = TH.R, win = MODE.result === 'win', done = win && R.stage >= TR.RULES.stages;
   const got = win ? TR.harvest(R, TH.infos, TH.grunts, TH.reward) : null;
+  aarEnd(R, player, MODE.result, TH, got);   // 戰後報告：結束時再看一次（frontend.js）
   if (done) saveRecord(TR.recordOf(R));   // 最後一關一打贏就先存；換好獎勵再更新同一筆（thResult）→ 換裝途中離開也不會不見
   if (win) thBench(R.offer.length ? 'offer' : 'loot', got, done);
   else thResult(false);
@@ -1477,6 +1480,7 @@ function showMenu() {
   $('hud').classList.add('hidden'); $('duel').classList.add('hidden'); $('watch').classList.add('hidden');
   $('menu').classList.remove('hidden'); hideSub();
   setSensorsVisible(false);
+  menuEnter();   // 遮幕掀開、選單進場動畫（frontend.js）
 }
 
 // ---------- 面板（暫停、結果、說明） ----------
@@ -1979,7 +1983,7 @@ function step(t) {
     else if (MODE.name === 'city' && (respawnT -= dt) <= 0) { spawnPlayer(MODE.city.start.x, MODE.city.start.z, Math.PI); }
     updateCombatState(watching);
     if (MODE.name === 'endless') updateEndless(dt);
-    if (MODE.name === 'theseus') updateThWaves(dt);
+    if (MODE.name === 'theseus') { updateThWaves(dt); if (!MODE.result) aarTick(dt); }
     if (MODE.name === 'explore') updateExplore(dt);
     if (!watching && player.alive) updateFlow(dt, player.x, player.z);
     if (watching && MODE.kind === 'brainpack') updateStageWatch(dt);
@@ -2024,7 +2028,7 @@ function step(t) {
       toast('時間到');
     }
     // 對戰結束：倒下的動畫播一下再出結果；觀戰：自動下一場
-    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? thEnd() : showResult(MODE.result === 'win');
+    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? veilIn(thEnd) : showResult(MODE.result === 'win');
   }
   if (!playing || dt > 0 || garage.open) updateParticles(playing ? dt : raw);
   else if ((warping || hopping) && !G.paused) updateParticles(raw);
