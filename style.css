@@ -627,7 +627,7 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 @keyframes veilPulse { 50% { opacity: .35; } }
 
 /* ---- 出擊簡報卡（#brief，theseusui.js briefHtml）：蓋在遮幕上面，落地後幾秒淡掉；不擋操作 ---- */
-#brief { position: fixed; left: max(28px, 5vw); top: 24%; z-index: 41; width: min(380px, 84vw); display: none; padding: 16px 20px 14px; pointer-events: none;
+#brief { position: fixed; left: max(28px, 5vw); top: 33%; z-index: 41; width: min(380px, 84vw); display: none; padding: 16px 20px 14px; pointer-events: none;
   font-family: var(--hudFont); font-weight: 300; color: var(--hud); text-shadow: 0 0 3px rgba(0, 0, 0, .8);
   background: linear-gradient(180deg, rgba(4, 12, 18, .72), rgba(4, 12, 18, .5)); border: 1px solid var(--hudLine); clip-path: var(--cut); backdrop-filter: blur(3px); }
 #brief.show { display: block; animation: briefIn .5s cubic-bezier(.2, .8, .2, 1) both; }
@@ -756,11 +756,11 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 .baar .bt b { font-size: 14px; font-weight: 400; letter-spacing: .15em; }
 .baar .bt span { font-size: 10px; letter-spacing: .3em; }
 .baar .up { color: #6ae08a; } .baar .bad { color: #ff6050; }
-.aarg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.aarg { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 6px; }
 .aarg div { display: flex; flex-direction: column; padding: 2px 8px; border-left: 1px solid var(--hudLine); min-width: 0; }
 .aarg u { text-decoration: none; font-size: 10px; letter-spacing: .2em; color: var(--hudDim); }
 .aarg b { font-size: 20px; font-weight: 300; color: var(--hud); font-variant-numeric: tabular-nums; }
-.aarg small { font-size: 10px; color: var(--hudDim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aarg small { font-size: 10px; color: var(--hudDim); line-height: 1.35; }
 .baar > small { font-size: 12px; line-height: 1.6; color: var(--hud); opacity: .88; }
 .baar > small b { font-weight: 400; }
 .baar.run { border-color: rgba(255, 194, 74, .45); background: linear-gradient(180deg, rgba(255, 194, 74, .08), rgba(255, 194, 74, .02)); }
