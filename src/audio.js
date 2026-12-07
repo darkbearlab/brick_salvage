@@ -13,8 +13,8 @@ let OUT = null;   // tone / noise 現在接到哪（預設音效匯流排；有�
 // ---------- 音量（設定 → 聲音）----------
 const VKEY = 'bricksalvage.audio';
 export const VOL = { master: 1, sfx: 1, amb: 1, mus: 0.75, menuMusic: true };
-try { const v = JSON.parse(globalThis.localStorage?.getItem(VKEY) ?? 'null'); if (v) for (const k in VOL) if (typeof v[k] === typeof VOL[k]) VOL[k] = v[k]; } catch { /* 用預設 */ }
-const MASTER_BASE = 0.35;
+try { const v = JSON.parse(globalThis.localStorage?.getItem(VKEY) ?? 'null'); if (v) for (const k in VOL) if (typeof v[k] === typeof VOL[k]) VOL[k] = typeof v[k] === 'number' ? (Number.isFinite(v[k]) ? Math.max(0, Math.min(1, v[k])) : VOL[k]) : v[k]; } catch { /* 用預設 */ }
+const MASTER_BASE = 0.25;   // 壓縮器會自動補 ~3 dB，所以比原本的 0.35 低，聽起來跟改版前一樣大聲
 function applyVol() {
   if (!ctx) return;
   const t = ctx.currentTime;
@@ -143,10 +143,10 @@ function spatial(p, k) {
   lastP = p; lastT = t; lastCh = gain;
   return gain;
 }
-// 包一聲有位置的音效：p 沒給（舊的呼叫）= 跟以前一樣直接出聲，但送一點到殘響
+// 包一聲有位置的音效：p 沒給（舊的呼叫）= 跟以前一樣直接出聲（乾的，不送殘響）
 function at(p, fn, k = 1) {
   if (!ctx) return;
-  if (!p || typeof p.x !== 'number' || typeof p.z !== 'number') { fn(); return; }
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) { fn(); return; }
   const ch = spatial(p, k);
   if (ch === 'skip') return;
   const prev = OUT; OUT = ch;
@@ -183,7 +183,7 @@ function sub(f0, f1, dur, vol) {
   const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine';
   o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(1e-4, vol || 0), t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(OUT); o.start(t); o.stop(t + dur);
 }
 // 爆炸的隆隆尾巴：低通的噪音慢慢退
@@ -191,8 +191,16 @@ function rumble(dur, vol, freq = 140) {
   if (!ctx) return;
   const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = loopBuf('brown'); f.type = 'lowpass'; f.frequency.value = freq;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(1e-4, vol || 0), t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   s.connect(f).connect(g).connect(OUT); s.start(t, Math.random() * 3); s.stop(t + dur);
+}
+
+// 同一類的大聲音（爆炸、坍塌）在 80 ms 裡最多 4 聲：一棟樓塌掉一幀會叫上百聲，疊起來只會爆音、卡音效執行緒
+const VOICE = {};
+function voice(name, max = 4, win = 80) {
+  const now = globalThis.performance?.now?.() ?? Date.now(), v = VOICE[name] ??= { t: -1e9, n: 0 };
+  if (now - v.t > win) { v.t = now; v.n = 0; }
+  return ++v.n <= max;
 }
 
 // ---------- 持續的聲音（滑行噴射、伺服馬達）：一直被呼叫就一直響，停了自己淡掉 ----------
@@ -229,8 +237,8 @@ export const sfx = {
   armorHit(p) { at(p, () => { tone('triangle', 1700, 1300, 0.05, 0.08); noise(0.03, 0.12, 6000, 3); }); },
   partBreak(p) { at(p, () => { tone('sawtooth', 220, 40, 0.45, 0.3); noise(0.4, 0.6, 700, 0.6); tone('square', 2400, 1700, 0.08, 0.03); }); },
   // 機體爆炸：中頻爆裂 + 低頻衝擊 + 隆隆尾巴（k = 大小）
-  explode(p, k = 1) { at(p, () => { tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
-  blast(p, k = 1) { at(p, () => { tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
+  explode(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
+  blast(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
   boost() { noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); noise(0.35, 0.16, 1800, 0.8, 0.03, 'highpass'); sub(90, 45, 0.18, 0.1); },
   // 按住推進：每 0.16 秒呼叫一次 → 接成一條連續的噴射聲（停了自己淡掉）
   glide() {
