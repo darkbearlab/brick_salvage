@@ -4,14 +4,17 @@
 //   車隊跑掉（失敗或只打掉一半多）→ 下一段開場多一批增援；車隊全滅 → 下一段少一批守備
 // 最後一段開場時王牌出現在目標旁邊（打不打隨意；沒打掉就沒有王牌零件）
 // 階段失敗照樣往下打；失敗 2 次 = 這一輪結束（theseus.js RULES.maxFails）；有失敗的作戰沒有關卡獎勵
+// 空投信標（2026-12-07 使用者的設計）：每場作戰一次，在最後一個目標之前的空檔投下；敵人派一批直接往信標打（一次）
+//   那一批全滅才能用：走過去站著 OP.supplyT 秒 → 每個沒壞的部位回復最大耐久的 OP.beaconHeal、彈藥和主動裝置補滿（壞掉的部位不會修好）
+//   信標還在打的時候空檔暫停倒數（最多多停 OP.beaconHold 秒）；打完沒去拿，下一個目標進行中也還能拿
 // 遊戲（main.js）和模擬（tools/sim/theseus.mjs）共用：這裡只有規則，生成 / 補給的實際動作由 ctx 給
 import * as THREE from 'three';
 import { HEADLESS, addMat, scene } from './core.js';
-import { OBJ_KINDS, clearObjective, objMarks, objPost, objSpots, objText, postTo, startObjective, stepLeftover, stepObjective } from './objectives.js';
+import { OBJ_KINDS, clearObjective, objMarks, objPost, objSpots, objText, postTo, sendTo, startObjective, stepLeftover, stepObjective } from './objectives.js';
 import { analyzeMap, pickNear } from './tactics.js';
 import { DEVICES } from './tech.js';
 
-export const OP = { gap: 25, supplyR: 4.5, supplyT: 3, stillV: 2.5, stage: [1, 2, 2, 3] };
+export const OP = { gap: 25, supplyR: 4.5, supplyT: 3, stillV: 2.5, stage: [1, 2, 2, 3], beaconDrop: 3, beaconHeal: 0.5, beaconHold: 75, beaconR: [14, 30] };
 
 // c = { op 第幾場作戰 1～4, phases: [{ obj, waves }], aces }；start 玩家出發點
 export function startOp(c, map, start, rand = Math.random, opt = {}) {
@@ -36,7 +39,11 @@ export function stepOp(P, dt, ctx) {
   const { me } = ctx;
   for (const O of P.old) stepLeftover(O, dt, ctx);
   stepSupplies(P, dt, ctx);
+  stepBeacon(P, dt, ctx);
+  updateOpMarks(P);
   if (P.gapT > 0) {
+    const B = P.beacon, wait = B && (B.state === 'drop' || B.state === 'fight') && B.held < OP.beaconHold;   // 信標還在打：空檔先不倒數
+    if (wait) { B.held += dt; return; }
     if ((P.gapT -= dt) <= 0) nextPhase(P, me);
     return;
   }
@@ -51,7 +58,44 @@ export function stepOp(P, dt, ctx) {
   clearObjective(O); P.old.push(O);
   if (P.i >= P.c.phases.length - 1) { P.done = true; return; }
   P.gapT = OP.gap;
+  if (P.i === P.c.phases.length - 2 && !P.beacon) dropBeacon(P, me);
   P.events.push(P.supplies.some(s => !s.used) ? `NEXT PHASE IN ${OP.gap}s · RESUPPLY AVAILABLE` : `NEXT PHASE IN ${OP.gap}s`);
+}
+// ---------- 空投信標 ----------
+function dropBeacon(P, me) {
+  const T = P.O.tac, at = pickNear(T.open, me, OP.beaconR[0], OP.beaconR[1], () => P.rand()) ?? pickNear(T.pts, me, 8, 40, () => P.rand()) ?? { x: me.x, z: me.z };
+  P.beacon = { x: at.x, z: at.z, state: 'drop', t: OP.beaconDrop, held: 0, Q: null, hold: 0, mesh: null };
+  buildBeaconMark(P);
+  P.events.push('SUPPLY BEACON INBOUND');
+}
+const still = me => Math.hypot(me.vx ?? 0, me.vz ?? 0) < OP.stillV;
+function stepBeacon(P, dt, ctx) {
+  const B = P.beacon, me = ctx.me;
+  if (!B || B.state === 'used') return;
+  if (B.state === 'drop') {
+    if ((B.t -= dt) > 0) return;
+    B.Q = sendTo(P.old.at(-1) ?? P.O, ctx, { x: B.x, z: B.z });
+    B.state = B.Q ? 'fight' : 'ready';
+    P.events.push(B.Q ? 'BEACON DOWN · HOSTILES CLOSING ON BEACON' : 'BEACON DOWN');
+    return;
+  }
+  if (B.state === 'fight') {
+    if (B.Q.members.some(e => e.alive)) return;
+    B.state = 'ready'; P.events.push('BEACON SECURED · REPAIR AVAILABLE');
+    return;
+  }
+  if (!me?.alive || me.drop) return;
+  const inR = Math.hypot(me.x - B.x, me.z - B.z) < OP.supplyR;
+  B.hold = inR && still(me) ? B.hold + dt : inR ? B.hold : 0;
+  if (B.hold >= OP.supplyT) {
+    B.state = 'used'; repairMech(me, OP.beaconHeal); ctx.refill?.(me); P.events.push('REPAIRED · RESUPPLIED');
+    if (B.mesh) B.mesh.visible = false;
+  }
+}
+// 每個沒壞的部位回復最大耐久的 k（盾牌一樣）
+export function repairMech(m, k) {
+  for (const p of Object.values(m.parts ?? {})) if (p.hp > 0) p.hp = Math.min(p.max, p.hp + p.max * k);
+  if (m.shield && m.shield.hp > 0 && m.shield.max) m.shield.hp = Math.min(m.shield.max, m.shield.hp + m.shield.max * k);
 }
 // 補給點：OP.supplyR 格內幾乎不動 OP.supplyT 秒 → 補滿彈藥和主動裝置（每個點一次）
 function stepSupplies(P, dt, ctx) {
@@ -85,7 +129,14 @@ export function ammoK(m) {
   return L.length ? L.reduce((a, g) => a + g.ammo / g.max, 0) / L.length : 1;
 }
 export function opPost(P, e, foes) {
-  const k = ammoK(e), gap = P.gapT > 0 || P.done;
+  const k = ammoK(e), gap = P.gapT > 0 || P.done, B = P.beacon;
+  // 信標：在打就往那邊去（路上照樣打）；打完了就去拿
+  if (B && (B.state === 'fight' || B.state === 'ready')) {
+    const d = Math.hypot(B.x - e.x, B.z - e.z);
+    if (B.state === 'ready' && d < OP.supplyR - 1.2) { e.hold = { x: B.x, z: B.z, r: 1.5 }; e.drive = { mx: 0, mz: 0 }; return; }
+    postTo(e, { x: B.x, z: B.z, r: B.state === 'ready' ? OP.supplyR - 1.2 : 8, hold: false, key: 'beacon' }, foes);
+    return;
+  }
   const S = P.supplies.filter(s => !s.used).sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
   if (S && (k < OP.autoLow && Math.hypot(S.x - e.x, S.z - e.z) < OP.autoReach || gap && k < OP.autoGap)) {
     const d = Math.hypot(S.x - e.x, S.z - e.z);
@@ -99,14 +150,17 @@ export function opPost(P, e, foes) {
 export const opFailed = P => P.results.some(r => !r.ok);
 export function opText(P, hostile) {
   const head = `OP · PHASE ${Math.min(P.i + 1, P.c.phases.length)}/${P.c.phases.length}`;
-  const near = P.supplies.find(s => !s.used && s.t > 0);
-  const sup = near ? ` · RESUPPLY ${Math.round(100 * near.t / OP.supplyT)}%` : '';
-  if (P.gapT > 0) return `${head} · NEXT ${Math.ceil(P.gapT)}s · HOSTILE ${hostile}${sup}`;
-  return `${head} · ${objText(P.O, hostile)}${sup}`;
+  const near = P.supplies.find(s => !s.used && s.t > 0), B = P.beacon;
+  const sup = near ? ` · RESUPPLY ${Math.round(100 * near.t / OP.supplyT)}%` : B?.state === 'ready' && B.hold > 0 ? ` · REPAIR ${Math.round(100 * B.hold / OP.supplyT)}%` : '';
+  const bTag = !B || B.state === 'used' ? '' : B.state === 'ready' ? ' · BEACON READY' : ` · BEACON CONTESTED ${B.Q ? B.Q.members.filter(e => e.alive).length : ''}`;
+  if (P.gapT > 0) return `${head} · ${B && (B.state === 'drop' || B.state === 'fight') && B.held < OP.beaconHold ? 'HOLD' : `NEXT ${Math.ceil(P.gapT)}s`} · HOSTILE ${hostile}${bTag}${sup}`;
+  return `${head} · ${objText(P.O, hostile)}${bTag}${sup}`;
 }
 export function opMarks(P) {
   const out = P.O && !P.done && P.gapT <= 0 ? objMarks(P.O) : [];
   for (const s of P.supplies) if (!s.used) out.push({ x: s.x, z: s.z, kind: 'supply', color: '#7fffb0' });
+  const B = P.beacon;
+  if (B && B.state !== 'used') out.push({ x: B.x, z: B.z, kind: 'site', label: '+', color: B.state === 'ready' ? '#7fffb0' : '#ffb040', prog: B.state === 'ready' ? B.hold / OP.supplyT : 0, edge: true });
   return out;
 }
 export function clearOp(P) {
@@ -115,6 +169,21 @@ export function clearOp(P) {
   for (const m of P.meshes) scene.remove(m);
   P.meshes = [];
 }
+function buildBeaconMark(P) {
+  if (HEADLESS) return;
+  const B = P.beacon, g = new THREE.Group(), beam = new THREE.Mesh(BEACON_G, addMat(0xffb040, 0.45)), ring = new THREE.Mesh(SUP_RING, addMat(0xffb040, 0.7));
+  beam.position.y = 12; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
+  for (const m of [beam, ring]) m.material.depthWrite = false;
+  g.add(beam, ring); g.position.set(B.x, 0, B.z); scene.add(g);
+  B.mesh = g; B.beam = beam; B.ring = ring; P.meshes.push(g);
+}
+export function updateOpMarks(P) {
+  const B = P?.beacon;
+  if (!B?.mesh || B.state === 'used') return;
+  const hex = B.state === 'ready' ? 0x7fffb0 : 0xffb040;
+  B.beam.material.color.setHex(hex); B.ring.material.color.setHex(hex);
+}
+const BEACON_G = new THREE.CylinderGeometry(0.25, 0.25, 24, 6);
 // 補給點的樣子：綠色的低矮光柱 + 地上一圈
 const SUP_G = new THREE.CylinderGeometry(0.35, 0.35, 6, 8), SUP_RING = new THREE.RingGeometry(OP.supplyR - 0.35, OP.supplyR, 32);
 function buildSupplyMarks(P) {

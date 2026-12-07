@@ -488,7 +488,7 @@ function fightOp(R, c) {
   while (t < LIM && me.alive && !P.done && R.fails + P.fails < RULES.maxFails) {
     G.now += DT; t += DT;
     const ph0 = P.i, gap0 = P.gapT > 0;
-    stepOp(P, DT, ctx); if (P.events.includes('RESUPPLIED')) OPS.sup++; P.events.length = 0;
+    stepOp(P, DT, ctx); if (P.events.includes('RESUPPLIED')) OPS.sup++; if (P.events.includes('REPAIRED · RESUPPLIED')) { OPS.rep++; OPS.repK.push(lifeK(me)); } if (P.events.includes('BEACON SECURED · REPAIR AVAILABLE')) OPS.won++; P.events.length = 0;
     if (P.gapT > 0 && !gap0 || P.done) (OPS.lifeAt[`${c.op}-${ph0 + 1}`] ??= []).push(lifeK(me));
     if (P.aceDue) aceSpots(P, c.aces.length).forEach((p, i) => { const e = spawnEnemy(me, c.aces[i], p, { team: 'enemy', diff: DIFFS[c.diff], noDrop: true }); setHalfBase(e); reds.push(e); });
     peak = Math.max(peak, reds.filter(e => e.alive).length);
@@ -517,7 +517,7 @@ function fightOp(R, c) {
   return { win, failOut, timeout: me.alive && !win && !failOut, t, fails: P.fails, opFailed: opFailed(P), results: P.results, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
 }
 const DEATHS = [];
-const OPS = { sup: 0, lifeAt: {}, deathAt: {}, phases: 0, fails: 0, partial: 0, by: {}, endFails: 0 };
+const OPS = { rep: 0, won: 0, repK: [], sup: 0, lifeAt: {}, deathAt: {}, phases: 0, fails: 0, partial: 0, by: {}, endFails: 0 };
 // ---------- 換裝策略（src/theseus.js nextDress / nextStock / bestOffer，遊戲的自動駕駛用同一套）：差很多（耐久多一成半以上）就換；不要超重；剩下的好武器放庫存 ----------
 const worth = T.worthOf;
 function dress(R) {
@@ -565,7 +565,7 @@ for (let run = 0; run < RUNS; run++) {
 const p = v => `${Math.round(100 * v)}%`;
 console.log(`小兵戰同時在場最多 ${peak} 台`); if (!args.brief && OPS.phases) console.log(opLine());
 if (args.bylayout) for (const k of Object.keys(BYL).sort()) { const o = BYL[k]; console.log(`${k.padEnd(12, '　')} ${o.n} 場　贏 ${Math.round(100 * o.win / o.n)}%　陣亡 ${o.dead}　贏的平均失去耐久 ${o.win ? Math.round(100 * o.lost / o.win) : '-'}%　${Math.round(o.t / o.n)} 秒`); }
-function opLine() { return (DEATHS.length ? DEATHS.join(String.fromCharCode(10)) + String.fromCharCode(10) : '') + (OPS.phases ? `補給 ${OPS.sup} 次　陣亡在 ${JSON.stringify(OPS.deathAt)}　目標結束時剩 ${Object.entries(OPS.lifeAt).map(([k, L]) => `${k}:${Math.round(100 * L.reduce((a, b) => a + b, 0) / L.length)}%`).join(' ')}
+function opLine() { return (DEATHS.length ? DEATHS.join(String.fromCharCode(10)) + String.fromCharCode(10) : '') + (OPS.phases ? `補給 ${OPS.sup} 次　信標打贏 ${OPS.won}・修了 ${OPS.rep}（修完剩 ${OPS.repK.length ? Math.round(100 * OPS.repK.reduce((a, b) => a + b, 0) / OPS.repK.length) : '-'}%）　陣亡在 ${JSON.stringify(OPS.deathAt)}　目標結束時剩 ${Object.entries(OPS.lifeAt).map(([k, L]) => `${k}:${Math.round(100 * L.reduce((a, b) => a + b, 0) / L.length)}%`).join(' ')}
 ` + `目標 ${OPS.phases} 個・失敗 ${OPS.fails}・車隊部分 ${OPS.partial}・失敗兩次出局 ${OPS.endFails} 輪　` + Object.entries(OPS.by).map(([k, o]) => `${k} ${o.ok}/${o.n}`).join(' ') : ''); }
 if (args.brief) { console.log(opLine()); console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　迎擊 ${DEV_STATS.downed}（${DEV_STATS.rounds} 發）煙幕 ${DEV_STATS.smokes}　` + S.map((s, i) => `${{ ace: '王', op: '戰' }[T.STAGES[i].kind] ?? '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
 console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 ${p(RULES.keep)}・復原 ×${RULES.revive}　打完 ${RULES.stages} 場 ${full} 輪（${p(full / RUNS)}）　備用零件 ${backups} 次`);

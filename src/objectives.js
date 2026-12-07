@@ -437,6 +437,11 @@ function sendGroup(O, ctx, g, at, role, goal = null) {
   O.squads.push(Q);
   return Q.members.length ? Q : null;
 }
+// 空投信標（operation.js）：下一批從離玩家遠的入口直接開往 goal；回傳小隊（沒有可派的 = null）
+export function sendTo(O, ctx, goal) {
+  const g = nextGroup(O), at = g && pickEntry(O, ctx.me, goal);
+  return at ? sendGroup(O, ctx, g, at, 'beacon', goal) : null;
+}
 // 固定目標、指揮所、砲塔：放在中心 c 外面 r0～r1 格的空地；耐久 × hpK；不空降（一開場就在）
 function placeStatic(O, ctx, preset, c, r0, r1, hpK) {
   let p = null;
