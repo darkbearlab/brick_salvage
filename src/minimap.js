@@ -115,11 +115,20 @@ export function updateMinimap(dt, player, enemies, squads, ex = null, marks = nu
       const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1e-6, out = l > cx - 9;
       if (out) { x = cx + dx / l * (cx - 9); y = cy + dy / l * (cy - 9); }
       if (m.kind === 'path' || m.kind === 'key' || m.kind === 'supply') {
-        if (out) continue;   // 路線點、要地、補給點只畫在範圍內
+        if (out && !(m.kind === 'supply' && m.edge)) continue;   // 路線點、要地、補給點只畫在範圍內（補給點：彈藥剩不到一半時也貼邊）
         g.fillStyle = m.color;
         if (m.kind === 'path') g.fillRect(x - 1, y - 1, 2, 2);
         else if (m.kind === 'key') { g.globalAlpha = 0.7; g.beginPath(); g.moveTo(x, y - 3.5); g.lineTo(x + 3.5, y); g.lineTo(x, y + 3.5); g.lineTo(x - 3.5, y); g.fill(); g.globalAlpha = 1; }
-        else { g.fillRect(x - 3.5, y - 1, 7, 2); g.fillRect(x - 1, y - 3.5, 2, 7); }   // 補給 = 十字
+        else { g.globalAlpha = out ? 0.6 : 1; g.strokeStyle = m.color; g.lineWidth = 1.4; g.strokeRect(x - 3.5, y - 2.5, 7, 5); g.fillRect(x - 3.5, y - 0.6, 7, 1.2); g.globalAlpha = 1; }   // 補給 = 彈藥箱
+        continue;
+      }
+      if (m.kind === 'beacon') {   // 修復信標 = 方框 + 十字（目標都是圓圈）；還在打的時候閃
+        if (m.blink && Math.floor(performance.now() / 250) % 2) continue;
+        const r = out ? 5 : 6;
+        g.fillStyle = 'rgba(7,8,11,0.75)'; g.fillRect(x - r, y - r, r * 2, r * 2);
+        if (m.prog > 0) { g.fillStyle = '#7fffb055'; g.fillRect(x - r, y + r - m.prog * r * 2, r * 2, m.prog * r * 2); }
+        g.strokeStyle = m.color; g.lineWidth = 1.6; g.strokeRect(x - r, y - r, r * 2, r * 2);
+        g.fillStyle = m.color; g.fillRect(x - 3.5, y - 1, 7, 2); g.fillRect(x - 1, y - 3.5, 2, 7);
         continue;
       }
       if (m.kind === 'flare') {
@@ -131,6 +140,7 @@ export function updateMinimap(dt, player, enemies, squads, ex = null, marks = nu
       g.fillStyle = 'rgba(7,8,11,0.75)'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       if (m.prog > 0) { g.fillStyle = '#60d0ff55'; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + m.prog * Math.PI * 2); g.fill(); }
       g.strokeStyle = m.color; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+      if (m.locked) { g.lineWidth = 1; g.beginPath(); g.arc(x, y, r + 2.5, 0, Math.PI * 2); g.stroke(); }   // 據點鎖定：多一圈外框
       g.fillStyle = m.color; g.font = '600 9px Bahnschrift, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.label ?? '', x, y + 0.5);
     }
   }

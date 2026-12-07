@@ -550,7 +550,7 @@ export function objText(O, hostiles) {
 // 小地圖：{ x, z, color, kind: 'site' | 'flare', label }
 export function objMarks(O) {
   const out = [];
-  for (const s of O.sites ?? []) out.push({ x: s.x, z: s.z, kind: 'site', label: s.name, color: s.locked ? '#7fffb0' : s.owned ? '#60d0ff' : '#ff4fd8', prog: s.prog, edge: true });
+  for (const s of O.sites ?? []) out.push({ x: s.x, z: s.z, kind: 'site', label: s.name, color: s.owned ? '#60d0ff' : '#ff4fd8', locked: s.locked, prog: s.prog, edge: true });   // 鎖定 = 藍色多一圈外框（綠色只給補給 / 修復）
   for (const a of O.tac?.anchors ?? []) if (a.type === 'key') out.push({ x: a.x, z: a.z, kind: 'key', color: '#c8d0dc' });
   if (O.convoy?.path?.length) for (let i = 0; i < O.convoy.path.length; i += 3) out.push({ x: O.convoy.path[i].x, z: O.convoy.path[i].z, kind: 'path', color: '#ffb040' });
   for (const t of O.targets ?? []) if (!t.dead && t.e) out.push({ x: t.e.x, z: t.e.z, kind: 'site', label: t.name, color: t.type === 'ammo' ? '#ffb040' : '#ff4fd8', prog: 0 });

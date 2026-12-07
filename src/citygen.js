@@ -38,7 +38,10 @@ export const CITY_LIKE = new Set(['core', 'river', 'port', 'oldtown', 'grid', 'o
 const LAYOUT_OPT = { oldtown: { maxBlock: 16, minBlock: 7, street: 3, jit: 8 }, grid: { maxBlock: 24, minBlock: 10 }, buried: { maxBlock: 24, minBlock: 10 } };
 // 城市再加工的骨架：先照哪一種城市蓋
 const BASE_OF = { outskirts: 'core', buried: 'grid' };
-export const layoutOf = seed => LAYOUTS[Math.floor(rng(seed * 7 + 3)() * LAYOUTS.length)];
+// 停用中的骨架：抽到就再抽一次（第一抽照舊 → 其他種子的地圖不變）；opt.layout 指定的還是做得出來（比較工具用）
+//   2026-12-07 forest 林道停用：路線多但實際上都是隘口，戰車在裡面太強；等「很多小片樹林」的新設計
+export const LAYOUT_OFF = new Set(['forest']);
+export const layoutOf = seed => { const r = rng(seed * 7 + 3); let L; do L = LAYOUTS[Math.floor(r() * LAYOUTS.length)]; while (LAYOUT_OFF.has(L)); return L; };
 const ZONES = ['downtown', 'midtown', 'residential', 'industrial'];
 import { desertT, postCity, wildMap } from './wildgen.js';
 

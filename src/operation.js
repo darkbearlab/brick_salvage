@@ -10,7 +10,7 @@
 //   信標還在打的時候空檔暫停倒數（最多多停 OP.beaconHold 秒）；打完沒去拿，下一個目標進行中也還能拿
 // 遊戲（main.js）和模擬（tools/sim/theseus.mjs）共用：這裡只有規則，生成 / 補給的實際動作由 ctx 給
 import * as THREE from 'three';
-import { HEADLESS, addMat, scene } from './core.js';
+import { G, HEADLESS, addMat, scene } from './core.js';
 import { OBJ_KINDS, clearObjective, objMarks, objPost, objSpots, objText, postTo, sendTo, startObjective, stepLeftover, stepObjective } from './objectives.js';
 import { analyzeMap, pickNear } from './tactics.js';
 import { DEVICES } from './tech.js';
@@ -44,7 +44,7 @@ export function stepOp(P, dt, ctx) {
   for (const O of P.old) stepLeftover(O, dt, ctx);
   stepSupplies(P, dt, ctx);
   stepBeacon(P, dt, ctx);
-  updateOpMarks(P);
+  P.me = me; updateOpMarks(P);
   if (P.gapT > 0) {
     const B = P.beacon, wait = B && (B.state === 'drop' || B.state === 'fight') && B.held < OP.beaconHold;   // 信標還在打：空檔先不倒數
     if (wait) { B.held += dt; return; }
@@ -163,11 +163,15 @@ export function opText(P, hostile) {
   if (P.gapT > 0) return `${head} · ${B && (B.state === 'drop' || B.state === 'fight') && B.held < OP.beaconHold ? 'HOLD' : `NEXT ${Math.ceil(P.gapT)}s`} · HOSTILE ${hostile}${bTag}${sup}`;
   return `${head} · ${objText(P.O, hostile)}${bTag}${sup}`;
 }
+// 小地圖（2026-12-07 標示改版）：目標 = 圓圈 + 字母（objectives.js）；修復信標 = 方框 + 十字（beacon）；補給點 = 小箱子（supply）
+//   綠色只給補給 / 修復；信標還在打是白色（不用橙色：橙色是敵方的東西）；彈藥剩不到一半，範圍外的補給點也貼在小地圖邊上
+export const MARK_HEX = { service: 0x7fffb0, locked: 0xe8ecf2 };
 export function opMarks(P) {
   const out = P.O && !P.done && P.gapT <= 0 ? objMarks(P.O) : [];
-  for (const s of P.supplies) if (!s.used) out.push({ x: s.x, z: s.z, kind: 'supply', color: '#7fffb0' });
+  const low = P.me ? ammoK(P.me) < 0.5 : false;
+  for (const s of P.supplies) if (!s.used) out.push({ x: s.x, z: s.z, kind: 'supply', color: '#7fffb0', edge: low });
   const B = P.beacon;
-  if (B && B.state !== 'used') out.push({ x: B.x, z: B.z, kind: 'site', label: '+', color: B.state === 'ready' ? '#7fffb0' : '#ffb040', prog: B.state === 'ready' ? B.hold / OP.supplyT : 0, edge: true });
+  if (B && B.state !== 'used') out.push({ x: B.x, z: B.z, kind: 'beacon', color: B.state === 'ready' ? '#7fffb0' : '#e8ecf2', blink: B.state !== 'ready', prog: B.state === 'ready' ? B.hold / OP.supplyT : 0, edge: true });
   return out;
 }
 export function clearOp(P) {
@@ -176,30 +180,60 @@ export function clearOp(P) {
   for (const m of P.meshes) scene.remove(m);
   P.meshes = [];
 }
+// ---------- 場上的標示（2026-12-07 改版）----------
+// 規則：顏色 = 敵我（洋紅 / 橙 = 敵方目標、藍 = 我方、綠 = 只有補給 / 修復）；頂端 = 目標用字母、服務用圖示；光柱高度 = 重要程度
+//   目標：最高的光柱 + 字母（objectives.js，不動）
+//   修復信標：中等光柱（12 高）+ 頂端十字；還在打 = 白色閃、地上分段的圈在轉（被封鎖）；能拿了 = 綠色、整圈
+//   補給點：沒有光柱，地上一圈虛線 + 半空一個會轉的彈藥箱全息圖
+function iconSprite(draw) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d'); g.fillStyle = g.strokeStyle = '#fff'; draw(g);
+  const m = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, depthTest: false, fog: false });
+  const sp = new THREE.Sprite(m); sp.scale.set(2.4, 2.4, 1); sp.renderOrder = 7; return sp;
+}
+const crossIcon = g => { g.fillRect(25, 8, 14, 48); g.fillRect(8, 25, 48, 14); };
+// 一圈分段的環（n 段、每段占 fill）
+function dashRing(r0, r1, n, fill, mat) {
+  const g = new THREE.Group();
+  for (let i = 0; i < n; i++) { const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 6, 1, i / n * Math.PI * 2, fill / n * Math.PI * 2), mat); m.rotation.x = -Math.PI / 2; g.add(m); }
+  return g;
+}
 function buildBeaconMark(P) {
   if (HEADLESS) return;
-  const B = P.beacon, g = new THREE.Group(), beam = new THREE.Mesh(BEACON_G, addMat(0xffb040, 0.45)), ring = new THREE.Mesh(SUP_RING, addMat(0xffb040, 0.7));
-  beam.position.y = 12; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
-  for (const m of [beam, ring]) m.material.depthWrite = false;
-  g.add(beam, ring); g.position.set(B.x, 0, B.z); scene.add(g);
-  B.mesh = g; B.beam = beam; B.ring = ring; P.meshes.push(g);
+  const B = P.beacon, g = new THREE.Group(), beam = new THREE.Mesh(BEACON_G, addMat(MARK_HEX.locked, 0.4));
+  const full = new THREE.Mesh(SUP_RING, addMat(MARK_HEX.service, 0.75)); full.rotation.x = -Math.PI / 2; full.position.y = 0.08;
+  const dmat = addMat(MARK_HEX.locked, 0.75), dash = dashRing(OP.supplyR - 0.35, OP.supplyR, 8, 0.55, dmat); dash.position.y = 0.08;
+  const icon = iconSprite(crossIcon); icon.position.y = 13.4;
+  beam.position.y = 6;
+  for (const m of [beam, full]) m.material.depthWrite = false; dmat.depthWrite = false;
+  g.add(beam, full, dash, icon); g.position.set(B.x, 0, B.z); scene.add(g);
+  B.mesh = g; B.beam = beam; B.full = full; B.dash = dash; B.dmat = dmat; B.icon = icon; P.meshes.push(g);
 }
 export function updateOpMarks(P) {
-  const B = P?.beacon;
-  if (!B?.mesh || B.state === 'used') return;
-  const hex = B.state === 'ready' ? 0x7fffb0 : 0xffb040;
-  B.beam.material.color.setHex(hex); B.ring.material.color.setHex(hex);
+  if (HEADLESS || !P) return;
+  const t = G.now, B = P.beacon;
+  if (B?.mesh && B.state !== 'used') {
+    const ready = B.state === 'ready', hex = ready ? MARK_HEX.service : MARK_HEX.locked;
+    B.beam.material.color.setHex(hex); B.icon.material.color.setHex(hex);
+    B.full.visible = ready; B.dash.visible = !ready;
+    if (!ready) { B.dash.rotation.y = t * 0.8; B.dmat.opacity = 0.35 + 0.45 * Math.abs(Math.sin(t * 4)); }
+    B.icon.material.opacity = ready ? 1 : 0.45 + 0.55 * Math.abs(Math.sin(t * 4));
+    B.beam.material.opacity = P.me && Math.hypot(P.me.x - B.x, P.me.z - B.z) < OP.supplyR + 4 ? 0.12 : ready ? 0.45 : 0.3;
+  }
+  for (const s of P.supplies) if (s.crate && !s.used) { s.crate.rotation.y = t * 1.2; s.crate.position.y = 2.2 + Math.sin(t * 2 + s.x) * 0.15; s.dash.rotation.y = -t * 0.3; }
 }
-const BEACON_G = new THREE.CylinderGeometry(0.25, 0.25, 24, 6);
-// 補給點的樣子：綠色的低矮光柱 + 地上一圈
-const SUP_G = new THREE.CylinderGeometry(0.35, 0.35, 6, 8), SUP_RING = new THREE.RingGeometry(OP.supplyR - 0.35, OP.supplyR, 32);
+const BEACON_G = new THREE.CylinderGeometry(0.25, 0.25, 12, 6);
+const SUP_RING = new THREE.RingGeometry(OP.supplyR - 0.35, OP.supplyR, 32);
+const CRATE_G = new THREE.BoxGeometry(1.5, 1, 1), CRATE_E = new THREE.EdgesGeometry(CRATE_G);
 function buildSupplyMarks(P) {
   if (HEADLESS) return;
   for (const s of P.supplies) {
-    const g = new THREE.Group(), beam = new THREE.Mesh(SUP_G, addMat(0x7fffb0, 0.35)), ring = new THREE.Mesh(SUP_RING, addMat(0x7fffb0, 0.6));
-    beam.position.y = 3; ring.rotation.x = -Math.PI / 2; ring.position.y = 0.07;
-    for (const m of [beam, ring]) m.material.depthWrite = false;
-    g.add(beam, ring); g.position.set(s.x, 0, s.z); scene.add(g);
-    s.mesh = g; P.meshes.push(g);
+    const g = new THREE.Group(), mat = addMat(MARK_HEX.service, 0.6); mat.depthWrite = false;
+    const dash = dashRing(OP.supplyR - 0.3, OP.supplyR, 16, 0.5, mat); dash.position.y = 0.07;
+    const crate = new THREE.Group(), fill = new THREE.Mesh(CRATE_G, addMat(MARK_HEX.service, 0.18)), edge = new THREE.LineSegments(CRATE_E, new THREE.LineBasicMaterial({ color: MARK_HEX.service, transparent: true, opacity: 0.9 }));
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.08, 0.2), addMat(MARK_HEX.service, 0.7)); lid.position.y = 0.2;
+    fill.material.depthWrite = false; crate.add(fill, edge, lid); crate.position.y = 2.2;
+    g.add(dash, crate); g.position.set(s.x, 0, s.z); scene.add(g);
+    s.mesh = g; s.crate = crate; s.dash = dash; P.meshes.push(g);
   }
 }
