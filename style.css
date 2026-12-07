@@ -102,6 +102,7 @@ html, body {
 #minimap { position: absolute; right: 12px; top: 12px; border: 2px solid rgba(160,180,210,.4); border-radius: 50%; background: #07080b; opacity: .92; image-rendering: pixelated; }
 #thWave { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 5px 14px; border-radius: 8px; background: rgba(8,10,16,.6); font-size: 14px; } #thWave.hidden { display: none; }
 #minimap.hidden { display: none; }
+#minimap.big { transform-origin: top right; border-radius: 4px; z-index: 40; opacity: .96; }
 #boss { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); width: min(70vw, 420px); text-align: center; text-shadow: 0 1px 3px #000; }
 #boss b { color: #ff7060; font-size: 14px; }
 #boss .bbar { height: 8px; margin-top: 3px; background: rgba(0,0,0,.5); border: 1px solid rgba(255,110,90,.5); border-radius: 3px; overflow: hidden; }
@@ -636,6 +637,7 @@ body.killcam::before, body.killcam::after { height: 9vh; transition: height .12s
 #brief .bfh em { font-style: normal; color: var(--amber); }
 #brief .bft { display: block; margin-top: 6px; font-size: 22px; font-weight: 300; letter-spacing: .4em; }
 #brief .bfl { display: block; height: 1px; margin: 10px 0 10px; background: linear-gradient(90deg, var(--hud), var(--hudFaint) 60%, transparent); transform-origin: left; animation: combatLine .6s .15s ease-out both; }
+#brief .bfmap { display: block; width: 100%; max-width: 270px; margin: 0 0 10px; image-rendering: pixelated; border: 1px solid var(--hudFaint); opacity: .9; }
 #brief dl { display: grid; grid-template-columns: 3.4em 1fr; gap: 7px 12px; font-size: 13px; line-height: 1.5; }
 #brief dt { color: var(--hudDim); letter-spacing: .2em; }
 #brief dd small { font-size: 12px; color: var(--hudDim); }

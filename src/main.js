@@ -18,7 +18,7 @@ import { updateCockpit } from './cockpit.js';
 import { drawLockHud } from './hudlock.js';
 import { addProp, clearProps, nearProp, props, removeProp, setPortal, setPropLayer, spendProp, updateProps } from './props.js';
 import { FOG_WAR, RADIUS, cutU, exploredAt, fogActive, fogOff, initFogLayers, setFogLayer, setHeightFog, updateFog, visibleAt } from './fog.js';
-import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap } from './minimap.js';
+import { hideMinimap, initMinimap, revealAll, setMinimapLayer, updateMinimap, setMinimapBig } from './minimap.js';
 import { lensFov, lensNdc, renderFrame } from './post.js';
 import { setHaze, updateHaze } from './haze.js';
 import { closeSettings, openSettings, settingsOpen } from './settings.js';
@@ -56,6 +56,7 @@ import { updateLockWarn } from './lockwarn.js';
 import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
+import { aceSpots, clearOp, opFailed, opMarks, opText, refillMech, startOp, stepOp } from './operation.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
 import { aarBegin, aarEnd, aarTick, hideBrief, menuEnter, veilActive, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
@@ -119,6 +120,7 @@ function resetWorld(map = null) {
   clearEnemies();
   unlockView();   // 拼裝連戰鎖住的視角：離開就換回設定的（還在這個模式的話 thWorld 會再鎖上）
   clearConquest(); G.noKillCam = false; $('cqOver').classList.add('hidden');
+  if (TH?.op) { clearOp(TH.op); TH.op = null; TH.obj = null; }   // 作戰（operation.js）
   if (TH?.obj) { clearObjective(TH.obj); TH.obj = null; }   // 市區目標戰的標示（objectives.js）
   $('cqPick').classList.add('hidden'); document.body.classList.remove('cqplay'); cqPickKey = ''; cqOrderKey = '';
   $('lobby').classList.add('hidden');
@@ -207,7 +209,7 @@ function startTheseus() {
   $('menu').classList.add('hidden');
   const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
   // 2026-12-05 只剩平視追尾：不用選視角
-  showPanel('拼裝連戰', '<p>連打九場，視角是平視追尾。</p>', [
+  showPanel('拼裝連戰', '<p>四場作戰，每場同一張地圖連續 2～3 個目標；目標失敗兩次就結束。視角是平視追尾。</p>', [
     { label: '開始', primary: true, run: () => go('ac') },
     { label: '自動駕駛示範', run: () => go('ac', true) },
     { label: '過去紀錄', run: () => showPanel('拼裝連戰・過去紀錄', recordsHtml(loadRecords()), [{ label: '返回', primary: true, run: startTheseus }]) },
@@ -242,18 +244,19 @@ function thFight(c) {
   const R = TH.R;
   TR.choose(R, c);
   thWorld(c.map);   // resetWorld 會關掉面板
-  const waves = c.kind === 'waves';
+  const waves = c.kind === 'waves' || c.kind === 'op';
   // 市區（2026-12-06）：有目標（c.obj）的不照分波打，分波拆成守備 + 定時增援（objectives.js）
-  const obj = waves && c.obj ? c.obj : null;
-  Object.assign(TH, { infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: waves && !obj ? startWaves(c.waves) : null, obj: null, reward: c.reward ?? null });
+  const obj = c.kind === 'waves' && c.obj ? c.obj : null;
+  Object.assign(TH, { op: null, failOut: false, fails0: TH.R.fails, infos: [], grunts: 0, sweep: false, options: null, moved: false, waves: c.kind === 'waves' && !obj ? startWaves(c.waves) : null, obj: null, reward: c.reward ?? null });
   AI.sandbox = false; AI.passive = false; AI.diff = waves ? waveDiff(DIFFS, c.power) : DIFFS[c.diff];
   const at = theseusMap(c.map).start ?? { x: waves ? 0 : SIDE_A.x, z: 0 };   // 都市地圖：市中心圓環旁邊的路上（cityart.js）
   spawnPlayer(at.x, at.z, theseusMap(c.map).startYaw ?? (waves ? Math.PI : Math.PI / 2), TR.loadoutOf(R));   // 市區：角落出發、面向市中心
   setHalfBase(player); dropIn(player);
   if (obj) TH.obj = startObjective(obj, theseusMap(c.map), at, c.waves);
+  if (c.kind === 'op') { TH.op = startOp(c, theseusMap(c.map), at); TH.obj = TH.op.O; TH.aces = c.aces; }   // 王牌等最後一個目標才出現（updateThWaves）
   thAuto(TH.auto);
   const FS = theseusMap(c.map).foeSpots;   // 市區的王牌戰（2026-12-07）：對手站在往市中心那邊的路上（cityart.js）
-  c.aces.forEach((P, i) => {
+  if (c.kind !== 'op') c.aces.forEach((P, i) => {
     const e = spawnEnemy(player, P, FS?.[i] ?? { x: SIDE_B.x, z: (i - (c.aces.length - 1) / 2) * 8 }, { colors: TH_COLORS[(R.kills + i) % TH_COLORS.length] });
     setHalfBase(e);
   });
@@ -261,7 +264,7 @@ function thFight(c) {
   showHud();
   initMinimap([{ buildings: theseusMap(c.map).buildings }]); revealAll();
   aarBegin(R, c, player);   // 戰後報告：記下開場的耐久和彈藥（frontend.js）
-  toast(obj ? `STAGE ${R.stage} · ${OBJ_KINDS[obj].en}` : waves ? `STAGE ${R.stage}` : `STAGE ${R.stage} · ${c.aces.map(p => p.name).join(' + ')}`);   // 2026-12-06：波次 / 場次提示用英文
+  toast(c.kind === 'op' ? `OPERATION ${R.stage}/${TR.RULES.stages}` : obj ? `STAGE ${R.stage} · ${OBJ_KINDS[obj].en}` : waves ? `STAGE ${R.stage}` : `STAGE ${R.stage} · ${c.aces.map(p => p.name).join(' + ')}`);   // 2026-12-06：波次 / 場次提示用英文
 }
 // 自動駕駛（2026-12-05）：內建王牌 AI（ai.js takeOver）+ 會用新規格的駕駛（pilot.js）開玩家的機體；兩場之間的選擇在 theseusui.js
 function thAuto(on) {
@@ -292,16 +295,26 @@ function updateThWaves(dt) {
     if (n) toast(`WAVE ${n}/${W.waves.length}`);
     thCheckWin();
   }
-  const O = TH?.obj;
+  const P = TH?.op;
+  if (P && !MODE.result && player.alive && !player.drop) {
+    stepOp(P, dt, { me: player, foes: enemies, spawn: (k, p, Q, fixed) => spawnEnemy(player, typeof k === 'string' ? gruntOf(k) : k, p, { grunt: !k.elite, noDrop: !!fixed }), remove: e => removeEnemy(e),
+      refill: m => { refillMech(m); sfx.reloadDone(); } });
+    TH.obj = P.O;
+    for (const t of P.events.splice(0)) toast(t);
+    if (P.aceDue) { aceSpots(P, TH.aces.length).forEach((p, i) => { const e = spawnEnemy(player, TH.aces[i], p, { colors: TH_COLORS[(TH.R.kills + i) % TH_COLORS.length], diff: DIFFS[P.c.diff] }); setHalfBase(e); }); toast(`ACE INBOUND · ${TH.aces.map(q => q.name).join(' + ')}`); }
+    TH.R.fails = TH.fails0 + P.fails;
+    thCheckWin();
+  }
+  const O = TH?.op ? null : TH?.obj;
   if (O && !MODE.result && player.alive && !player.drop) {
     stepObjective(O, dt, { me: player, foes: enemies, spawn: (k, p, Q, fixed) => spawnEnemy(player, typeof k === 'string' ? gruntOf(k) : k, p, { grunt: !k.elite, noDrop: !!fixed }), remove: e => removeEnemy(e) });   // fixed：固定目標、指揮所（一開場就在，不空降）
     for (const t of O.events.splice(0)) toast(t);
     thCheckWin();
   }
-  const show = (!!W || !!O || TH?.auto) && !MODE.result;
+  const show = (!!W || !!O || !!P || TH?.auto) && !MODE.result;
   $('thWave').classList.toggle('hidden', !show);
   const hostile = enemies.filter(e => e.alive).length;
-  if (show) $('thWave').textContent = [W && `WAVE ${W.i}/${W.waves.length} · HOSTILE ${hostile}`, O && objText(O, hostile), TH.auto && 'AUTOPILOT · ESC TO TAKE OVER'].filter(Boolean).join('　');
+  if (show) $('thWave').textContent = [W && `WAVE ${W.i}/${W.waves.length} · HOSTILE ${hostile}`, O && objText(O, hostile), P && opText(P, hostile), TH.auto && 'AUTOPILOT · ESC TO TAKE OVER'].filter(Boolean).join('　');
 }
 // 全部波次都投入、場上沒有敵人 = 過關
 // ---------- 戰鬥開始 / 結束（2026-12-06）：畫面中間一條短暫的訊息；結束時鎖住傷害和操作 ----------
@@ -322,12 +335,22 @@ function updateCombatState(watching) {
   } else if (combatState === 'on' && MODE.result) {
     combatState = 'over'; G.combatLock = true; AI.passive = true;
     const win = MODE.result === 'win';
-    sting(!win ? 'lose' : MODE.name === 'theseus' && TH?.R?.stage >= TR.RULES.stages ? 'run' : TH?.obj?.failed ? 'lose' : 'win');   // 結束短樂句（music.js）
-    combatMsg(win ? 'COMBAT CLOSED' : 'UNIT DOWN', win ? (TH?.obj?.failed ? 'OBJECTIVE FAILED · NO REWARD' : TH?.obj ? 'OBJECTIVE COMPLETE' : 'ALL TARGETS DESTROYED') : 'COMBAT CAPABILITY LOST', win ? 'end' : 'lost');
+    const failed = TH?.op ? opFailed(TH.op) : TH?.obj?.failed;
+    sting(!win ? 'lose' : MODE.name === 'theseus' && TH?.R?.stage >= TR.RULES.stages ? 'run' : failed ? 'lose' : 'win');   // 結束短樂句（music.js）
+    combatMsg(win ? 'COMBAT CLOSED' : TH?.failOut ? 'MISSION FAILED' : 'UNIT DOWN', win ? (failed ? 'OBJECTIVE FAILED · NO REWARD' : TH?.obj ? 'OBJECTIVE COMPLETE' : 'ALL TARGETS DESTROYED') : TH?.failOut ? `${TH.R.fails} OBJECTIVES FAILED` : 'COMBAT CAPABILITY LOST', win ? 'end' : 'lost');
   }
 }
 function thCheckWin() {
   if (MODE.result || !player.alive) return;
+  if (TH.op) {
+    // 作戰：目標失敗累計 RULES.maxFails 次 = 這一輪結束；全部目標結束 = 過關（有失敗的沒有關卡獎勵）
+    if (TH.R.fails >= TR.RULES.maxFails) { MODE.endT = 3.4; MODE.result = 'lose'; TH.failOut = true; TH.sweep = true; return; }
+    if (!TH.op.done) return;
+    if (opFailed(TH.op)) TH.reward = null;
+    MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true;
+    TR.lockWin(TH.R, player);
+    return;
+  }
   if (TH.obj?.failed) TH.reward = null;   // 車隊跑掉：這一場照樣結束（不算被擊毀），沒有過關獎勵
   if (TH.obj ? !TH.obj.done && !TH.obj.failed : enemies.some(o => o.alive) || TH.waves && !TH.waves.done) return;   // 目標戰：達成目標就過關，剩下的敵人不用打完
   MODE.endT = 3.4; MODE.result = 'win'; TH.sweep = true;   // sweep：清掉還在飛的、地上的火（贏了才被炸死很冤）
@@ -380,7 +403,7 @@ function startStageWatch(fresh = false) {
   const round = MODE.round + 1, score = MODE.score, R = TR.newRun();
   R.stage = (round - 1) % TR.RULES.stages + 1;
   applyHeavy();   // 小隊的兵種要先換成新數值的，才能抽分波
-  const opts = TR.choices(R), c = { ...opts[Math.floor(Math.random() * opts.length)], obj: null }, waves = c.kind === 'waves';   // 觀戰還沒有市區的目標：照分波打完
+  const opts = TR.choices(R), c = { ...opts[Math.floor(Math.random() * opts.length)], obj: null }, waves = c.kind !== 'ace';   // 作戰：觀戰照分波打完（目標沒做）   // 觀戰還沒有市區的目標：照分波打完
   resetWorld(theseusMap(c.map)); applyHeavy(); applySwarm();
   MODE.name = 'watch'; MODE.kind = 'brainpack'; MODE.round = round; MODE.score = score;
   G.noCrashDmg = true;
@@ -2202,13 +2225,13 @@ function step(t) {
   const see = shoulder && kc && !introK ? killCam : player;   // 越肩的擊墜特寫：看得到被擊毀的那台
   fadeBlocks(seeMe ? occluders(see.x, see.z, camera.position) : NO_FADE, raw);
   cutU.cutOn.value = seeMe ? 1 : 0; cutU.cutA.value.copy(camera.position); cutU.cutB.value.set(see.x, 1.2, see.z);   // 建築：鏡頭到機體那條線周圍鏤空（fog.js）
-  const mm = $('minimap'), mmKey = mm.classList.contains('hidden') ? 'off' : `${view.yaw}|${mm.offsetWidth}|${innerWidth}`;
-  if (minimapYaw !== mmKey) {   // 小地圖跟著轉（上方 = 鏡頭正前方）；指北針貼在小地圖的框上、指著北邊
+  const mm = $('minimap'), mmBig = mm.classList.contains('big'), mmKey = mm.classList.contains('hidden') ? 'off' : `${view.yaw}|${mm.offsetWidth}|${innerWidth}|${mmBig}`;
+  if (minimapYaw !== mmKey) {   // 小地圖跟著轉（上方 = 鏡頭正前方）；指北針貼在小地圖的框上、指著北邊；按住 Tab 的整張地圖：北方朝上、放大 3 倍
     minimapYaw = mmKey;
-    mm.style.transform = view.yaw ? `rotate(${view.yaw}rad)` : '';
+    mm.style.transform = mmBig ? 'scale(3)' : view.yaw ? `rotate(${view.yaw}rad)` : '';
     const r = mm.offsetWidth / 2, [nx, ny] = w2s(0, -1);
     northMark.style.left = `${mm.offsetLeft + r + nx * (r - 2) - 7}px`; northMark.style.top = `${mm.offsetTop + r + ny * (r - 2) - 8}px`;
-    northMark.classList.toggle('hidden', mmKey === 'off');
+    northMark.classList.toggle('hidden', mmKey === 'off' || mmBig);
   }
   camera.lookAt(lkX, lkY, lkZ);
   drawFcs(playing && !watching && !garage.open && !G.paused ? player : null);
@@ -2225,7 +2248,7 @@ function step(t) {
   updateAimCursor(shoulder && !flatView() && player.alive && !G.paused && !panelOpen() && !settingsOpen());
   updateReticle(playing && !watching && player.alive && !garage.open && !G.paused && !panelOpen() && input.source === 'mouse' && MODE.name !== 'menu');
   if (MODE.name === 'endless') updateEndlessHud();
-  if (MODE.name === 'theseus' && playing && !garage.open && TH) updateMinimap(raw, player, enemies, [], null, TH.obj ? objMarks(TH.obj) : null);
+  if (MODE.name === 'theseus' && playing && !garage.open && TH) updateMinimap(raw, player, enemies, [], null, TH.op ? opMarks(TH.op) : TH.obj ? objMarks(TH.obj) : null);
   if (MODE.name === 'explore' && EX) { updateFog(raw, player.x, player.z); fogVisibility(dt); updateExploreHud(); updateMinimap(raw, player, enemies, EX.squads.filter(S => S.layer === EX.layer), EX); }
   // 據點戰・參戰：上方的分數 / 階段 / 巢穴、兩隊名單（觀戰那一套）+ 給玩家的指令
   if ((MODE.name === 'conquest' || MODE.name === 'online') && cqState()) {
@@ -2291,6 +2314,10 @@ const cqCam = { free: false, x: 0, z: 0, zoom: 1, drag: null, chase: false, yaw:
 const cqFollow = d => { const S = cqState(); if (!S) return; if (d) setFocus(((S.focus + d) % 6 + 6) % 6); cqCam.free = false; const f = focusMech(); if (f) cqCam.yaw = f.torsoYaw + Math.PI; };
 const cqView = () => { cqCam.chase = !cqCam.chase; if (cqCam.free) cqFollow(0); };
 const cqOn = () => MODE.name === 'watch' && MODE.kind === 'conquest' && !panelOpen() && !G.paused;
+// 拼裝連戰：按住 Tab = 整張地圖（目標、補給點、車隊路線都看得到），放開就縮回去
+addEventListener('keydown', e => { if (MODE.name === 'theseus' && e.code === 'Tab' && !panelOpen() && !garage.open) { e.preventDefault(); setMinimapBig(true); } });
+addEventListener('keyup', e => { if (e.code === 'Tab') setMinimapBig(false); });
+addEventListener('blur', () => setMinimapBig(false));
 // 參戰：只有 Tab（地圖與戰績）；Q / E 之類是操作機體的鍵
 addEventListener('keydown', e => { if ((MODE.name === 'conquest' || MODE.name === 'online') && e.code === 'Tab' && !panelOpen()) { e.preventDefault(); $('cqOver').classList.toggle('hidden'); cqOverT = 0; } });
 addEventListener('keydown', e => {

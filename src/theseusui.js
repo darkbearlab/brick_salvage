@@ -3,7 +3,7 @@
 //   左：身上的部位；中：這個部位可以做什麼；右：整台的數值、庫存、廢料、下一步
 // 每次改動都叫 onChange（main.js 重建展示間裡的機體）
 import { ARMORS, DMG_TYPES, WEAPONS, computeSpec, gruntOf } from './parts.js';
-import { TH_TERRAINS, thMapDef } from './blockgen.js';
+import { TH_TERRAINS, thMapDef, theseusMap } from './blockgen.js';
 import { CITY_LIKE, LAYOUT_NAMES, layoutOf } from './citygen.js';
 import { FORCES, FORMS, waveUnits } from './thwaves.js';
 import { OBJ_KINDS } from './objectives.js';
@@ -108,9 +108,18 @@ function wavesCard(c, i) {
     <small>${O ? `目標　${O.desc}<br>` : ''}${F.desc}<br>${terrainDesc(c.map)}<br>兵種　${names.join('、')}${O ? '' : `<br>陣型　${[...new Set(c.waves.map(w => FORMS[w.form].name))].join('、')}`}</small>${rewardHtml(c.reward)}
     <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
 }
+// 作戰（2026-12-07）：一張地圖上 2～3 個目標，最後一個目標旁邊有王牌
+const unitName = k => typeof k === 'string' ? `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}` : k?.name ?? '';
+function opCard(c, i) {
+  const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(unitName);
+  const steps = c.phases.map((p, k) => `${k + 1}. ${OBJ_KINDS[p.obj].name}`).join('　');
+  return `${i ? '' : '<p class="bnote">作戰：同一張地圖連續幾個目標，中間不能整備，地圖上的補給點可以補彈藥和主動裝置；目標失敗兩次這一輪就結束</p>'}<div class="bcard foe"><div class="bt"><b>${F.name}・${terrainName(c.map)}</b><span>強度 ${powerText(c.power)}・${c.phases.length} 個目標</span></div>
+    <small>目標　${steps}<br>王牌　${c.aces.map(p => p.name).join(' ＋ ')}（最後一個目標，打不打隨意；擊毀才拿得到零件）<br>${F.desc}<br>${terrainDesc(c.map)}<br>兵種　${names.join('、')}</small>${rewardHtml(c.reward)}
+    <div class="bb">${btn('go', i, '空投', T.canLaunch(U.R), 'primary')}</div></div>`;
+}
 function middleHtml() {
   const R = U.R, s = U.slot, it = R.slots[s];
-  if (U.phase === 'pick') return U.options.map((c, i) => c.kind === 'waves' ? wavesCard(c, i) : `<p class="bnote">${i ? '' : '王牌戰：除了過關獎勵，還可以拿走王牌所有沒壞的零件'}</p><div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
+  if (U.phase === 'pick') return U.options.map((c, i) => c.kind === 'op' ? opCard(c, i) : c.kind === 'waves' ? wavesCard(c, i) : `<p class="bnote">${i ? '' : '王牌戰：除了過關獎勵，還可以拿走王牌所有沒壞的零件'}</p><div class="bcard foe"><div class="bt"><b>${c.aces.map(p => p.name).join(' ＋ ')}</b><span>${{ easy: '新手', normal: '普通', hard: '強敵' }[c.diff]}・雜魚 ${c.grunts.length} 台</span></div>${
     c.aces.map(p => `<small>${['armL', 'armR', 'backL', 'backR'].filter(k => p[k]).map(k => `<span class="tag" style="--c:${DMG_TYPES[WEAPONS[p[k]].type].css}">${WEAPONS[p[k]].name}</span>`).join(' ')}<br>裝甲　頭 ${ARMORS[p.armor.head].name}・軀幹 ${ARMORS[p.armor.torso].name}・手臂 ${ARMORS[p.armor.arms].name}・腳 ${ARMORS[p.armor.legs].name}<br><q>${p.note ?? ''}</q></small>`).join('')
   }${rewardHtml(c.reward)}<div class="bb">${btn('go', i, '空投', T.canLaunch(R), 'primary')}</div></div>`).join('');
   if (U.phase === 'offer') return offerHtml();
@@ -208,9 +217,13 @@ $('bench').addEventListener('click', e => {
 const pad2 = v => String(v).padStart(2, '0');
 export function briefHtml(R, c) {
   const waves = c.kind === 'waves', O = waves && c.obj ? OBJ_KINDS[c.obj] : null, r = c.reward;
-  const tag = O ? O.en : waves ? 'ELIMINATE' : 'ACE';
+  const tag = c.kind === 'op' ? 'OPERATION' : O ? O.en : waves ? 'ELIMINATE' : 'ACE';
   let goal, foe;
-  if (waves) {
+  if (c.kind === 'op') {
+    const F = FORCES[c.force], names = [...new Set(c.waves.flatMap(w => w.groups).flatMap(g => g.units))].map(unitName);
+    goal = c.phases.map((p, k) => `${k + 1}. ${OBJ_KINDS[p.obj].name}`).join('<br>') + `<br><small>王牌 ${c.aces.map(p => p.name).join(' ＋ ')}（最後一個目標）</small>`;
+    foe = `${F.name}・強度 ${powerText(c.power)}・定時增援<br><small>${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}</small>`;
+  } else if (waves) {
     const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
     goal = O ? O.name : `殲滅全部敵機・${c.waves.length} 波`;
     foe = `${F.name}・強度 ${powerText(c.power)}・${O ? '定時增援' : `共 ${waveUnits(c.waves)} 台`}<br><small>${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}</small>`;
@@ -220,7 +233,23 @@ export function briefHtml(R, c) {
   }
   const rew = r ? `${T.REWARDS[r.mode].name}・廢料 ${n0(r.scrap)}<br><small>${r.parts.map(p => T.defOf(p).name).join('／')}${r.mode === 'sure' ? '' : r.mode === 'draw' ? '（抽 1）' : '（選 1）'}</small>` : '—';
   return `<div class="bfh"><span>STAGE ${pad2(R.stage)} / ${pad2(T.RULES.stages)}</span><em>${tag}</em></div><b class="bft">作戰簡報</b><i class="bfl"></i>
-    <dl><dt>區域</dt><dd>${terrainName(c.map)}</dd><dt>目標</dt><dd>${goal}</dd><dt>敵情</dt><dd>${foe}</dd><dt>獎勵</dt><dd>${rew}</dd></dl>`;
+    ${mapThumb(c.map)}<dl><dt>區域</dt><dd>${terrainName(c.map)}</dd><dt>目標</dt><dd>${goal}</dd><dt>敵情</dt><dd>${foe}</dd><dt>獎勵</dt><dd>${rew}</dd></dl>`;
+}
+
+// 簡報的地圖縮圖：建築（灰）、出發點（白）；只畫外形，不畫敵人
+function mapThumb(id) {
+  const M = theseusMap(id);
+  if (!M?.buildings || typeof document === 'undefined') return '';
+  const cv = document.createElement('canvas'), S = 3, W = M.W ?? 0, H = M.H ?? 0;
+  if (!W || !H) return '';
+  cv.width = Math.round(W * S / 2); cv.height = Math.round(H * S / 2);
+  const g = cv.getContext('2d'), k = cv.width / W;
+  g.fillStyle = '#0d1016'; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = '#5a6270';
+  for (const b of M.buildings) g.fillRect(b[0] * k, b[1] * k, b[2] * k, b[3] * k);
+  const st = M.start;
+  if (st) { const x = (st.x + W / 2) * k, y = (st.z + H / 2) * k; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
+  return `<img class="bfmap" src="${cv.toDataURL()}" alt="">`;
 }
 
 // ---------- 戰後報告（2026-12-07）：數字是 frontend.js 開場 / 結束各看一次算出來的，只顯示 ----------
@@ -257,7 +286,7 @@ const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const DIFF_NAMES = { easy: '新手', normal: '普通', hard: '強敵' };
 export const recordTitle = r => `過了 ${esc(r.cleared)} / ${esc(r.stages ?? 5)} 關・${VIEW_NAMES[r.view] ?? '視角不明'}`;
 export function recordHtml(r, title = true) {
-  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.kind === 'waves' ? `${esc(FORCES[q.force]?.name ?? '小兵')}・${esc(terrainName(q.map))}・${q.obj && OBJ_KINDS[q.obj] ? esc(OBJ_KINDS[q.obj].name) : `${esc(q.waves)} 波`}` : q.aces.map(esc).join(' ＋ ')}（${q.kind === 'waves' ? `強度 ${powerText(q.power)}` : DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
+  const route = r.route.map(q => `<li class="${q.stage <= r.cleared ? 'up' : 'down'}">第 ${esc(q.stage)} 場　${q.kind === 'op' ? `${esc(FORCES[q.force]?.name ?? '作戰')}・${esc(terrainName(q.map))}・${(q.phases ?? []).map(k => esc(OBJ_KINDS[k]?.name ?? k)).join(' → ')}・王牌 ${q.aces.map(esc).join(' ＋ ')}` : q.kind === 'waves' ? `${esc(FORCES[q.force]?.name ?? '小兵')}・${esc(terrainName(q.map))}・${q.obj && OBJ_KINDS[q.obj] ? esc(OBJ_KINDS[q.obj].name) : `${esc(q.waves)} 波`}` : q.aces.map(esc).join(' ＋ ')}（${q.kind !== 'ace' ? `強度 ${powerText(q.power)}` : DIFF_NAMES[q.diff] ?? ''}・雜魚 ${esc(q.grunts ?? 0)} 台）${q.stage <= r.cleared ? '過關' : '敗北'}</li>`).join('');
   const part = (s, p) => p ? esc(T.partName(s, p.id)) : '—';
   const rows = T.ALL_SLOTS.filter(s => r.first[s] || r.last[s]).map(s => `<tr><td>${T.SLOT_LABEL[s]}</td><td>${part(s, r.first[s])}</td><td>${part(s, r.last[s])}</td><td>${r.last[s] ? esc(origin(r.last[s])) : ''}</td></tr>`).join('');
   return `${title ? `<p><b>${recordTitle(r)}</b></p>` : ''}<ol class="broute">${route}</ol><table class="btable"><tr><th>部位</th><th>最初</th><th>最後</th><th>來源</th></tr>${rows}</table>`;

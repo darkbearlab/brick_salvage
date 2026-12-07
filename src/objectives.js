@@ -21,12 +21,16 @@ import { combatZone, inCombatZone } from './combatzone.js';
 import { routeDir } from './pathing.js';
 import { rayBlock } from './arena.js';
 import { ELITES, gruntOf } from './parts.js';
+import { analyzeMap, gridPath, nearPath, pathLen, pickNear, siteScore } from './tactics.js';
+import { hitMech } from './mech.js';
+import { explosion } from './fx.js';
+import { sfx } from './audio.js';
 
 export const OBJ_KINDS = {
-  capture: { name: '據點佔領', en: 'CAPTURE', desc: '佔下 3 個據點（站進圈裡讀條，圈裡有敵人就暫停）；佔下的會被敵人搶回去' },
-  destroy: { name: '破壞目標', en: 'DESTROY', desc: '打掉 4 個固定目標（防空砲台、雷達站）；每打掉一個，最近的入口就來一批反擊' },
-  garrison: { name: '攻陷駐防點', en: 'ASSAULT', desc: '打爆駐防點的指揮所；護盾發電機還在的時候指揮所很硬、增援一直來' },
-  convoy: { name: '攔截車隊', en: 'INTERCEPT', desc: '運輸車隊從一個入口開往另一個入口，雷達定時掃描才看得到；在它開出去前全部打掉（跑掉就沒有過關獎勵）' },
+  capture: { name: '據點佔領', en: 'CAPTURE', desc: '佔下 3 個據點（站進圈裡讀條，圈裡有敵人就暫停）；佔下的會被搶回去，但連續守住 30 秒就鞏固，搶不回去' },
+  destroy: { name: '破壞目標', en: 'DESTROY', desc: '打掉 4 個固定目標：防空砲台（加農砲）、雷達站（活著時獵殺隊比較多）、彈藥庫（沒有武器，炸掉會波及附近的敵人）；每打掉一個，最近的入口就來一批反擊' },
+  garrison: { name: '攻陷駐防點', en: 'ASSAULT', desc: '打爆駐防點的指揮所；護盾發電機在另一個街區、有自己的守備，還在的時候指揮所很硬、增援一直來' },
+  convoy: { name: '攔截車隊', en: 'INTERCEPT', desc: '運輸車隊照畫出來的路線從一個入口開往另一個入口，雷達定時掃描才看得到，半路有一批護衛埋伏；打掉一半以上就算達成，全滅獎勵才完整' },
 };
 // 2026-12-06 市區作戰區域放大到 216 × 162：據點、目標、駐防點、增援入口的間隔跟著拉開約 1.4 倍
 export const OBJ = {
@@ -37,7 +41,19 @@ export const OBJ = {
   hpMul: 1,   // 據點和運輸車的血量整體倍率：戰鬥載具開著的時候 heavy.js 設成 0.35（人型雜魚恢復原本血量，這些照舊）
   cars: 3, carHp: 3, carT: 75, carStart: 4, carGap: 1.6, ping: 12, pingShow: 3, exitR: 4,   // 車隊：幾台、耐久倍率、大約幾秒開完全程（照路線長度調速度）、幾秒後進場、每台間隔、雷達幾秒掃一次、亮幾秒、到出口幾格算跑掉
   enterBack: 9, enterGap: 2.8,   // 從入口開進來：第一台在入口外面幾格、每台間隔幾格
-  garrison: 2, first: 5, gap: 12, flareT: 2.5, cap: 8, hunt: 3, entryAway: 40, retarget: 3,   // garrison：每個據點開場守幾批（2026-12-06 stagelab --exp obj：讀 14 秒、每 12 秒一批、每點守 2 批 → 一場約 75～90 秒、遇到約 22 台，失去耐久 1～11%）
+  garrison: 2, first: 5, gap: 12, flareT: 2.5, cap: 8, hunt: 3, entryAway: 40, retarget: 3,
+  // 2026-12-07 任務設計第 1、2 批（docs/MISSION_PROPOSAL.md）：
+  lockT: 30,                // 據點連續守住幾秒 = 鞏固（敵人搶不回去）
+  genAt: [30, 45],          // 駐防點的發電機：離指揮所幾格（另一個街區），有一批自己的守備
+  ammoR: 9, ammoDmg: 140,   // 彈藥庫：炸掉時波及半徑、傷害
+  carsWin: 0.5,             // 車隊：打掉幾成以上就算達成（全滅才給完整獎勵）
+  // 每種任務自己的增援節奏（取代全部 first 5 / gap 12）：first 第一批、gap 之後每幾秒一批
+  rhythm: { capture: { first: 5, gap: 12 }, destroy: { first: 9, gap: 15 }, garrison: { first: 5, gap: 10 }, convoy: { first: 12, gap: 18 } },
+  huntMax: 2,               // 獵殺隊（目標進度觸發）一個目標最多幾隊
+  // 敵人角色（enemies.md 第 4 節）：伏擊 near 格內醒、引擎發動後 fire 秒才開火；屏障看到玩家 sight 格內醒；醒來叫醒 alert 格內待命的
+  wake: { near: 14, sight: 30, fire: 0.8, alert: 25, flankNear: 22 },
+  // 危險預算：同時醒著的鎖定飛彈類 + 加農砲類（飛彈車、旋停機、砲車★、戰車）上限，照作戰的階段（開場 / 中段 / 後段）
+  budget: [1, 2, 3],   // garrison：每個據點開場守幾批（2026-12-06 stagelab --exp obj：讀 14 秒、每 12 秒一批、每點守 2 批 → 一場約 75～90 秒、遇到約 22 台，失去耐久 1～11%）
 };
 const SITE_HEX = { foe: 0xff4fd8, mine: 0x60d0ff, grey: 0x8a909a };
 const LETTERS = 'ABCDEF';
@@ -120,7 +136,8 @@ function pickSites(map, start, n, rand, siteGap = OBJ.siteGap, startGap = OBJ.st
     cand = siteCandidates(map).filter(s => (!Z || (s.x > Z.x0 + E && s.x < Z.x1 - E && s.z > Z.z0 + E && s.z < Z.z1 - E)) && openShare(s.x, s.z, r) > 0.6 && Math.hypot(s.x - start.x, s.z - start.z) > sg);
     if (cand.length >= n) break;
   }
-  for (const s of cand) s.score = s.w + rand() * 2.5;
+  // 2026-12-07 戰術分析（tactics.js siteScore）：至少 3 個方向進得來的加分、只有 1～2 個的扣分；整圈都在 90 格長線上的扣分（maps.md 第 3 節）
+  for (const s of cand) { const q = siteScore(s.x, s.z); s.approaches = q.approaches; s.lane90 = q.lane90; s.score = s.w + rand() * 2.5 + (q.approaches >= 3 ? 1.5 : q.approaches === 2 ? 0 : -3) - Math.max(0, q.lane90 - 8) * 0.25; }
   cand.sort((a, b) => b.score - a.score);
   for (const gap of [siteGap, siteGap * 0.75, siteGap * 0.5, 0]) {
     const got = [];
@@ -138,73 +155,211 @@ function pickSites(map, start, n, rand, siteGap = OBJ.siteGap, startGap = OBJ.st
 
 // ---------- 開始 / 每幀 ----------
 // kind：目標種類；map：這一場的地圖（cityGameMap）；start：玩家出發點；waves：這一場的分波（theseus.js makeWaves）
-export function startObjective(kind, map, start, waves, rand = Math.random) {
+// opt（2026-12-07，一張地圖連打多個目標）：stage 危險預算的階段 0～2（OBJ.budget）、mods 前一個目標留下的影響 { extra 開場多來幾批增援, fewer 開場少幾批守備 }、
+//   used 前面目標用過的位置（不要重疊）、noRoles 不照角色擺（測試用）
+export function startObjective(kind, map, start, waves, rand = Math.random, opt = {}) {
   const groups = waves.flatMap(w => w.groups.map(g => ({ units: g.units, squad: g.squad })));
-  const O = { kind, t: 0, done: false, failed: false, setup: false, rand, groups, gi: 0, reinT: OBJ.first, sent: 0, flares: [], squads: [], retT: 0, events: [], entries: entriesOf(map) };
-  if (kind === 'capture') O.sites = pickSites(map, start, OBJ.sites, rand).map((s, i) => ({ ...s, i, name: LETTERS[i], r: OBJ.capR, prog: 0, owned: false, contested: false, pin: false, ein: false }));
-  if (kind === 'destroy') O.targets = pickSites(map, start, OBJ.targets, rand, OBJ.targetGap, OBJ.startGap, 3).map((s, i) => ({ ...s, i, name: LETTERS[i], type: i % 2 ? 'radar' : 'aa', e: null, dead: false }));
+  const R = OBJ.rhythm[kind] ?? { first: OBJ.first, gap: OBJ.gap };
+  const O = { kind, t: 0, done: false, failed: false, setup: false, rand, groups, gi: 0, reinT: R.first, gap: R.gap, sent: 0, flares: [], squads: [], retT: 0, events: [], entries: entriesOf(map),
+    start: { x: start.x, z: start.z }, tac: analyzeMap(map), stage: opt.stage ?? 1, mods: opt.mods ?? {}, hunts: 0, roles: [], noRoles: !!opt.noRoles, partial: false };
+  const used = opt.used ?? [], away = p => used.every(u => Math.hypot(u.x - p.x, u.z - p.z) > 30);
+  const pick = (n, gap, sg, r) => { const got = pickSites(map, start, n + used.length * 2, rand, gap, sg, r).filter(away); return got.length >= n ? got.slice(0, n) : pickSites(map, start, n, rand, gap, sg, r); };
+  if (kind === 'capture') O.sites = pick(OBJ.sites, OBJ.siteGap, OBJ.startGap, OBJ.capR).map((s, i) => ({ ...s, i, name: LETTERS[i], r: OBJ.capR, prog: 0, owned: false, contested: false, pin: false, ein: false, hold: 0, locked: false }));
+  if (kind === 'destroy') O.targets = pick(OBJ.targets, OBJ.targetGap, OBJ.startGap, 3).map((s, i) => ({ ...s, i, name: LETTERS[i], type: TARGET_TYPES[i % TARGET_TYPES.length], e: null, dead: false }));
   if (kind === 'convoy') {
-    // 入口和出口：距離最遠的一對（照直線距離挑，路線會更長）
+    // 入口和出口：距離最遠的一對（照直線距離挑，路線會更長）；路線先算好（開場就畫出來，maps.md 3.1 的改良）
     const E = O.entries; let best = null, bd = -1;
     for (const a of E) for (const b of E) { const d = Math.hypot(a.x - b.x, a.z - b.z) - 0.6 * Math.hypot(a.x - start.x, a.z - start.z); if (a !== b && d > bd) { bd = d; best = [a, b]; } }
-    O.convoy = { from: best?.[0], to: best?.[1], cars: [], left: OBJ.cars, spawnT: OBJ.carStart, pingT: OBJ.carStart + 2, shown: 0, escaped: 0, killed: 0 };
+    const path = best ? gridPath(best[0], best[1]) : [];
+    O.convoy = { from: best?.[0], to: best?.[1], path, cars: [], left: OBJ.cars, spawnT: OBJ.carStart, pingT: OBJ.carStart + 2, shown: 0, escaped: 0, killed: 0 };
   }
-  if (kind === 'garrison') { const F = pickSites(map, start, 1, rand, 0, OBJ.fortGap, 6)[0]; O.fort = { ...F, name: 'HQ', core: null, gen: null, shield: true }; }
+  if (kind === 'garrison') { const F = pick(1, 0, OBJ.fortGap, 6)[0]; O.fort = { ...F, name: 'HQ', core: null, gen: null, shield: true }; }
+  O.center = objCenter(O);
   buildMarks(O);
   return O;
 }
+// 目標的中心（敵人角色照這個擺）
+function objCenter(O) {
+  const L = O.sites ?? O.targets ?? (O.fort ? [O.fort] : O.convoy?.path?.length ? [O.convoy.path[Math.floor(O.convoy.path.length / 2)]] : []);
+  if (!L.length) return { x: 0, z: 0 };
+  return { x: L.reduce((a, p) => a + p.x, 0) / L.length, z: L.reduce((a, p) => a + p.z, 0) / L.length };
+}
+// 這個目標的「位置」清單（多段作戰：後面的目標避開這些）
+export const objSpots = O => [...(O.sites ?? []), ...(O.targets ?? []), ...(O.fort ? [O.fort] : [])].map(p => ({ x: p.x, z: p.z }));
 const nextGroup = O => O.groups.length ? O.groups[O.gi++ % O.groups.length] : null;
 const note = (O, text) => O.events.push(text);
+const TARGET_TYPES = ['aa', 'radar', 'ammo', 'aa'];
 
+// ---------- 敵人角色（enemies.md 第 4 節；台數不變，只換位置和醒來的時機）----------
+// 一批照兵種分角色：有迫擊砲 / 骷髏砲手 = 砲兵；有砲車★ / 戰車 = 錨點；有飛彈車 = 伏擊；只有吉普 / 步兵戰車 = 屏障；近戰（衝鋒機、突擊兵）= 側翼；其他照舊（守備 / 搶點）
+const uKey = u => typeof u === 'string' ? u : u?.id ?? u?.name ?? '';
+const DANGER = new Set(['atgm', 'gunship', 'gun*', 'tank']);
+export const dangerOf = units => units.filter(u => DANGER.has(uKey(u))).length;
+export function roleOf(g) {
+  const K = g.units.map(uKey);
+  if (K.some(k => k === 'mortar' || k === 'skull' || k === '骷髏砲手')) return 'artillery';
+  if (K.some(k => k === 'gun*' || k === 'tank')) return 'anchor';
+  if (K.includes('atgm')) return 'ambush';
+  if (K.some(k => k === 'charger' || k === 'brawler' || k === 'stick' || k === 'bomber')) return 'flank';
+  if (K.every(k => k === 'jeep' || k === 'ifv')) return K.includes('jeep') ? 'screen' : 'anchor';
+  return 'push';
+}
+const awakeDanger = alive => alive.filter(e => !e.dormant && e.gkey && DANGER.has(e.gkey)).length;
+const budgetOf = O => OBJ.budget[Math.max(0, Math.min(OBJ.budget.length - 1, O.stage - 1))];
+
+// 開場：守備、固定目標，再照角色擺幾批（錨點、砲兵、伏擊、屏障；側翼留著等觸發）
+function setupObjective(O, ctx) {
+  const fewer = O.mods.fewer ?? 0;
+  let holdLeft = Math.max(0, OBJ.garrison - fewer);
+  // 守備：每個據點 holdLeft 批，綁在據點旁邊
+  for (let k = 0; k < holdLeft; k++) for (const s of O.sites ?? []) { const g = nextGroup(O); if (g) sendGroup(O, ctx, g, s, 'hold'); }
+  if (O.kind === 'destroy') for (const t of O.targets) {
+    t.e = placeStatic(O, ctx, targetPreset(t.type), t, 0, 2, OBJ.tgtHp);
+    if (fewer && t.i % 2) continue;
+    const g = nextGroup(O); if (g) sendGroup(O, ctx, g, t, 'hold');
+  }
+  if (O.kind === 'garrison') {
+    const F = O.fort;
+    F.core = placeStatic(O, ctx, { ...ELITES.find(E => E.name === '要塞砲車'), id: 'fortress' }, F, 0, 3, OBJ.coreHp);
+    if (F.core) { F.core.hold = { x: F.core.x, z: F.core.z, r: OBJ.fortHold }; F.core.takeK = OBJ.coreShield; F.core.noRepair = true; }
+    // 發電機搬到另一個街區（30～45 格外），有自己的一批守備：繞去拆，還是硬打指揮所
+    F.gen = placeStatic(O, ctx, { ...gruntOf('turret'), label: '護盾發電機', head: 'radar', armR: null }, F, OBJ.genAt[0], OBJ.genAt[1], OBJ.genHp);
+    if (F.gen) { const g = nextGroup(O); if (g) sendGroup(O, ctx, g, F.gen, 'hold'); }
+    for (let k = 0; k < OBJ.turrets; k++) placeStatic(O, ctx, gruntOf('turret'), F, 4, 9, 1.5);
+    for (let k = 0; k < holdLeft; k++) { const g = nextGroup(O); if (g) sendGroup(O, ctx, g, F, 'hold'); }
+  }
+  if (O.kind === 'convoy' && O.convoy.path.length > 4) {
+    // 第二批護衛先埋伏在路線中段（待命，玩家靠近或車隊開到才醒）
+    const P = O.convoy.path, at = P[Math.floor(P.length * (0.45 + O.rand() * 0.15))], g = nextGroup(O);
+    if (g && at) { const Q = sendGroup(O, ctx, g, at, 'hold'); if (Q) sleep(O, Q, 'ambush', { at }); }
+  }
+  if (!O.noRoles) placeRoles(O, ctx);
+  // 前一個目標留下的影響：多來幾批（車隊跑掉了 = 運來的部隊）
+  for (let k = 0; k < (O.mods.extra ?? 0); k++) { const g = nextGroup(O); const at = g && pickEntry(O, ctx.me, O.center); if (at) O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT + k * 3, T: OBJ.flareT, g, role: 'push', goal: goalFor(O, ctx.me) ?? O.center }); }
+}
+// 照角色擺：從分波接下來的幾批裡挑（用掉的就不會再當增援 → 總量不變）
+function placeRoles(O, ctx) {
+  const T = O.tac, C = O.center, S = O.start, cap = budgetOf(O);
+  const route = gridPath(S, C), used = [];
+  let danger = 0;
+  const look = Math.min(O.groups.length, 4);
+  for (let n = 0; n < look; n++) {
+    const g = O.groups[O.gi % O.groups.length], role = roleOf(g), dg = dangerOf(g.units);
+    O.gi++;   // 沒放成的照樣輪過去（之後輪到時當一般增援）
+    let at = null;
+    if (role === 'anchor' && danger + dg <= cap) at = pickNear(T.long, C, 10, 28, p => p.maxL + (Math.hypot(p.x - S.x, p.z - S.z) < Math.hypot(C.x - S.x, C.z - S.z) ? 20 : 0), used);
+    else if (role === 'artillery') at = pickNear(T.pit, C, 22, 45, p => p.near15, used) ?? pickNear(T.hide, C, 22, 45, () => O.rand(), used);
+    else if (role === 'ambush' && danger + dg <= cap) {
+      at = pickNear(T.hide, C, 0, 999, p => { const q = nearPath(route, p.x, p.z); return q.d >= 5 && q.d <= 14 && q.k > 0.25 && q.k < 0.85 ? 10 - q.d * 0.3 + O.rand() : -1e9; }, used);
+      if (at && nearPath(route, at.x, at.z).d > 14) at = null;
+    }
+    else if (role === 'screen') { const m = route[Math.floor(route.length * 0.55)]; at = m && Math.hypot(m.x - S.x, m.z - S.z) > 30 ? m : null; }
+    else if (role === 'flank' && !O.flank) { O.flank = { g, sent: false }; continue; }
+    if (!at) continue;
+    used.push(at);
+    const Q = sendGroup(O, ctx, g, at, 'hold');
+    if (!Q) continue;
+    Q.roleTag = role;
+    O.roles.push({ role, x: at.x, z: at.z });
+    if (role === 'anchor') { for (const e of Q.members) e.hold = { x: at.x, z: at.z, r: 6 }; danger += dg; }
+    if (role === 'artillery') for (const e of Q.members) e.hold = { x: at.x, z: at.z, r: 4 };
+    if (role === 'ambush') { sleep(O, Q, 'ambush', { at }); danger += dg; }
+    if (role === 'screen') { const a = route[Math.floor(route.length * 0.4)], b = route[Math.floor(route.length * 0.7)]; sleep(O, Q, 'screen', { at, patrol: [a, b].filter(Boolean) }); }
+  }
+}
+// 待命的小隊：kind 'ambush'（不動，near 格內 / 被打醒，引擎發動 0.8 秒才開火）、'screen'（巡邏，看到玩家 sight 格內 / 被打醒）
+function sleep(O, Q, kind, { at, patrol = null }) {
+  Q.sleep = { kind, at, patrol, pi: 0, hp0: Q.members.reduce((a, e) => a + hpSum(e), 0) };
+  for (const e of Q.members) { e.dormant = true; e.hold = null; if (patrol?.length) e.patrol = patrol[0]; }
+}
+const hpSum = e => Object.values(e.parts ?? {}).reduce((a, p) => a + p.hp, 0);
+function wakeSquad(O, Q, why, alive) {
+  if (!Q.sleep || Q.waking) return;
+  // 危險預算：醒著的危險單位已經滿了 → 晚一點醒（除非玩家已經貼臉 8 格內，或被打）
+  const dg = Q.members.filter(e => e.alive && e.gkey && DANGER.has(e.gkey)).length;
+  if (why !== 'hurt' && why !== 'close' && dg && awakeDanger(alive) + dg > budgetOf(O)) return;
+  Q.waking = Q.sleep.kind === 'ambush' ? OBJ.wake.fire : 0.01;
+  if (Q.sleep.kind === 'ambush') { const e = Q.members.find(m => m.alive); if (e) { sfx.deploy?.(e); note(O, 'CONTACT · AMBUSH'); } }
+}
+function stepSleepers(O, dt, me, alive) {
+  for (const Q of O.squads) {
+    const S = Q.sleep;
+    if (!S) continue;
+    const live = Q.members.filter(e => e.alive);
+    if (!live.length) { Q.sleep = null; continue; }
+    if (Q.waking != null) {
+      if ((Q.waking -= dt) <= 0) {
+        for (const e of live) { e.dormant = false; e.patrol = null; e.hold = null; }
+        Q.sleep = null; Q.waking = null; Q.awake = true; Q.hunt = true; Q.x = me.x; Q.z = me.z;
+        // 叫醒附近待命的
+        for (const R of O.squads) if (R !== Q && R.sleep && R.members.some(e => e.alive && Math.hypot(e.x - live[0].x, e.z - live[0].z) < OBJ.wake.alert)) wakeSquad(O, R, 'alert', alive);
+      }
+      continue;
+    }
+    // 巡邏：到了下一個點就換方向
+    if (S.patrol?.length > 1) { const P = S.patrol[S.pi]; if (live.every(e => Math.hypot(e.x - P.x, e.z - P.z) < 4)) { S.pi = (S.pi + 1) % S.patrol.length; for (const e of live) e.patrol = S.patrol[S.pi]; } }
+    const hurt = live.reduce((a, e) => a + hpSum(e), 0) < S.hp0 * 0.98 || live.length < Q.members.length;
+    const d = Math.min(...live.map(e => Math.hypot(e.x - me.x, e.z - me.z)));
+    const sees = S.kind === 'screen' && d < OBJ.wake.sight && live.some(e => { const dd = Math.hypot(me.x - e.x, me.z - e.z) || 1; return rayBlock(e.x, e.z, (me.x - e.x) / dd, (me.z - e.z) / dd, dd) >= dd - 1; });
+    const carNear = O.convoy && O.convoy.cars.some(c => c.alive && Math.hypot(c.x - S.at.x, c.z - S.at.z) < 15);
+    if (hurt) wakeSquad(O, Q, 'hurt', alive);
+    else if (d < 8) wakeSquad(O, Q, 'close', alive);
+    else if (d < OBJ.wake.near || sees || carNear) wakeSquad(O, Q, 'near', alive);
+  }
+}
+
+// 已經結束的目標（多段作戰的前一段）：留下的待命小隊照樣會被叫醒（結果延續到下一段，好的壞的都一樣）
+export function stepLeftover(O, dt, ctx) { if (O?.squads) stepSleepers(O, dt, ctx.me, ctx.foes.filter(e => e.alive)); }
 // ctx = { me 玩家的機體, foes 敵人清單（活的死的都可以）, spawn(兵種 key, 位置, 小隊) → 機體 }
 export function stepObjective(O, dt, ctx) {
   if (O.done || O.failed) return;
   const { me, foes } = ctx, alive = foes.filter(e => e.alive);
-  if (!O.setup) {
-    O.setup = true;
-    // 守備：每個據點一批，綁在據點旁邊
-    for (let k = 0; k < OBJ.garrison; k++) for (const s of O.sites ?? []) { const g = nextGroup(O); if (g) sendGroup(O, ctx, g, s, 'hold'); }
-    if (O.kind === 'destroy') for (const t of O.targets) {
-      t.e = placeStatic(O, ctx, targetPreset(t.type), t, 0, 2, OBJ.tgtHp);
-      const g = nextGroup(O); if (g) sendGroup(O, ctx, g, t, 'hold');
-    }
-    if (O.kind === 'garrison') {
-      const F = O.fort;
-      F.core = placeStatic(O, ctx, { ...ELITES.find(E => E.name === '要塞砲車'), id: 'fortress' }, F, 0, 3, OBJ.coreHp);
-      if (F.core) { F.core.hold = { x: F.core.x, z: F.core.z, r: OBJ.fortHold }; F.core.takeK = OBJ.coreShield; F.core.noRepair = true; }
-      F.gen = placeStatic(O, ctx, { ...gruntOf('turret'), label: '護盾發電機', head: 'radar', armR: null }, F, 8, 12, OBJ.genHp);
-      for (let k = 0; k < OBJ.turrets; k++) placeStatic(O, ctx, gruntOf('turret'), F, 4, 9, 1.5);
-      for (let k = 0; k < OBJ.garrison; k++) { const g = nextGroup(O); if (g) sendGroup(O, ctx, g, F, 'hold'); }
-    }
-  }
+  if (!O.setup) { O.setup = true; setupObjective(O, ctx); }
   O.t += dt;
-  if (O.kind === 'capture') stepCapture(O, dt, me, alive);
+  if (O.kind === 'capture') stepCapture(O, dt, me, alive, ctx);
   if (O.kind === 'destroy') {
-    for (const t of O.targets) if (!t.dead && !t.e?.alive) { t.dead = true; note(O, `TARGET ${t.name} DESTROYED`); counterattack(O, me, t); }
+    for (const t of O.targets) if (!t.dead && !t.e?.alive) {
+      t.dead = true; note(O, `TARGET ${t.name} DESTROYED`); counterattack(O, me, t);
+      if (t.type === 'ammo') ammoBlast(O, t, alive);
+    }
     if (O.targets.every(t => t.dead)) { O.done = true; note(O, 'ALL TARGETS DESTROYED'); }
   }
   if (O.kind === 'convoy') stepConvoy(O, dt, ctx);
   if (O.kind === 'garrison') {
     const F = O.fort;
-    if (F.shield && !F.gen?.alive) { F.shield = false; if (F.core) F.core.takeK = 1; note(O, 'SHIELD GENERATOR DOWN'); }
+    if (F.shield && !F.gen?.alive) { F.shield = false; if (F.core) F.core.takeK = 1; note(O, 'SHIELD GENERATOR DOWN'); hunters(O, me); }
     if (!F.core?.alive) { O.done = true; note(O, 'HQ DESTROYED'); }
   }
-  // 信號彈時間到 → 那一批空降
+  stepSleepers(O, dt, me, alive);
+  // 側翼：玩家靠近目標、或錨點被打 → 從玩家攻擊方向的側面入口進來（一次）
+  if (O.flank && !O.flank.sent && me?.alive) {
+    const C = O.center, near = Math.hypot(me.x - C.x, me.z - C.z) < OBJ.wake.flankNear + 20 && (O.sites ?? O.targets ?? [O.fort ?? C]).some(p => p && Math.hypot(me.x - p.x, me.z - p.z) < OBJ.wake.flankNear);
+    const anchorHit = O.squads.some(Q => Q.roleTag === 'anchor' && Q.members.some(e => !e.alive || hpSum(e) < (e.hp0 ??= hpSum(e)) * 0.95));
+    if (near || anchorHit) {
+      O.flank.sent = true;
+      const at = flankEntry(O, me);
+      if (at) { O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT + 4, T: OBJ.flareT + 4, g: O.flank.g, role: 'hunt', goal: null }); note(O, 'FLANKING FORCE INBOUND'); }
+    }
+  }
+  // 信號彈時間到 → 那一批開進來
   for (let i = O.flares.length - 1; i >= 0; i--) {
     const F = O.flares[i];
     if ((F.t -= dt) > 0) continue;
     O.flares.splice(i, 1);
     sendGroup(O, ctx, F.g, F, F.role, F.goal);
   }
-  // 定時增援
+  // 定時增援（每種任務自己的節奏；2026-12-07 獵殺隊不再是每 3 批一批，改成目標進度觸發：hunters）
   const coming = O.flares.reduce((a, F) => a + F.g.units.length, 0);
   const stopped = O.kind === 'garrison' && !O.fort.shield;   // 駐防點：發電機打掉 → 增援停止
   if (!stopped && (O.reinT -= dt) <= 0 && O.groups.length) {
-    const g = O.groups[O.gi % O.groups.length];
-    const moving = alive.filter(e => e.squad?.role !== 'hold').length;   // 上限只算會走動的（守備綁在據點，不佔名額）
+    // 危險預算：醒著的危險單位滿了 → 跳過含危險單位的批（最多看一輪）
+    let g = O.groups[O.gi % O.groups.length];
+    for (let k = 0; k < O.groups.length && dangerOf(g.units) && awakeDanger(alive) + dangerOf(g.units) > budgetOf(O); k++) { O.gi++; g = O.groups[O.gi % O.groups.length]; }
+    const moving = alive.filter(e => e.squad?.role !== 'hold' && !e.dormant).length;   // 上限只算會走動的（守備綁在據點、待命的不佔名額）
     if (moving + coming + g.units.length <= OBJ.cap || moving === 0) {
-      O.gi++; O.reinT = OBJ.gap; O.sent++;
-      const role = O.sent % OBJ.hunt === 0 ? 'hunt' : 'push', goal = role === 'hunt' ? null : goalFor(O, me);
+      O.gi++; O.reinT = O.gap; O.sent++;
+      const radar = O.kind === 'destroy' && O.targets.some(t => t.type === 'radar' && !t.dead) && O.sent % 2 === 0;   // 雷達站還在：每 2 批一批直接找玩家
+      const role = radar ? 'hunt' : 'push', goal = role === 'hunt' ? null : goalFor(O, me);
       const at = pickEntry(O, me, goal ?? me);
       if (at) { O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT, T: OBJ.flareT, g, role, goal }); note(O, 'REINFORCEMENTS INBOUND'); }
     }
@@ -215,6 +370,33 @@ export function stepObjective(O, dt, ctx) {
     for (const Q of O.squads) if ((Q.role === 'push' || Q.role === 'escort') && Q.members.some(e => e.alive)) { const g = goalFor(O, me, Q); if (g) { Q.x = g.x; Q.z = g.z; } }
   }
   updateMarks(O, me);
+}
+// 獵殺隊（目標進度觸發）：從離玩家夠遠的入口直接找玩家；一個目標最多 OBJ.huntMax 隊
+function hunters(O, me) {
+  if (O.hunts >= OBJ.huntMax || !me) return;
+  const g = nextGroup(O), at = g && pickEntry(O, me, me);
+  if (!at) return;
+  O.hunts++;
+  O.flares.push({ x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: OBJ.flareT + 1, T: OBJ.flareT + 1, g, role: 'hunt', goal: null, hunter: true });
+  note(O, 'HUNTER TEAM INBOUND');
+}
+// 側翼的入口：在「玩家 → 目標」連線兩側 60～120 度的入口；沒有就照一般挑法
+function flankEntry(O, me) {
+  const C = O.center, base = Math.atan2(C.x - me.x, C.z - me.z);
+  const side = O.entries.filter(e => { const a = Math.atan2(e.x - C.x, e.z - C.z), d = Math.abs(Math.atan2(Math.sin(a - base), Math.cos(a - base))); return d > Math.PI / 3 && d < Math.PI * 2 / 3 && Math.hypot(e.x - me.x, e.z - me.z) > 30; });
+  return side.length ? side[Math.floor(O.rand() * side.length)] : pickEntry(O, me, C);
+}
+// 彈藥庫被打爆：波及附近的敵人（不傷玩家）
+function ammoBlast(O, t, alive) {
+  const x = t.e?.x ?? t.x, z = t.e?.z ?? t.z;
+  explosion(x, 1, z, 2.2); sfx.explode?.({ x, z }, 1.6);
+  for (const e of alive) {
+    const d = Math.hypot(e.x - x, e.z - z);
+    if (d > OBJ.ammoR || e === t.e) continue;
+    const k = 1 - d / OBJ.ammoR * 0.6;
+    hitMech(e, OBJ.ammoDmg * k, (e.x - x) / (d || 1), (e.z - z) / (d || 1), 3, 'chemical', 'torso', OBJ.ammoDmg * k, true);
+  }
+  note(O, 'AMMO DUMP DETONATED');
 }
 // 增援要去哪：據點戰 → 玩家正在讀條的據點 > 被佔下的據點（搶回來）> 離玩家最近的據點
 function goalFor(O, me, Q = null) {
@@ -247,12 +429,13 @@ function sendGroup(O, ctx, g, at, role, goal = null) {
   pts.forEach((p, i) => {
     const e = ctx.spawn(g.units[i], p, Q, road || role === 'hold');
     if (!e) return;
+    e.gkey = uKey(g.units[i]);
     if (road) e.enter = { x: at.x, z: at.z, dx: at.dx, dz: at.dz, t: 0 };
     e.squad = Q; Q.members.push(e);
     if (role === 'hold') e.hold = { x: at.x, z: at.z, r: OBJ.capR + 3 };
   });
   O.squads.push(Q);
-  return pts.length;
+  return Q.members.length ? Q : null;
 }
 // 固定目標、指揮所、砲塔：放在中心 c 外面 r0～r1 格的空地；耐久 × hpK；不空降（一開場就在）
 function placeStatic(O, ctx, preset, c, r0, r1, hpK) {
@@ -297,8 +480,14 @@ function stepConvoy(O, dt, ctx) {
     e.fogVis = C.shown > 0 || Math.hypot(e.x - ctx.me.x, e.z - ctx.me.z) < 26;   // 小地圖：掃到的那幾秒、或玩家附近才看得到
     if (Math.hypot(e.x - C.to.x, e.z - C.to.z) < OBJ.exitR) { e.alive = false; e.escaped = true; C.escaped++; ctx.remove?.(e); note(O, 'CONVOY UNIT ESCAPED'); }
   }
+  const k0 = C.killed;
   C.killed = C.cars.filter(e => !e.alive && !e.escaped).length;
-  if (C.left === 0 && C.cars.every(e => !e.alive)) { if (C.escaped) { O.failed = true; note(O, 'CONVOY ESCAPED'); } else { O.done = true; note(O, 'CONVOY DESTROYED'); } }
+  if (!k0 && C.killed) hunters(O, ctx.me);   // 第一台運輸車被打掉 → 獵殺隊
+  // 2026-12-07：打掉一半以上就算達成（partial = 沒有全滅，獎勵打折）；不到一半 = 失敗
+  if (C.left === 0 && C.cars.every(e => !e.alive)) {
+    if (C.killed >= OBJ.cars * OBJ.carsWin) { O.done = true; O.partial = C.escaped > 0; note(O, C.escaped ? 'CONVOY MOSTLY DESTROYED' : 'CONVOY DESTROYED'); }
+    else { O.failed = true; note(O, 'CONVOY ESCAPED'); }
+  }
 }
 // 敵人每幀（stepMech 的 post）：運輸車照路線往出口開，不管玩家
 export function objEnemyPost(O, e) {
@@ -308,7 +497,7 @@ export function objEnemyPost(O, e) {
   e.drive = { mx: f.x, mz: f.z }; e.aimYaw = Math.atan2(f.x, f.z); e.hold = null;
 }
 // 破壞目標的兩種：防空砲台（砲塔 + 加農砲）、雷達站（砲塔 + 長距鎖定頭 + 飛彈）
-const targetPreset = type => type === 'radar' ? { ...gruntOf('turret'), label: '雷達站', head: 'radar', armR: null, backL: 'missile' } : { ...gruntOf('turret'), label: '防空砲台', armR: null, backR: 'cannon' };
+const targetPreset = type => type === 'radar' ? { ...gruntOf('turret'), label: '雷達站', head: 'radar', armR: null, backL: 'missile' } : type === 'ammo' ? { ...gruntOf('turret'), label: '彈藥庫', armL: null, armR: null, backL: null, backR: null } : { ...gruntOf('turret'), label: '防空砲台', armR: null, backR: 'cannon' };
 // 目標被打掉：離它最近的入口（離玩家夠遠的）馬上放信號彈，來一批獵殺
 function counterattack(O, me, t) {
   const g = nextGroup(O);
@@ -320,10 +509,13 @@ function stepCapture(O, dt, me, alive) {
   const pAlive = me?.alive && !me.drop;
   for (const s of O.sites) {
     const pin = pAlive && Math.hypot(me.x - s.x, me.z - s.z) < s.r;
-    const ein = alive.some(e => !e.drop && Math.hypot(e.x - s.x, e.z - s.z) < s.r);
+    const ein = alive.some(e => !e.drop && !e.dormant && Math.hypot(e.x - s.x, e.z - s.z) < s.r);
     s.pin = pin; s.ein = ein; s.contested = pin && ein;
+    // 鞏固（2026-12-07）：佔下之後連續守在圈裡 OBJ.lockT 秒（沒有敵人）→ 敵人搶不回去
+    if (s.owned && !s.locked) { s.hold = pin && !ein ? s.hold + dt : 0; if (s.hold >= OBJ.lockT) { s.locked = true; s.prog = 1; note(O, `SITE ${s.name} CONSOLIDATED`); } }
+    if (s.locked) continue;
     if (pin && !ein) {
-      if (!s.owned) { s.prog = Math.min(1, s.prog + dt / OBJ.capT); if (s.prog >= 1) { s.owned = true; note(O, `SITE ${s.name} SECURED`); } }
+      if (!s.owned) { s.prog = Math.min(1, s.prog + dt / OBJ.capT); if (s.prog >= 1) { s.owned = true; note(O, `SITE ${s.name} SECURED`); if (O.sites.filter(q => q.owned).length >= 2 && !O.huntCap) { O.huntCap = true; hunters(O, me); } } }
       else s.prog = Math.min(1, s.prog + dt / OBJ.capT);
     } else if (ein && !pin) {
       if (s.owned) { s.prog -= dt / OBJ.retakeT; if (s.prog <= 0) { s.owned = false; s.prog = 0; note(O, `SITE ${s.name} LOST`); } }
@@ -341,7 +533,8 @@ export function objText(O, hostiles) {
   if (O.kind === 'capture') {
     const n = O.sites.filter(s => s.owned).length, cur = O.sites.find(s => s.pin && (!s.owned || s.prog < 1));
     const flare = O.flares.length ? ' · REINFORCEMENTS INBOUND' : '';
-    return `${OBJ_KINDS.capture.en} ${n}/${O.sites.length}${cur ? ` · SITE ${cur.name} ${Math.round(cur.prog * 100)}%${cur.contested ? ' CONTESTED' : ''}` : ''} · HOSTILE ${hostiles}${flare}`;
+    const hold = O.sites.find(s => s.pin && s.owned && !s.locked && s.hold > 0);
+    return `${OBJ_KINDS.capture.en} ${n}/${O.sites.length}${cur && !cur.owned ? ` · SITE ${cur.name} ${Math.round(cur.prog * 100)}%${cur.contested ? ' CONTESTED' : ''}` : ''}${hold ? ` · HOLD ${hold.name} ${Math.ceil(OBJ.lockT - hold.hold)}s` : ''} · HOSTILE ${hostiles}${flare}`;
   }
   const flare = O.flares.length ? ' · REINFORCEMENTS INBOUND' : '';
   if (O.kind === 'destroy') return `${OBJ_KINDS.destroy.en} ${O.targets.filter(t => t.dead).length}/${O.targets.length} · HOSTILE ${hostiles}${flare}`;
@@ -352,11 +545,13 @@ export function objText(O, hostiles) {
 // 小地圖：{ x, z, color, kind: 'site' | 'flare', label }
 export function objMarks(O) {
   const out = [];
-  for (const s of O.sites ?? []) out.push({ x: s.x, z: s.z, kind: 'site', label: s.name, color: s.owned ? '#60d0ff' : '#ff4fd8', prog: s.prog, edge: true });
-  for (const t of O.targets ?? []) if (!t.dead && t.e) out.push({ x: t.e.x, z: t.e.z, kind: 'site', label: t.name, color: '#ff4fd8', prog: 0 });
+  for (const s of O.sites ?? []) out.push({ x: s.x, z: s.z, kind: 'site', label: s.name, color: s.locked ? '#7fffb0' : s.owned ? '#60d0ff' : '#ff4fd8', prog: s.prog, edge: true });
+  for (const a of O.tac?.anchors ?? []) if (a.type === 'key') out.push({ x: a.x, z: a.z, kind: 'key', color: '#c8d0dc' });
+  if (O.convoy?.path?.length) for (let i = 0; i < O.convoy.path.length; i += 3) out.push({ x: O.convoy.path[i].x, z: O.convoy.path[i].z, kind: 'path', color: '#ffb040' });
+  for (const t of O.targets ?? []) if (!t.dead && t.e) out.push({ x: t.e.x, z: t.e.z, kind: 'site', label: t.name, color: t.type === 'ammo' ? '#ffb040' : '#ff4fd8', prog: 0 });
   if (O.fort) { const F = O.fort; if (F.core?.alive) out.push({ x: F.core.x, z: F.core.z, kind: 'site', label: 'H', color: '#ff4fd8', prog: 0 }); if (F.gen?.alive) out.push({ x: F.gen.x, z: F.gen.z, kind: 'site', label: 'G', color: '#ffb040', prog: 0 }); }
   if (O.convoy?.to) { const C = O.convoy; out.push({ x: C.to.x, z: C.to.z, kind: 'site', label: 'X', color: '#ffb040', prog: 0 }); for (const e of C.cars) if (e.alive && e.fogVis) out.push({ x: e.x, z: e.z, kind: 'site', label: '', color: '#ff4fd8', prog: 0 }); }
-  for (const F of O.flares) out.push({ x: F.x, z: F.z, kind: 'flare', color: '#ff4fd8', edge: true });
+  for (const F of O.flares) out.push({ x: F.x, z: F.z, kind: 'flare', color: F.hunter || F.role === 'hunt' ? '#ffb040' : '#ff4fd8', edge: true });
   return out;
 }
 

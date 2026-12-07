@@ -25,6 +25,7 @@ const { FORCES, FORMS, WAVE, groupSpots, makeWaves, resupply, startWaves, stepWa
 const { isSolid, rayBlock, rayWalk, tileAt } = await import('../../src/arena.js');
 const { LAYOUT_NAMES, MAPGEN, layoutOf } = await import('../../src/citygen.js');
 const T = await import('../../src/theseus.js');
+const { aceSpots, opFailed, refillMech, startOp, stepOp } = await import('../../src/operation.js');
 const { combatZone, inCombatZone, setCombatZone, updateCombatZone } = await import('../../src/combatzone.js');
 const { OBJ, OBJ_KINDS, objEnemyPost, objOpen, objPost, startObjective, stepObjective } = await import('../../src/objectives.js');
 const NOBODY = { x: 0, z: 0, vx: 0, vz: 0, alive: false, team: 'none', r: 1 };
@@ -148,23 +149,25 @@ async function rulesTest() {
     check('拆掉壞零件不會比較耐打', near(hp0(A), hp0(B)), `${hp0(A).toFixed(0)} / ${hp0(B).toFixed(0)}`);
     check('一開始的總耐久條是 100%', near(lifeK(build(A)) <= 1 ? 1 : 0, 1));
   }
-  { // 對手：9 場、每 3 場一場王牌戰；兩組不一樣
-    const R = T.newRun(); let okAce = true, okWave = true, kinds = '', lastMap = null, same = 0;
+  { // 2026-12-07 一輪 = 4 場作戰：每場 2～3 個不重複的目標、同一張地圖；最後一個目標有王牌；兩組的部隊、王牌、骨架盡量不一樣
+    const R = T.newRun(); let ok = true, okAce = true, sameLay = 0, lastMap = null, same = 0; const kinds = {};
     for (R.stage = 1; R.stage <= RULES.stages; R.stage++) {
       const c = T.choices(R), S = T.STAGES[R.stage - 1];
-      kinds += S.kind === 'ace' ? 'A' : 'w';
-      if (c.length !== 2 || c.some(x => !(x.kind === 'ace' ? DIFFS[x.diff] : waveDiff(DIFFS, x.power).dmg > 0) || !TH_MAPS[mapKey(x.map)] || !String(x.map).includes('#'))) okAce = okWave = false;
-      if (S.kind === 'ace') { const names = c.flatMap(x => x.aces.map(q => q.name)); if (new Set(names).size !== names.length || c.some(x => !x.aces.length)) okAce = false; }
-      else {
-        if (c[0].force === c[1].force || (thMapDef(c[0].map).terrain === thMapDef(c[1].map).terrain && !(thMapDef(c[0].map).city && c[0].obj && c[1].obj && c[0].obj !== c[1].obj)) || c.some(x => TH_MAPS[mapKey(x.map)].archived) || c.some(x => x.aces.length || x.waves.length !== S.waves)) okWave = false;
-        if (TH_WAVE_MAPS.length > 1 ? c.some(x => mapKey(x.map) === mapKey(lastMap ?? '')) : c.some(x => x.map === lastMap)) same++;   // 只剩一種地形時：至少種子要換
-      }
+      if (c.length !== 2 || S.kind !== 'op' || c.some(x => x.kind !== 'op' || x.phases.length !== S.phases || new Set(x.phases.map(p => p.obj)).size !== S.phases || x.phases.some(p => !OBJ_KINDS[p.obj] || p.waves.length !== S.waves) || x.aces.length !== S.aces || !thMapDef(x.map)?.city || !(waveDiff(DIFFS, x.power).dmg > 0) || !DIFFS[x.diff])) ok = false;
+      if (c[0].force === c[1].force) ok = false;
+      const names = c.flatMap(x => x.aces.map(q => q.name)); if (new Set(names).size !== names.length || names.some(n => CQ_ACES.find(P => P.name === n)?.tier > 2)) okAce = false;
+      if (layoutOf(thMapDef(c[0].map).seed) === layoutOf(thMapDef(c[1].map).seed)) sameLay++;
+      if (c.some(x => x.map === lastMap)) same++;
+      for (const x of c) for (const p of x.phases) kinds[p.obj] = (kinds[p.obj] ?? 0) + 1;
       T.choose(R, c[0]); lastMap = c[0].map;
     }
-    check('王牌戰是少數，每 3 場一場（第 3、6、9 場）', kinds === 'wwAwwAwwA' && T.STAGES.length === RULES.stages, kinds);
-    check('王牌戰：兩組不同的王牌', okAce, R.used.join('、'));
-    check('小兵戰：兩組的部隊類型不同、地形（只剩市區時是目標）不同、不出封存地圖、沒有王牌、不會連續同一張地圖', okWave && !same);
-    check('路線記得小兵戰的部隊、地圖、波數、台數', R.route.length === 9 && R.route[0].force in FORCES && R.route[0].waves === T.STAGES[0].waves && R.route[0].grunts >= 6 && R.route[2].aces.length === 1);
+    check('一輪 4 場作戰；每場 2～3 個不重複的目標、同一張市區地圖；部隊類型不同', ok && T.STAGES.length === RULES.stages && RULES.stages === 4 && T.STAGES.map(S => S.phases).join() === '2,3,2,3', JSON.stringify(kinds));
+    check('作戰的王牌：兩組不同、沒有第 3 階', okAce, R.used.join('、'));
+    check('兩組的地圖骨架不一樣、不會連續同一張地圖', !sameLay && !same);
+    check('路線記得作戰的部隊、目標、台數、王牌', R.route.length === 4 && R.route[0].force in FORCES && R.route[0].phases.length === 2 && R.route[0].grunts >= 6 && R.route[3].aces.length === 2);
+    // 目標 × 骨架的權重：× 的很少出現但不是不會
+    let conv = 0, convCore = 0, cap = 0; for (let k = 0; k < 4000; k++) { const L = T.pickKinds('core', 1); if (L[0] === 'convoy') convCore++; if (T.pickKinds('river', 1)[0] === 'convoy') conv++; if (T.pickKinds('oldtown', 1)[0] === 'capture') cap++; }
+    check('目標照地圖加權但不禁止（市中心的車隊、舊城的據點很少）', convCore > 0 && convCore < conv / 3 && cap > 0 && cap < 400, `市中心車隊 ${convCore}、河岸車隊 ${conv}、舊城據點 ${cap}（各 4000 次）`);
   }
   { // 關卡獎勵：每一關、兩條路線都有；取得方式不同；零件照規則
     let bad = 0, sameMode = 0, dupIn = 0, useless = 0, tierBad = 0, gearBad = 0, none = 0, share = 0, n = 0; const modes = {}, kinds = {};
@@ -178,13 +181,13 @@ async function rulesTest() {
       if (a.parts.some(p => b.parts.some(q => q.kind === p.kind))) share++;
       for (const r of [a, b]) {
         const M = T.REWARDS[r.mode]; modes[r.mode] = (modes[r.mode] ?? 0) + 1;
-        if (!M || r.parts.length !== M.n || r.scrap !== Math.round(S.scrap * M.scrap * RULES.scrapK) || r.noDrops !== (S.kind === 'waves')) bad++;
+        if (!M || r.parts.length !== M.n || r.scrap !== Math.round(S.scrap * M.scrap * RULES.scrapK) || r.noDrops !== (S.kind !== 'ace')) bad++;
         if (new Set(r.parts.map(p => p.kind)).size !== r.parts.length) dupIn++;
         for (const q of r.parts) {
           kinds[q.kind] = (kinds[q.kind] ?? 0) + 1;
           const fullK = T.isPower(q) || T.isGear(q);
           if (!T.defOf(q) || T.defOf(q).low || (fullK ? q.k !== 1 : q.k < M.k[0] - 0.001 || q.k > M.k[1] + 0.001) || q.from?.name !== '關卡獎勵' || q.from.stage !== i + 1 || q.a != null && q.a !== q.k) bad++;
-          if (T.isGear(q) && S.kind !== 'ace') gearBad++;
+          if (T.isGear(q) && S.kind === 'waves') gearBad++;
           if (T.ALL_SLOTS.some(s => T.kindOf(s) === q.kind && R.slots[s]?.id === q.id && R.slots[s].k >= q.k)) useless++;
           if (q.kind !== 'arm' && tierOf[`${q.kind}:${q.id}`] > S.tier) tierBad++;
         }
@@ -192,11 +195,11 @@ async function rulesTest() {
     }
     check('每一關的兩條路線都有獎勵（王牌戰也有），取得方式不同', !none && !sameMode && Object.keys(modes).length === 3, `${n} 次：${Object.entries(modes).map(([k, v]) => `${T.REWARDS[k].name} ${v}`).join('、')}`);
     check('　零件數量、完整度、廢料照取得方式', !bad && !tierBad, Object.entries(kinds).map(([k, v]) => `${T.KIND_LABEL[k]} ${v}`).join('、'));
-    check('　同一份候選不會有兩個同類；晶片、裝置只在王牌戰；不給已經有而且沒有比較差的', !dupIn && !gearBad && !useless && kinds.chip > 0 && kinds.device > 0);
+    check('　同一份候選不會有兩個同類；晶片、裝置只在有王牌的關；不給已經有而且沒有比較差的', !dupIn && !gearBad && !useless && kinds.chip > 0 && kinds.device > 0);
     check('　兩條路線的零件類別大多不一樣', share / n < 0.05, `重複 ${(100 * share / n).toFixed(1)}%`);
   }
   { // 三種取得方式
-    const S = T.STAGES[0], mk = mode => { const R = T.newRun(); return [R, T.makeReward(R, S, mode)]; };
+    const S = T.STAGES_OLD[0], mk = mode => { const R = T.newRun(); return [R, T.makeReward(R, S, mode)]; };
     const [R1, r1] = mk('sure'), g1 = T.harvest(R1, [], 99, r1);
     check('保底：拿到預覽的那個零件；廢料固定，擊毀幾台都一樣', R1.pool.length === 1 && R1.pool[0] === r1.parts[0] && R1.scrap === Math.round(110 * RULES.scrapK) && g1.grunts === 0 && !R1.offer.length);
     const cnt = [0, 0, 0];
@@ -213,33 +216,34 @@ async function rulesTest() {
       let n = 0; const seen = []; for (let mv; n < 30 && (mv = T.nextDress(R6)); n++) { seen.push(mv.slot + ':' + mv.why); T.equip(R6, mv.slot, mv.it); }
       check('自動駕駛換裝：幾步就停、沒子彈的換掉、受損的手臂換掉', n <= 3 && R6.slots.wpnL.a === 1 && R6.slots.armR.k === 0.95, `${n} 步：${seen.join('、')}`);
     }
-    const R5 = T.newRun(); R5.stage = 3; const r5 = T.makeReward(R5, T.STAGES[2], 'sure'), e = ace('前線修理機'); e.halfBase = 1; const I5 = info(e), g5 = T.harvest(R5, [I5], 2, r5);
+    const R5 = T.newRun(); R5.stage = 3; const r5 = T.makeReward(R5, T.STAGES_OLD[2], 'sure'), e = ace('前線修理機'); e.halfBase = 1; const I5 = info(e), g5 = T.harvest(R5, [I5], 2, r5);
     check('王牌戰：關卡獎勵 + 王牌沒壞的零件 + 雜魚的廢料', R5.pool.includes(r5.parts[0]) && R5.pool.length > 5 && g5.reward === Math.round(60 * RULES.scrapK) && g5.grunts === 2 * RULES.grunt && g5.junk > 0 && near(R5.scrap, g5.reward + g5.grunts + g5.junk));
     const R6 = T.newRun(); T.choose(R6, T.choices(R6)[0]); check('沒過關什麼都沒有；紀錄的路線不存獎勵', R6.scrap === 0 && !R6.pool.length && !R6.offer.length && !('reward' in T.recordOf(R6).route[0]));
   }
   { // 強度一場比一場高、介於新手和普通之間
-    const P = T.STAGES.filter(q => q.kind === 'waves').map(q => q.power), a = waveDiff(DIFFS, 0), b = waveDiff(DIFFS, 1), m = waveDiff(DIFFS, 0.5);
+    const P = T.STAGES.filter(q => q.kind !== 'ace').map(q => q.power), a = waveDiff(DIFFS, 0), b = waveDiff(DIFFS, 1), m = waveDiff(DIFFS, 0.5);
     check('小兵強度逐場提高', P.every((v, i) => v >= 0 && v <= 1 && (!i || v > P[i - 1])), P.join(' → '));
     check('　0 = 新手、1 = 普通、中間照比例', a.dmg === DIFFS.easy.dmg && near(b.rest, DIFFS.normal.rest) && near(m.err, (DIFFS.easy.err + DIFFS.normal.err) / 2) && !a.dodge && b.dodge);
   }
   { // 分波：階級、台數、方向、每隊最多 3 台
     let bad = 0, turn = 9, n = 0; const forms = new Set(), units = new Set(), sizes = [];
-    for (const S of T.STAGES.filter(q => q.kind === 'waves')) for (const force in FORCES) for (let k = 0; k < 60; k++) {
+    const LAST = T.STAGES.at(-1);
+    for (const S of T.STAGES.filter(q => q.kind !== 'ace')) for (const force in FORCES) for (let k = 0; k < 60; k++) {
       const W = makeWaves(S, force); n++;
       W.forEach((w, i) => {
         const size = w.groups.reduce((a, g) => a + g.units.length, 0);
-        forms.add(w.form); w.groups.forEach(g => g.units.forEach(u => units.add(u))); if (S === T.STAGES[7]) (sizes[i] ??= []).push(size);
+        forms.add(w.form); w.groups.forEach(g => g.units.forEach(u => units.add(u))); if (S === LAST) (sizes[i] ??= []).push(size);
         const more = FORCES[force].more ?? 0;
-        if (size < S.size[0] + more || size > S.size[1] + more || w.groups.some(g => g.units.length < 1 || g.units.length > 3 || !FORCES[force].pools[S.tier - 1].includes(g.squad) || g.units.some(u => !gruntOf(u).hp)) || w.groups.length !== FORMS[w.form].groups.length) bad++;
+        if (size < S.size[0] + more || size > S.size[1] + more || w.groups.some(g => g.units.length < 1 || g.units.length > 3 || !FORCES[force].pools[S.tier - 1].includes(g.squad) || g.units.some(u => !gruntOf(u).hp && typeof gruntOf(u).elite !== 'object')) || w.groups.length !== FORMS[w.form].groups.length) bad++;
         if (i) { const d = Math.abs(Math.atan2(Math.sin(w.base - W[i - 1].base), Math.cos(w.base - W[i - 1].base))); turn = Math.min(turn, d); }
       });
     }
     const avg = sizes.map(a => a.reduce((x, y) => x + y, 0) / a.length);
     check('每一波的台數、小隊、陣型都照設定', !bad, `${n} 場、陣型 ${forms.size} 種、兵種 ${units.size} 種`);
     // 一批最多 3 台 → 每波台數超過 3 就不會用單一方向（2026-12-05 弱小兵海之後每波 4～6 台）
-    const fits = Object.keys(FORMS).filter(f => FORMS[f].groups.length * 3 >= Math.min(...T.STAGES.filter(S => S.kind === 'waves').map(S => S.size[0])));
+    const fits = Object.keys(FORMS).filter(f => FORMS[f].groups.length * 3 >= Math.min(...T.STAGES.filter(S => S.kind !== 'ace').map(S => S.size[0])));
     check('放得下的陣型都會出現；每一波換方向（至少差 60 度）', fits.every(f => forms.has(f)) && turn > Math.PI / 3, `最少差 ${(turn * 57.3).toFixed(0)}°`);
-    check('越後面的波越多台', avg.at(-1) > avg[0] + 0.6 * (T.STAGES[7].size[1] - T.STAGES[7].size[0]), avg.map(v => v.toFixed(1)).join(' → '));
+    check('越後面的波越多台', avg.at(-1) > avg[0] + 0.6 * (LAST.size[1] - LAST.size[0]), avg.map(v => v.toFixed(1)).join(' → '));
     check('小兵戰沒有封存的小隊和砲塔', ![...units].some(u => ['turret', 'pyro', 'igniter', 'needler', 'spitter'].includes(u)));
   }
   { // 投入的節奏：同時在場的上限、剩太少或拖太久就進下一波、全部投入才算完
@@ -384,7 +388,7 @@ async function rulesTest() {
     R.stage = 2; const c2 = T.choices(R)[0]; T.choose(R, c2);   // 第 2 場輸了：沒有 harvest
     const r = JSON.parse(JSON.stringify(T.recordOf(R)));
     check('紀錄只有視角、過了幾關（和總關數）、路線、最初和最後的構成', Object.keys(r).sort().join() === 'cleared,first,last,route,stages,v,view' && r.view === 'turn');
-    check('　過了 1 關；路線包含最後輸掉的那一場', r.cleared === 1 && r.stages === 9 && r.route.length === 2 && r.route[0].force === c1.force && r.route[1].stage === 2 && r.route[1].map === c2.map);
+    check('　過了 1 關；路線包含最後輸掉的那一場', r.cleared === 1 && r.stages === RULES.stages && r.route.length === 2 && r.route[0].force === c1.force && r.route[1].stage === 2 && r.route[1].map === c2.map);
     check('　最初的構成不會被後來的換裝改到；最後的記得來源', JSON.stringify(r.first) === first && r.first.gen.id === 'std' && r.first.head.from === null && r.last.head.from?.name === '前線修理機' && r.last.head.from.stage === 1 && r.last.head.id === 'dome');
     // 最後一關：先存一筆，換裝後更新同一筆（下面的 replace）
     // 存檔：壞資料略過、最多 50 筆、最新的在前面、存不進去不會出錯
@@ -428,6 +432,7 @@ function fight(R, c) {
   for (const m of mechs.slice()) removeMech(m);
   enemies.length = 0;
   clearShots(); clearWrecks(); clearDevices();
+  if (c.kind === 'op') return fightOp(R, c);
   const MAP = useMap(c.map), obj = c.kind === 'waves' && c.obj, waves = c.kind === 'waves' && !obj ? startWaves(c.waves) : null;   // 市區的目標戰（objectives.js）：不照分波
   G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true; killed = [];
   AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
@@ -464,6 +469,46 @@ function fight(R, c) {
   if (win) T.readBack(R, me);
   return { win, timeout: me.alive && !win, t, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
 }
+// 作戰（operation.js）：一張地圖連打 2～3 個目標，最後一個目標開場時王牌出現；死掉 / 時間到 = 輸，目標失敗只記次數
+function fightOp(R, c) {
+  for (const m of mechs.slice()) removeMech(m);
+  enemies.length = 0;
+  clearShots(); clearWrecks(); clearDevices();
+  const MAP = useMap(c.map);
+  G.now = 0; G.paused = false; G.slowMo = 0; G.hitStop = 0; G.noKillCam = true; G.noCrashDmg = true; killed = [];
+  AI.passive = false; AI.sandbox = false; AI.diff = DIFFS.hard;
+  const dummy = { x: 0, z: 0, alive: true, team: 'none' }, D = waveDiff(DIFFS, c.power);
+  const me = spawnEnemy(dummy, T.loadoutOf(R), MAP.start ?? { x: 0, z: 0 }, { team: 'player', diff: DIFFS.hard, noDrop: true });
+  setHalfBase(me);
+  const reds = [], P = startOp(c, MAP, me, Math.random, { noRoles: !!args.noroles }), post = e => objPost(P.O, e, reds);
+  const ospawn = (k, p) => { const e = spawnEnemy(me, typeof k === 'string' ? gruntOf(k) : k, p, { team: 'enemy', diff: D, noDrop: true, grunt: !k.elite }); reds.push(e); return e; };
+  const ctx = { me, foes: reds, spawn: ospawn, remove: e => removeMech(e), refill: refillMech };
+  let t = 0;
+  const LIM = MAX_T * 1.5 * c.phases.length;
+  while (t < LIM && me.alive && !P.done && R.fails + P.fails < RULES.maxFails) {
+    G.now += DT; t += DT;
+    stepOp(P, DT, ctx); P.events.length = 0;
+    if (P.aceDue) aceSpots(P, c.aces.length).forEach((p, i) => { const e = spawnEnemy(me, c.aces[i], p, { team: 'enemy', diff: DIFFS[c.diff], noDrop: true }); setHalfBase(e); reds.push(e); });
+    peak = Math.max(peak, reds.filter(e => e.alive).length);
+    for (const e of reds) if (e.alive) resupply(e);
+    for (const e of [me, ...reds]) {
+      if (!e.alive) continue;
+      let near = null, bd = Infinity;
+      if (e === me) { for (const o of reds) if (o.alive && !o.dormant) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; near = o; } } } else near = me;
+      if (near) { e.foe = near; stepMech(e, DT, near, e === me ? post : P.O?.convoy ? q => objEnemyPost(P.O, q) : null); }
+      else if (e === me) stepMech(e, DT, NOBODY, post);
+    }
+    collideMechs(); updateCombatZone(DT, mechs, null); updateShots(DT);
+    for (const m of mechs.slice()) updateStatus(m, DT);
+    updateWrecks(DT, DT); updateBuildings(DT); updateDevices(DT); updateParticles(DT);
+  }
+  const failOut = R.fails + P.fails >= RULES.maxFails, win = me.alive && P.done && !failOut;
+  if (win) T.readBack(R, me);
+  OPS.phases += P.results.length; OPS.fails += P.fails; OPS.partial += P.results.filter(r => r.partial).length;
+  for (const r of P.results) { const o = OPS.by[r.obj] ??= { n: 0, ok: 0 }; o.n++; if (r.ok) o.ok++; }
+  return { win, failOut, timeout: me.alive && !win && !failOut, t, fails: P.fails, opFailed: opFailed(P), results: P.results, infos: killed.filter(i => i.team === 'enemy'), grunts: reds.filter(e => e.grunt && !e.alive).length, left: lifeK(me) };
+}
+const OPS = { phases: 0, fails: 0, partial: 0, by: {}, endFails: 0 };
 // ---------- 換裝策略（src/theseus.js nextDress / nextStock / bestOffer，遊戲的自動駕駛用同一套）：差很多（耐久多一成半以上）就換；不要超重；剩下的好武器放庫存 ----------
 const worth = T.worthOf;
 function dress(R) {
@@ -488,12 +533,14 @@ for (let run = 0; run < RUNS; run++) {
     const a0 = total(R), f = fight(R, c);
     s.t += f.t; if (f.timeout) s.timeout++;
     if (args.bylayout) bylAdd(c, a0, f.win ? total(R) : a0, f);
+    if (f.failOut) OPS.endFails++;   // 目標失敗兩次：這一輪結束
     if (!f.win) break;
+    R.fails += f.fails ?? 0;
     s.win++; s.end += total(R);
     for (const I of f.infos) for (const q of I.parts) if (q.id && T.PART_SLOTS.includes(q.slot)) { s.salvN++; s.salvK += Math.min(1, q.k); if (q.k < 0.2) s.salvLow++; }   // 王牌身上拿得到的部位剩幾成
     for (const I of f.infos) { s.aces++; s.kills[I.cause] = (s.kills[I.cause] ?? 0) + 1; if (I.parts.some(p => p.slot === 'torso')) s.torso++; }
     s.broke += T.PART_SLOTS.filter(k => R.slots[k]?.k === 0).length;
-    const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts, c.reward);
+    const before = R.scrap, sw = R.swaps, g = T.harvest(R, f.infos, f.grunts, f.opFailed ? null : c.reward);
     if (R.offer.length) T.takeOffer(R, T.bestOffer(R).uid);   // 三選一：挑比身上最差的那個好最多的
     s.loot += g.items;
     dress(R);
@@ -507,14 +554,15 @@ for (let run = 0; run < RUNS; run++) {
   if (R.stage > RULES.stages) { full++; origEnd += T.originalsLeft(R); if (!T.originalsLeft(R)) zero++; }
 }
 const p = v => `${Math.round(100 * v)}%`;
-console.log(`小兵戰同時在場最多 ${peak} 台`);
+console.log(`小兵戰同時在場最多 ${peak} 台`); if (!args.brief && OPS.phases) console.log(opLine());
 if (args.bylayout) for (const k of Object.keys(BYL).sort()) { const o = BYL[k]; console.log(`${k.padEnd(12, '　')} ${o.n} 場　贏 ${Math.round(100 * o.win / o.n)}%　陣亡 ${o.dead}　贏的平均失去耐久 ${o.win ? Math.round(100 * o.lost / o.win) : '-'}%　${Math.round(o.t / o.n)} 秒`); }
-if (args.brief) { console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　迎擊 ${DEV_STATS.downed}（${DEV_STATS.rounds} 發）煙幕 ${DEV_STATS.smokes}　` + S.map((s, i) => `${T.STAGES[i].kind === 'ace' ? '王' : '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
+function opLine() { return OPS.phases ? `目標 ${OPS.phases} 個・失敗 ${OPS.fails}・車隊部分 ${OPS.partial}・失敗兩次出局 ${OPS.endFails} 輪　` + Object.entries(OPS.by).map(([k, o]) => `${k} ${o.ok}/${o.n}`).join(' ') : ''; }
+if (args.brief) { console.log(opLine()); console.log(`${args.tag ?? ''} 打完 ${full}/${RUNS}　迎擊 ${DEV_STATS.downed}（${DEV_STATS.rounds} 發）煙幕 ${DEV_STATS.smokes}　` + S.map((s, i) => `${{ ace: '王', op: '戰' }[T.STAGES[i].kind] ?? '兵'}${s.n ? p(s.win / s.n) : '-'}(${s.n ? Math.round(100 * s.start / s.n) : 0}→${s.win ? Math.round(100 * s.end / s.win) : 0})${s.timeout ? `時間到${s.timeout}` : ''}`).join(' ')); process.exit(0); }
 console.log(`拼裝連戰・${RUNS} 輪（電腦開玩家機體）　拆零件 ${p(RULES.keep)}・復原 ×${RULES.revive}　打完 ${RULES.stages} 場 ${full} 輪（${p(full / RUNS)}）　備用零件 ${backups} 次`);
 S.forEach((s, i) => {
   if (!s.n) return;
   const w = Math.max(1, s.win);
-  console.log(`第 ${i + 1} 場（${T.STAGES[i].kind === 'ace' ? '王牌' : '小兵'}）　${s.win}/${s.n} 勝（${p(s.win / s.n)}${s.timeout ? `，時間到 ${s.timeout}` : ''}）　${(s.t / s.n).toFixed(0)} 秒　總耐久：出擊 ${p(s.start / s.n)} → 打完 ${p(s.end / w)} → 整備後 ${p(s.after / w)}　壞 ${(s.broke / w).toFixed(1)} 個　可拿 ${(s.loot / w).toFixed(1)} 個　廢料 +${(s.gain / w).toFixed(0)}　換 ${(s.swaps / w).toFixed(1)} 個　原裝剩 ${(s.orig / w).toFixed(1)}　擊毀 ${JSON.stringify(s.kills)}　拿得到軀幹 ${p(s.torso / Math.max(1, s.aces))}　整備前廢料 ${(s.have / w).toFixed(0)} / 修滿要 ${(s.need / w).toFixed(0)}${s.salvN ? `　王牌部位剩 ${p(s.salvK / s.salvN)}（兩成以下 ${p(s.salvLow / s.salvN)}）` : ''}`);
+  console.log(`第 ${i + 1} 場（${{ ace: '王牌', op: '作戰' }[T.STAGES[i].kind] ?? '小兵'}）　${s.win}/${s.n} 勝（${p(s.win / s.n)}${s.timeout ? `，時間到 ${s.timeout}` : ''}）　${(s.t / s.n).toFixed(0)} 秒　總耐久：出擊 ${p(s.start / s.n)} → 打完 ${p(s.end / w)} → 整備後 ${p(s.after / w)}　壞 ${(s.broke / w).toFixed(1)} 個　可拿 ${(s.loot / w).toFixed(1)} 個　廢料 +${(s.gain / w).toFixed(0)}　換 ${(s.swaps / w).toFixed(1)} 個　原裝剩 ${(s.orig / w).toFixed(1)}　擊毀 ${JSON.stringify(s.kills)}　拿得到軀幹 ${p(s.torso / Math.max(1, s.aces))}　整備前廢料 ${(s.have / w).toFixed(0)} / 修滿要 ${(s.need / w).toFixed(0)}${s.salvN ? `　王牌部位剩 ${p(s.salvK / s.salvN)}（兩成以下 ${p(s.salvLow / s.salvN)}）` : ''}`);
 });
 if (full) console.log(`打完的 ${full} 輪：原裝平均剩 ${(origEnd / full).toFixed(1)} 個，完全沒有原裝的 ${zero} 輪`);
 process.exit(0);

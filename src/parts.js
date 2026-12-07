@@ -376,6 +376,7 @@ export function randomGrunt(pool = GRUNTS) {
 // 指定種類的雜魚（key 後面加 * = 精英，從 GRUNTS 拿；不然從 GRUNTS_LOW）；裝甲隨機
 export function gruntOf(key) {
   const elite = key.endsWith('*'), k = elite ? key.slice(0, -1) : key, pool = elite ? GRUNTS : GRUNTS_LOW;
+  if (typeof pool[k]?.elite === 'object') return { ...pool[k], id: k };   // 當小兵出場的精英（heavy.js 'skull' 骷髏砲手）：保留它自己的精英設定和裝甲
   const a = Object.keys(ARMORS)[Math.floor(Math.random() * 3)];
   return { ...pool[k], id: k, elite, armor: { head: a, torso: a, arms: a, legs: a } };
 }

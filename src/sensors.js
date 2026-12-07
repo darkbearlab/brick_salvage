@@ -77,7 +77,16 @@ export function setSensorsVisible(v) { shown = v; fanG.visible = v; for (const [
 //   打掉：距離 ×0.45、時間 ×2.2、1 台、沒有敵情
 // 彈道武器發數多，比較容易打到頭 → 打頭就是對付飛彈機的手段
 const headCache = new WeakMap(), brokenCache = new WeakMap();
+// 天候（G.lockK，arena.js loadMap 照地圖設）：鎖定距離打折；每個來源物件快取一份，不每幀產生新物件
+const weatherCache = new WeakMap();
 export function headStats(p) {
+  const H = headStats0(p), k = G.lockK ?? 1;
+  if (k === 1) return H;
+  let w = weatherCache.get(H);
+  if (!w || w.k !== k || w.R !== H.lockRange) weatherCache.set(H, w = { k, R: H.lockRange, s: { ...H, lockRange: H.lockRange * k } });
+  return w.s;
+}
+function headStats0(p) {
   const H = p.spec.head, hp = p.parts.head;
   // BAL.headLockDmg 關掉：頭受損 / 打掉都不影響鎖定（距離、時間、台數、隔牆）；打掉照樣沒有敵情
   if (!BAL.headLockDmg) { if (!hp.broken) return H; let b = brokenCache.get(p); if (!b || b.H !== H) brokenCache.set(p, b = { ...H, intel: false, health: 0, broken: true, H }); return b; }

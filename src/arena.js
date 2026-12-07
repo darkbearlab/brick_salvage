@@ -6,7 +6,7 @@
 //   瓦礫   'r'：建築倒塌後留下的，有點卡腳
 // '#' = 擋路、擋子彈：外圍圍牆和大地圖的岩壁打不壞；建築和拼裝連戰場中的岩石在 buildings.js（可破壞）
 import * as THREE from 'three';
-import { HEADLESS, UNIT_BOX, WALL_H, scene } from './core.js';
+import { G, HEADLESS, UNIT_BOX, WALL_H, scene } from './core.js';
 import { setWallTest } from './fx.js';
 import { fogMaterial, makeFogU } from './fog.js';
 
@@ -86,6 +86,7 @@ export function loadMap(map) { loadLayers({ ...map, layers: [{ grid: map.grid }]
 export function loadLayers(map) {
   disposeLayers();
   W = map.W; H = map.H; mapId = map.id;
+  G.lockK = map.layout === 'buried' ? 0.6 : 1;   // 沙塵暴（沙埋廢城）：雙方的鎖定距離 ×0.6（2026-12-07 任務提案第 10 節；sensors.js headStats）
   map.layers.forEach((L, k) => built.push(buildLayer(map, L, k)));
   setLayer(0);
 }

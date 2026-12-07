@@ -7,11 +7,14 @@
 import { H, W, grid, tileC, tileR } from './arena.js';
 import { props } from './props.js';
 import { exploredAt, fogSeen } from './fog.js';
+import { combatZone } from './combatzone.js';
 
 const el = document.getElementById('minimap');
 const g = el.getContext('2d');
 const CELL = 4, REVEAL = 26;   // 揭開的解析度（格）、半徑（格）
 const VW = 76, VH = 76;         // 小地圖看得到的範圍（格；圓形，直徑 76 格）
+let big = false;   // 按住 Tab（拼裝連戰）：整張地圖放大顯示
+export function setMinimapBig(on) { if (big === on) return; big = on; el.classList.toggle('big', on); acc = 1; }
 let base = null, bases = [], seen = null, sc = 1, CW = 0, CH = 0, acc = 0, fogC = null, fogImg = null;
 
 // list：每層 { grid, buildings }（不給 grid = 目前的）
@@ -53,13 +56,17 @@ export function updateMinimap(dt, player, enemies, squads, ex = null, marks = nu
   acc = 0;
   g.imageSmoothingEnabled = false;
   // 範圍：以玩家為中心（格座標）；超出地圖的地方是黑的
-  const x0 = player.x + W / 2 - VW / 2, y0 = player.z + H / 2 - VH / 2;
+  // 整張地圖：有作戰區域（空氣牆）就只框那一塊
+  const Z = big ? combatZone() : null, zw = Z ? Z.x1 - Z.x0 : W, zh = Z ? Z.z1 - Z.z0 : H, zx = Z ? (Z.x0 + Z.x1) / 2 + W / 2 : W / 2, zy = Z ? (Z.z0 + Z.z1) / 2 + H / 2 : H / 2;
+  const vw = big ? Math.max(zw, zh) + 4 : VW, vh = big ? vw : VH;
+  sc = el.width / vw;
+  const x0 = big ? zx - vw / 2 : player.x + W / 2 - vw / 2, y0 = big ? zy - vh / 2 : player.z + H / 2 - vh / 2;
   const crop = img => {
-    const sx = Math.max(0, x0), sy = Math.max(0, y0), ex = Math.min(W, x0 + VW), ey = Math.min(H, y0 + VH);
+    const sx = Math.max(0, x0), sy = Math.max(0, y0), ex = Math.min(W, x0 + vw), ey = Math.min(H, y0 + vh);
     if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, (sx - x0) * sc, (sy - y0) * sc, (ex - sx) * sc, (ey - sy) * sc);
   };
   g.fillStyle = '#07080b'; g.fillRect(0, 0, el.width, el.height);
-  g.save(); g.beginPath(); g.arc(el.width / 2, el.height / 2, el.width / 2, 0, Math.PI * 2); g.clip();   // 圓形
+  g.save(); g.beginPath(); if (big) g.rect(0, 0, el.width, el.height); else g.arc(el.width / 2, el.height / 2, el.width / 2, 0, Math.PI * 2); g.clip();   // 圓形
   crop(base);
   const fs = fogSeen();
   if (fs) {
@@ -107,6 +114,14 @@ export function updateMinimap(dt, player, enemies, squads, ex = null, marks = nu
       let [x, y] = P(m.x, m.z);
       const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy) || 1e-6, out = l > cx - 9;
       if (out) { x = cx + dx / l * (cx - 9); y = cy + dy / l * (cy - 9); }
+      if (m.kind === 'path' || m.kind === 'key' || m.kind === 'supply') {
+        if (out) continue;   // 路線點、要地、補給點只畫在範圍內
+        g.fillStyle = m.color;
+        if (m.kind === 'path') g.fillRect(x - 1, y - 1, 2, 2);
+        else if (m.kind === 'key') { g.globalAlpha = 0.7; g.beginPath(); g.moveTo(x, y - 3.5); g.lineTo(x + 3.5, y); g.lineTo(x, y + 3.5); g.lineTo(x - 3.5, y); g.fill(); g.globalAlpha = 1; }
+        else { g.fillRect(x - 3.5, y - 1, 7, 2); g.fillRect(x - 1, y - 3.5, 2, 7); }   // 補給 = 十字
+        continue;
+      }
       if (m.kind === 'flare') {
         if (Math.floor(performance.now() / 180) % 2) continue;
         g.fillStyle = m.color; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.fill();

@@ -4,10 +4,10 @@
 // 不套用：無盡、對戰、試玩場（還是舊數值）；無頭模擬預設也是舊的，加 --patch tools/sim/patches/heavy.mjs 才是新的
 // 做法：applyHeavy() 直接改 WEAPONS / HEADS / GRUNTS_LOW / SQUADS / SHOT_TUNE / AI_TUNE 的欄位並記下原值；clearHeavy() 一個一個放回去
 //   任何模式重設場地（resetWorld）都先 clearHeavy() → 離開後完全還原
-import { BAL, GENERATORS, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
+import { BAL, ELITES, GENERATORS, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
-import { SWARM_DENSE, WAVE } from './thwaves.js';
+import { FORCES, SWARM_DENSE, WAVE } from './thwaves.js';
 import { OBJ } from './objectives.js';
 
 export const HEAVY = {
@@ -158,6 +158,14 @@ function applyVehicles() {
   for (const [k, G0] of Object.entries(VEHICLE_GRUNTS)) { const G = { ...G0, hp: Math.round(G0.hp * V.hpK), errK: V.errK }; set(GRUNTS_LOW, k, G); set(GRUNT_WEIGHT, k, GRUNT_WEIGHT[Object.keys(V.swap).find(h => V.swap[h] === k)] ?? 1); }
   for (const S of Object.values(SQUADS)) if (S.units.some(u => V.swap[u])) set(S, 'units', S.units.map(u => V.swap[u] ?? u));
   for (const [h, k] of Object.entries(V.swap)) set(GRUNT_WEIGHT, h, 0);
+  // 敵人池（2026-12-07 任務提案第 10 節）：飛彈小隊換回飛彈車 + 步兵戰車 + 吉普；新增戰車小隊、攻城小隊（骷髏砲手當小兵出場）
+  //   只加在混合 / 火力部隊的第 2、3 階；危險單位（飛彈車、戰車）同時醒著幾隊由 objectives.js 的危險預算管
+  set(SQUADS.missile, 'units', ['atgm', 'ifv', 'jeep']);
+  set(GRUNTS_LOW, 'skull', { ...ELITES.find(E => E.name === '骷髏砲手') });
+  set(GRUNT_WEIGHT, 'skull', 0);
+  set(SQUADS, 'tanks', { name: '戰車小隊', faction: 'base', units: ['tank', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
+  set(SQUADS, 'siege', { name: '攻城小隊', faction: 'base', units: ['skull', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
+  for (const [f, add] of [['mixed', 'tanks'], ['fire', 'siege']]) for (const t of [1, 2]) set(FORCES[f].pools, t, [...FORCES[f].pools[t], add]);
   // 本來就不是人型的機械（迫擊砲車、偵察無人機、旋停機、自爆機）：跟載具一樣脆、準度差 → 看到人型才需要謹慎
   // 目標戰的據點（指揮所、發電機、砲塔、目標）和運輸車：照舊血量 ×0.35（OBJ tgtHp / carHp / coreHp 是照這個調的）
   set(OBJ, 'hpMul', HEAVY.swarm.hpMul);

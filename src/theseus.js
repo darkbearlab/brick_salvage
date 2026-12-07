@@ -19,7 +19,8 @@ import { OBJ_KINDS } from './objectives.js';
 import { FORCES, SWARM_DENSE, makeWaves, waveUnits } from './thwaves.js';
 
 export const RULES = {
-  stages: 9,
+  stages: 4,        // 2026-12-07：9 場 → 4 場作戰（每場 2～3 個目標，operation.js）
+  maxFails: 2,      // 目標失敗累計幾次這一輪就結束（作戰裡的階段失敗）
   // 沒壞的零件拆掉：耐久 × 這個比例 = 廢料（1 廢料 = 修 1 點耐久）→ 換零件一定比拆了修划算，所以不用老化
   //   自動打整輪（tools/sim/theseus.mjs）：35% / 20% 整備後幾乎全滿（受傷沒差）、10% 太少；15% 每場後面慢慢累積到 88% 左右
   keep: 0.15,
@@ -76,7 +77,7 @@ const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(l
 // 主動防禦（2026-12-07 轉正）：開局兩欄裝近迫機砲（R）和自動煙幕（F）；BAL.activeDef 只有模擬 --nodef 會關
 const startLo = () => BAL.activeDef ? { ...START, device: 'ciws', device2: 'autoSmoke' } : START;
 export function newRun(lo = startLo()) {
-  const R = { view: null, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], offer: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
+  const R = { view: null, fails: 0, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], offer: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }
   R.originals = BUILD_SLOTS.filter(s => R.slots[s]).length;
   R.first = buildOf(R);
@@ -366,7 +367,33 @@ const STAGES_BASE = [
   { kind: 'waves', tier: 3, power: 0.2, scrap: 185, waves: 5, size: [2, 3] },
   { kind: 'ace', tier: 3, tiers: [1, 2], scrap: 100, aces: 2, diff: 'normal', grunts: 1 },
 ];
-export const STAGES = SWARM_DENSE ? STAGES_DENSE : STAGES_BASE;
+// 2026-12-07 一輪 = 4 場作戰（docs/MISSION_PROPOSAL.md 第 10 節）：kind 'op'，op 第幾場（危險預算 operation.js OP.stage）、phases 幾個目標、
+//   每個目標的分波 = makeWaves(tier / waves / size)；最後一個目標開場時 aces 台王牌（從 tiers 挑、diff 難度）出現在目標旁邊；scrap ≈ 原本 9 場的總和分給 4 場
+const STAGES_OPS = [
+  { kind: 'op', op: 1, tier: 1, power: 0, scrap: 230, phases: 2, waves: 3, size: [2, 3], tiers: [1], aces: 1, diff: 'easy' },
+  { kind: 'op', op: 2, tier: 2, power: 0.1, scrap: 300, phases: 3, waves: 3, size: [2, 3], tiers: [1, 2], aces: 1, diff: 'normal' },
+  { kind: 'op', op: 3, tier: 2, power: 0.15, scrap: 300, phases: 2, waves: 4, size: [2, 3], tiers: [1, 2], aces: 1, diff: 'normal' },
+  { kind: 'op', op: 4, tier: 3, power: 0.2, scrap: 360, phases: 3, waves: 4, size: [2, 3], tiers: [1, 2], aces: 2, diff: 'normal' },
+];
+export const STAGES_OLD = SWARM_DENSE ? STAGES_DENSE : STAGES_BASE;   // 舊的 9 場（封存）
+export const STAGES = STAGES_OPS;
+// 目標 × 地圖骨架的權重（提案 4.3：◎ 3、○ 2、△ 1、× 0.4 → 加權但不禁止）
+const PAIR = {
+  core: { capture: 3, destroy: 2, garrison: 3, convoy: 0.4 }, river: { capture: 3, destroy: 2, garrison: 2, convoy: 3 }, port: { capture: 2, destroy: 3, garrison: 2, convoy: 3 },
+  oldtown: { capture: 0.4, destroy: 3, garrison: 3, convoy: 0.4 }, grid: { capture: 3, destroy: 2, garrison: 2, convoy: 3 }, canyon: { capture: 1, destroy: 2, garrison: 3, convoy: 3 },
+  outskirts: { capture: 0.4, destroy: 2, garrison: 3, convoy: 2 }, strip: { capture: 1, destroy: 3, garrison: 2, convoy: 2 }, forest: { capture: 3, destroy: 3, garrison: 2, convoy: 2 },
+  buried: { capture: 1, destroy: 3, garrison: 1, convoy: 0.4 },
+};
+// 一場作戰的目標：照權重抽、不重複
+export function pickKinds(layout, n, rand = Math.random) {
+  const W = PAIR[layout] ?? {}, left = Object.keys(OBJ_KINDS), out = [];
+  for (let i = 0; i < n && left.length; i++) {
+    let r = rand() * left.reduce((a, k) => a + (W[k] ?? 1), 0);
+    const k = left.find(q => (r -= W[q] ?? 1) < 0) ?? left[0];
+    out.push(k); left.splice(left.indexOf(k), 1);
+  }
+  return out;
+}
 const GRUNT_POOL = ['scout', 'trooper', 'brawler', 'marksman'];
 const shuffle = (L, rand) => { const a = L.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // ---------- 關卡獎勵（每一關都有，選路線時就看得到；不是敵人掉的）----------
@@ -381,7 +408,7 @@ export const REWARDS = {
 };
 // 零件從王牌的配裝挑（階級不超過這一關的 tier）：先抽類別（同一組裡不重複，盡量也不跟另一條路線的 used 重複）再抽型號
 //   晶片、主動裝置只出現在王牌戰的獎勵。身上已經有同一型、而且沒有比較差的不給
-const rewardSlots = S => S.kind === 'ace' ? ALL_SLOTS : BUILD_SLOTS;
+const rewardSlots = S => S.kind === 'waves' ? BUILD_SLOTS : ALL_SLOTS;   // 作戰最後有王牌 → 跟王牌戰一樣可能給晶片、裝置
 export function makeReward(R, S, mode, used = new Set(), rand = Math.random) {
   const draw = L => L[Math.floor(rand() * L.length)], M = REWARDS[mode], [k0, k1] = M.k, pool = {}, SL = rewardSlots(S);
   for (const P of CQ_ACES) if (P.tier <= S.tier) for (const s of SL) { const id = idIn(P, s); if (id && KINDS[kindOf(s)][id]) (pool[kindOf(s)] ??= new Set()).add(id); }
@@ -394,7 +421,7 @@ export function makeReward(R, S, mode, used = new Set(), rand = Math.random) {
     const kind = draw(fresh.length ? fresh : kinds), id = draw([...pool[kind]].filter(q => useful(kind, q)));
     parts.push(makeItem(kind, id, { k: kOf(kind), a: kOf(kind), armor: kind === 'chip' || kind === 'device' ? null : draw(['composite', 'ceramic', 'mirror']), from: { name: '關卡獎勵', stage: R.stage } }));
   }
-  return { mode, scrap: Math.round(S.scrap * M.scrap * RULES.scrapK), parts, noDrops: S.kind === 'waves' };
+  return { mode, scrap: Math.round(S.scrap * M.scrap * RULES.scrapK), parts, noDrops: S.kind !== 'ace' };
 }
 // 兩條路線各一份：取得方式一定不同
 function makeRewards(R, S, rand) {
@@ -414,6 +441,24 @@ export function choices(R, rand = Math.random) {
   const S = STAGES[Math.min(R.stage, STAGES.length) - 1], out = [], seen = new Set(R.used);
   const draw = list => list[Math.floor(rand() * list.length)];
   const rewards = makeRewards(R, S, rand);
+  if (S.kind === 'op') {
+    const forces = shuffle(Object.keys(FORCES), rand), seeds = [];
+    for (let n = 0; n < 2; n++) {
+      // 兩組的地圖骨架盡量不一樣
+      let sd = Math.floor(rand() * 2 ** 31);
+      for (let k = 0; k < 12 && n && layoutOf(sd) === layoutOf(seeds[0]); k++) sd = Math.floor(rand() * 2 ** 31);
+      seeds.push(sd);
+      const phases = pickKinds(layoutOf(sd), S.phases, rand).map(obj => ({ obj, waves: makeWaves(S, forces[n], rand) }));
+      const aces = [];
+      for (let i = 0; i < S.aces; i++) {
+        const all = CQ_ACES.filter(p => S.tiers.includes(p.tier) && !aces.includes(p)), fresh = all.filter(p => !seen.has(p.name));
+        const P = draw(fresh.length ? fresh : all);
+        seen.add(P.name); aces.push(P);
+      }
+      out.push({ kind: 'op', op: S.op, map: thMapId('city', sd), power: S.power, diff: S.diff, force: forces[n], phases, waves: phases.flatMap(p => p.waves), obj: phases[0].obj, aces, grunts: [], reward: rewards[n] });
+    }
+    return out;
+  }
   if (S.kind === 'waves') {
     const forces = shuffle(Object.keys(FORCES), rand), last = R.route.at(-1)?.map, fresh = TH_WAVE_MAPS.filter(id => id !== mapKey(last ?? '')), ids = shuffle(fresh.length ? fresh : [...TH_WAVE_MAPS], rand);
     const a = ids[0], b = ids.find(id => TH_MAPS[id].terrain !== TH_MAPS[a].terrain) ?? a;   // 只剩一種地形（舊地圖封存了）就兩邊都用它，靠部隊和目標分開
@@ -438,7 +483,8 @@ export function choices(R, rand = Math.random) {
 export function choose(R, c) {
   for (const P of c.aces) R.used.push(P.name);
   const r = { stage: R.stage, kind: c.kind, map: c.map, aces: c.aces.map(P => P.name), grunts: c.grunts.length };
-  if (c.kind === 'waves') Object.assign(r, { power: c.power, force: c.force, waves: c.waves.length, grunts: waveUnits(c.waves), obj: c.obj ?? null });
+  if (c.kind === 'op') Object.assign(r, { op: c.op, power: c.power, diff: c.diff, force: c.force, phases: c.phases.map(p => p.obj), grunts: waveUnits(c.waves), results: [] });
+  else if (c.kind === 'waves') Object.assign(r, { power: c.power, force: c.force, waves: c.waves.length, grunts: waveUnits(c.waves), obj: c.obj ?? null });
   else r.diff = c.diff;
   R.route.push(r);
 }
