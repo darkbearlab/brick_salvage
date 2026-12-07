@@ -11,6 +11,7 @@
 </script>
 </head>
 <body>
+<div id="boot"><div class="bootbox"><b>BRICK<span>SALVAGE</span></b><i></i><small>SYSTEM BOOT</small></div></div>
 <div id="game"></div>
 
 <div id="reticle" class="hidden"><span id="rarmL" class="L top"></span><span id="rarmR" class="R top"></span><span id="rbackL" class="L bot"></span><span id="rbackR" class="R bot"></span></div>
@@ -66,13 +67,18 @@
 <div id="cqOver" class="hidden"><canvas id="cqMap"></canvas><div id="cqStats"></div><div class="cqhint">Tab 關閉・點地圖移動鏡頭</div></div>
 <div id="toast"></div>
 <div id="menu" class="hidden">
-  <div class="mpanel">
-    <h1>BRICK<span>MECHA</span></h1>
-    <p class="sub">俯視角方塊機甲・組裝・捉對廝殺</p>
+  <div class="mdeco" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><span class="mscan"></span><span class="mtag">UNIT VIEW · SHOWROOM</span></div>
+  <div class="mpanel mfront">
+    <header class="mtitle">
+      <div class="mkick"><span>BLOCK MECH ACTION</span><span>PROTOTYPE</span></div>
+      <h1>BRICK<span>SALVAGE</span></h1>
+      <p class="sub">方塊機甲・拆解・拼裝・連戰</p>
+      <i class="mrule"></i>
+    </header>
     <div id="mMain">
-      <button class="btn primary" id="mDuel">對戰<small>一對一・選對手和難度</small></button>
+      <button class="btn primary hero" id="mTheseus">拼裝連戰<small>連打九場：分波從不同方向來的小兵，每三場一台王牌；每一關都有看得到的過關獎勵（保底、抽選或三選一），打贏王牌還能拿走它沒壞的零件，沒拿的拆成廢料修理、補彈藥・總耐久被打掉一半就會擊毀</small></button>
+      <button class="btn" id="mDuel">對戰<small>一對一・選對手和難度</small></button>
       <button class="btn" id="mExplore">遠征<small>從機槍和飛彈出發：撿武器、花零件開補給箱、清掉小隊後啟動傳送門打頭目，一關比一關難・可以直接選關</small></button>
-      <button class="btn" id="mTheseus">拼裝連戰（試玩）<small>連打九場：分波從不同方向來的小兵，每三場一台王牌；每一關都有看得到的過關獎勵（保底、抽選或三選一），打贏王牌還能拿走它沒壞的零件，沒拿的拆成廢料修理、補彈藥・總耐久被打掉一半就會擊毀</small></button>
       <button class="btn primary hidden" id="mLogin">輸入密碼<small>坐上線上座位、玩其他模式要密碼；觀戰不用</small></button>
       <!-- 據點戰（線上、本機）2026-12-05 封存：入口藏起來，程式留著 -->
       <button class="btn primary hidden" id="mOnline">據點戰・線上<small>同樣的 3 對 3，但遊戲在伺服器上跑（之後多人連線用的版本）・你是藍隊 1 號機</small></button>
@@ -88,6 +94,7 @@
       <div id="mSubList"></div>
       <button class="btn" id="mSubBack">返回</button>
     </div>
+    <footer class="mfoot"><span>BUILD 2026.12.07 · 試玩版</span><span>滑鼠 / 方向鍵 / 手把十字鍵 選擇</span></footer>
   </div>
 </div>
 <div id="duel" class="hidden">
@@ -100,6 +107,8 @@
   </div>
 </div>
 <div id="warpFade" class="hidden"></div>
+<div id="veil"><i></i><b></b><i></i></div>
+<div id="brief"></div>
 <div id="hopFade" class="hidden"></div>
 <div id="reasm" class="hidden"></div>
 <div id="panel" class="hidden"><div class="pbox"><h2 id="pTitle"></h2><div id="pBody"></div><div id="pButtons"></div></div></div>

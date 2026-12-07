@@ -11,6 +11,7 @@ import { GLIDE } from './mech.js';
 import { sfx } from './audio.js';
 import { VIEW_NAMES } from './camview.js';
 import * as T from './theseus.js';
+import { deploy, lastAar, mmss, runAar, veilActive } from './frontend.js';
 
 const $ = id => document.getElementById(id);
 const U = { open: false, R: null, phase: 'pick', slot: 'wpnL', got: null, options: [], cb: {}, auto: false, note: '', timer: 0, fixed: false };
@@ -25,7 +26,7 @@ export function openBench(R, phase, o = {}) {
   $('bench').classList.remove('hidden');
   render();
 }
-export function closeBench() { U.open = false; clearTimeout(U.timer); $('bench').classList.add('hidden'); }
+export function closeBench() { U.open = false; U.shown = ''; clearTimeout(U.timer); $('bench').classList.add('hidden'); }
 
 const fitSlot = it => T.ALL_SLOTS.find(s => T.fits(U.R, s, it)) ?? 'wpnL';
 const pc = v => `${Math.round(100 * v)}%`, n0 = v => Math.round(v);
@@ -164,7 +165,11 @@ function render() {
   const R = U.R, root = $('bench'), keep = ['bSlots', 'bItems', 'bInfo'].map(id => $(id).scrollTop);
   const steps = [...(U.phase === 'offer' ? [['offer', '選獎勵']] : []), ['loot', '收穫'], ...(U.final ? [] : [['prep', '整備'], ['pick', '選路線']])];
   root.querySelector('.ghead').innerHTML = `<b>第 ${R.stage} 場 / ${T.RULES.stages}</b><span class="bsteps">${steps.map(([k, l]) => `<u class="${k === U.phase ? 'on' : ''}">${l}</u>`).join(' → ')}</span>${U.auto ? `<em class="bauto">自動駕駛：${U.note}</em>` : ''}${btn('autopilot', '', U.auto ? '停止自動駕駛' : '自動駕駛', true, U.auto ? 'on' : '')}`;
-  $('bSlots').innerHTML = slotsHtml(); $('bItems').innerHTML = middleHtml(); $('bInfo').innerHTML = infoHtml();
+  $('bSlots').innerHTML = slotsHtml(); $('bItems').innerHTML = aarBlock() + middleHtml(); $('bInfo').innerHTML = infoHtml();
+  // 換步驟（收穫 → 整備 → 選路線）：中間那欄淡入一次；同一步裡按按鈕不重播
+  const key = `${R.stage}|${U.phase}`;
+  //   重畫是整個換掉 innerHTML（新的元素會照 .bswap 再播一次）→ 播完就拿掉
+  if (key !== U.shown) { U.shown = key; const m = $('bItems'); m.classList.add('bswap'); clearTimeout(U.swapT); U.swapT = setTimeout(() => m.classList.remove('bswap'), 450); }
   ['bSlots', 'bItems', 'bInfo'].forEach((id, i) => { $(id).scrollTop = keep[i]; });
 }
 const find = uid => [...U.R.pool, ...U.R.stock].find(it => it.uid === +uid);
@@ -185,12 +190,13 @@ const ACT = {
   close: () => { T.closePool(U.R); U.phase = 'prep'; U.slot = T.BUILD_SLOTS.filter(s => U.R.slots[s]).sort((a, b) => U.R.slots[a].k - U.R.slots[b].k)[0]; return 'view'; },
   next: () => { U.cb.onNext?.(); return null; },
   back: () => { U.cb.onBack?.(); return null; },
-  go: a => { U.cb.onGo?.(U.options[+a]); return null; },
+  // 出擊：遮幕蓋上、簡報卡出來，蓋好地圖才真的開打（frontend.js deploy）
+  go: a => { const c = U.options[+a]; if (c) deploy(briefHtml(U.R, c), () => U.cb.onGo?.(c)); return null; },
   autopilot: () => { U.auto = !U.auto; U.cb.onAuto?.(U.auto); U.note = U.auto ? '接手' : ''; autoSchedule(); return 'view'; },
 };
 $('bench').addEventListener('click', e => {
   const b = e.target.closest('button[data-act]');
-  if (!b || b.disabled || !U.open) return;
+  if (!b || b.disabled || !U.open || veilActive()) return;   // 轉場中（出擊的遮幕）不收
   sfx.click();
   const r = ACT[b.dataset.act]?.(b.dataset.arg);
   if (r === null || !U.open) return;   // 換畫面了
@@ -198,10 +204,53 @@ $('bench').addEventListener('click', e => {
   render();
 });
 
+// ---------- 出擊簡報（2026-12-07，frontend.js deploy 蓋地圖時顯示）：只有區域、目標、敵情、獎勵，不寫故事 ----------
+const pad2 = v => String(v).padStart(2, '0');
+export function briefHtml(R, c) {
+  const waves = c.kind === 'waves', O = waves && c.obj ? OBJ_KINDS[c.obj] : null, r = c.reward;
+  const tag = O ? O.en : waves ? 'ELIMINATE' : 'ACE';
+  let goal, foe;
+  if (waves) {
+    const F = FORCES[c.force], G = c.waves.flatMap(w => w.groups), names = [...new Set(G.flatMap(g => g.units))].map(k => `${k.endsWith('*') ? '精英・' : ''}${gruntOf(k).name}`);
+    goal = O ? O.name : `殲滅全部敵機・${c.waves.length} 波`;
+    foe = `${F.name}・強度 ${powerText(c.power)}・${O ? '定時增援' : `共 ${waveUnits(c.waves)} 台`}<br><small>${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}</small>`;
+  } else {
+    goal = `擊毀王牌 ${c.aces.length} 台`;
+    foe = `${c.aces.map(p => p.name).join(' ＋ ')}・${DIFF_NAMES[c.diff] ?? ''}${c.grunts.length ? `・雜魚 ${c.grunts.length} 台` : ''}`;
+  }
+  const rew = r ? `${T.REWARDS[r.mode].name}・廢料 ${n0(r.scrap)}<br><small>${r.parts.map(p => T.defOf(p).name).join('／')}${r.mode === 'sure' ? '' : r.mode === 'draw' ? '（抽 1）' : '（選 1）'}</small>` : '—';
+  return `<div class="bfh"><span>STAGE ${pad2(R.stage)} / ${pad2(T.RULES.stages)}</span><em>${tag}</em></div><b class="bft">作戰簡報</b><i class="bfl"></i>
+    <dl><dt>區域</dt><dd>${terrainName(c.map)}</dd><dt>目標</dt><dd>${goal}</dd><dt>敵情</dt><dd>${foe}</dd><dt>獎勵</dt><dd>${rew}</dd></dl>`;
+}
+
+// ---------- 戰後報告（2026-12-07）：數字是 frontend.js 開場 / 結束各看一次算出來的，只顯示 ----------
+const partList = L => L.map(k => T.SLOT_LABEL[k] ?? k).join('、');
+function aarHtml(a, title) {
+  const kills = a.aces + a.grunts, pct = a.max ? Math.round(100 * a.dmg / a.max) : 0;
+  const got = a.gained.map(q => T.defOf(q)?.name ?? q.id);
+  return `<div class="baar"><div class="bt"><b>${title}</b><span class="${a.win ? 'up' : 'bad'}">${a.win ? 'MISSION COMPLETE' : 'UNIT LOST'}</span></div>
+    <div class="aarg"><div><u>用時</u><b>${mmss(a.time)}</b></div><div><u>擊毀</u><b>${kills}</b><small>${a.kind === 'ace' || a.aces ? `王牌 ${a.aces}・` : ''}小兵 ${a.grunts}</small></div><div><u>承受傷害</u><b>${n0(a.dmg)}</b><small>總耐久的 ${pct}%</small></div><div><u>彈藥</u><b>${n0(a.shots)}</b><small>發</small></div></div>
+    <small>損毀部位　${a.broken.length ? `<b class="bad">${partList(a.broken)}</b>` : '沒有'}</small>
+    ${a.win ? `<small>取得零件　${got.length ? got.join('、') : '沒有'}${a.offer ? '　＋三選一' : ''}${a.scrap ? `・廢料 +${n0(a.scrap)}` : ''}</small>` : ''}
+    ${a.ammo.length ? `<small>彈藥消耗　${a.ammo.map(q => `${q.name} −${n0(q.used)}（剩 ${pc(q.left)}）`).join('・')}</small>` : ''}</div>`;
+}
+// 收穫 / 三選一的時候，中間那欄最上面放剛打完那一場的報告
+function aarBlock() {
+  if (!U.got || (U.phase !== 'loot' && U.phase !== 'offer')) return '';
+  const a = lastAar(U.R);
+  return a && a.stage === U.R.stage ? aarHtml(a, `戰後報告・第 ${a.stage} 場`) : '';
+}
+function runHtml(R) {
+  const S = runAar(R), a = lastAar(R);
+  if (!S?.fights) return '';
+  return `${a ? aarHtml(a, `${a.win ? '最後一場' : '敗北的一場'}・第 ${a.stage} 場`) : ''}<div class="baar run"><div class="bt"><b>本輪合計</b><span>出擊 ${S.fights} 場</span></div>
+    <div class="aarg"><div><u>總用時</u><b>${mmss(S.time)}</b></div><div><u>擊毀</u><b>${S.aces + S.grunts}</b><small>王牌 ${S.aces}・小兵 ${S.grunts}</small></div><div><u>承受傷害</u><b>${n0(S.dmg)}</b><small>部位損毀 ${S.broken} 次</small></div><div><u>彈藥</u><b>${n0(S.shots)}</b><small>取得零件 ${S.parts}</small></div></div></div>`;
+}
+
 // 一輪結束的整理：每個零件從哪裡來
 export function summaryHtml(R) {
   const left = T.originalsLeft(R);
-  return `<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}${recordHtml(T.recordOf(R))}`;
+  return `${runHtml(R)}<p>擊毀王牌 <b>${R.kills}</b> 台・換了 <b>${R.swaps}</b> 次零件・原裝零件剩 <b>${left}</b> / ${R.originals}</p>${left ? '' : '<p class="ship">這台機體上，已經沒有任何原裝的零件了。它還是原來那台嗎？</p>'}${recordHtml(T.recordOf(R))}`;
 }
 // 一筆紀錄（結果畫面和過去紀錄共用）：視角、過了幾關、每一場選的對手、每個部位最初 → 最後。內容可能來自存檔，文字一律跳脫
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
