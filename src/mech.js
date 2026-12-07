@@ -536,6 +536,9 @@ const HIT_TABLE = {
   rear: { torso: 40, back: 30, head: 8, legs: 22 },
 };
 const TORSO_MUL = { front: 0.6, side: 0.85, rear: 1.35 };
+// 從上面打下來（weapons.js 命中前設 HIT.top）：垂直飛彈直接命中、曲射彈落在車身上 → 載具吃頂部裝甲（2026-12-08：現實的戰車頂部最薄）
+export const HIT = { top: false };
+const TOP_MUL = 1.35;
 function pickPart(m, dir, right) {
   const T = HIT_TABLE[dir], near = right ? 'R' : 'L';
   let r = Math.random() * Object.values(T).reduce((a, b) => a + b, 0), k = 'torso';
@@ -617,7 +620,11 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   }
   let mul = part === 'torso' && !forced && !m.grunt ? TORSO_MUL[hdir] : 1;
   // 載具（戰車）：整台一條血，但裝甲照車身方向；背面偶爾打到彈藥艙 ×2；側面 / 背面三成打到履帶 → 履帶斷了不能動
-  if (m.vehicle && !forced) {
+  //   頂部（HIT.top）：×1.35 跟背面一樣，也會打到彈藥艙；不會打斷履帶
+  if (m.vehicle && HIT.top) {
+    mul = TOP_MUL;
+    if (Math.random() < 0.15) mul *= 2;
+  } else if (m.vehicle && !forced) {
     mul = TORSO_MUL[hdir];
     if (hdir === 'rear' && Math.random() < 0.15) mul *= 2;
     if (hdir !== 'front' && !m.immobile && Math.random() < 0.3 && (m.trackHp -= dmg) <= 0) { m.immobile = true; smoke(m.x, 0.5, m.z, 8, 1.4, 0x55585f); sparks(m.x, 0.4, m.z, 0xffc070, 12, dx, dz); if (CL.on) log('break', { tgt: m.id, part: 'tracks', ...srcOf() }); }
@@ -627,7 +634,7 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   // 反應裝甲：每個部位每 8 秒，第一次被打中傷害減半
   let rk = 1;
   if (hasChip(m, 'reactive') && (m.parts[part].reactT ?? 0) <= G.now) { rk = 0.5; m.parts[part].reactT = G.now + 8; }
-  if (CL.on) log('hit', { tgt: m.id, ...srcOf(), part, raw: Math.round(dmg * 10) / 10, eff, dir, hdir });
+  if (CL.on) log('hit', { tgt: m.id, ...srcOf(), part, raw: Math.round(dmg * 10) / 10, eff, dir, hdir: m.vehicle && HIT.top ? 'top' : hdir });
   damagePart(m, part, dmg * mul * eff * rk * corrodeK(m, part), dx, dz);   // 被腐蝕的部位吃更多傷害（status.js）
   const th = m.spec.legs.stagger ?? Infinity;
   if (m.alive && BAL.staggerAccum && th !== Infinity) {

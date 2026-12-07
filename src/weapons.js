@@ -22,7 +22,7 @@ import { G, GFX, HEADLESS, UNIT_BOX, VOID, addMat, addTrauma, angleDiff, scene }
 import { ARM_AIM, armFacing, armState, stepArm } from './armaim.js';
 import { isBlock, rayBlock, tileAt, tileC, tileR, wallFace } from './arena.js';
 import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './buildings.js';
-import { activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
+import { HIT, activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
 import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { aimHeight, boxesOf, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
@@ -686,7 +686,7 @@ function impact(s, o, nx, nz, dmg, forced, struck = null) {
 const blastPart = (s, o) => geo(o) && !o.grunt && !o.fly && !o.parts.legs?.broken && s.hitY == null && Math.random() < (s.d?.hit?.ground ?? 0) ? 'legs' : 'torso';
 // 爆風：直接命中的那台另外算，範圍內其他機體吃 40%（部位見 blastPart）；加農砲的砲彈爆得更大、推得更遠、外圈較弱
 function blast(s, x, y, z, direct) {
-  const shell = s.kind === 'bullet';
+  const shell = s.kind === 'bullet', top = s.kind === 'vmissile' || s.kind === 'napalm';
   explosion(x, y, z, shell ? 0.95 : 0.38);
   if (shell) { addTrauma(0.2); smoke(x, y, z, 6, 1.6, 0x55585f); }
   sfx.blast({ x, z }, shell ? 1.4 : 1);   // 位置：遠的小聲、悶；砲彈多一層低頻
@@ -697,7 +697,9 @@ function blast(s, x, y, z, direct) {
     const dx = o.x - x, dz = o.z - z, dist = Math.hypot(dx, dz);
     if (dist > s.splash + o.r) continue;
     const fall = shell ? 1 - 0.5 * Math.max(0, dist - o.r) / s.splash : 1;   // 砲彈爆風越外圈越弱；飛彈維持原樣
+    HIT.top = top && dist <= o.r + 0.3;   // 曲射彈 / 垂直飛彈落在車身上 → 載具吃頂部裝甲（mech.js HIT）；旁邊落地的照舊
     att(s.owner, s.wid, () => hitMech(o, s.dmg * 0.4 * fall, dx / (dist || 1), dz / (dist || 1), shell ? 3 : 0.6, s.type, blastPart(s, o), (s.power ?? s.dmg) * 0.4 * fall, true));
+    HIT.top = false;
   }
 }
 
@@ -860,7 +862,7 @@ function stepMissile(s, i, dt) {
         // 從上面砸下來：容易打到頭和背部武器
         const roll = Math.random(), P = direct.parts;
         const part = geo(direct) ? samplePartTop(direct) : roll < 0.3 && !P.head.broken ? 'head' : roll < 0.55 && P.backL && !P.backL.broken ? 'backL' : roll < 0.8 && P.backR && !P.backR.broken ? 'backR' : 'torso';
-        impact(s, direct, 0, 1, s.dmg, part);
+        HIT.top = true; impact(s, direct, 0, 1, s.dmg, part); HIT.top = false;   // 載具：打在頂部裝甲（mech.js HIT）
       }
       blast(s, s.x, Math.max(0.3, s.y), s.z, direct);
       kill(i); return;
