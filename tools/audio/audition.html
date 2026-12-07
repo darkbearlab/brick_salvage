@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<title>寫實音效試聽</title>
+<style>
+  body { background: #14171c; color: #dde3ea; font: 14px/1.5 system-ui, sans-serif; margin: 20px; max-width: 980px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin: 26px 0 6px; border-bottom: 1px solid #333a44; padding-bottom: 4px; }
+  .desc { color: #8a96a6; font-weight: normal; font-size: 13px; margin-left: 8px; }
+  .row { display: flex; gap: 10px; align-items: center; padding: 3px 6px; border-radius: 6px; }
+  .row.on { background: #1f3a2a; }
+  button { background: #2a3140; color: #e8eef6; border: 1px solid #3c4658; border-radius: 6px; padding: 4px 12px; cursor: pointer; font-size: 14px; }
+  button:hover { background: #36405a; }
+  .id { font-family: ui-monospace, monospace; color: #ffd070; width: 44px; }
+  .src { color: #9aa8b8; font-size: 12px; flex: 1; }
+  .tag { color: #7fffb0; font-size: 12px; }
+  .note { color: #c8d0dc; }
+  .bar { position: sticky; top: 0; background: #14171c; padding: 8px 0; border-bottom: 1px solid #333a44; }
+</style>
+<div class="bar">
+  <h1>寫實音效試聽（第一批：武器）</h1>
+  綠底 = 現在遊戲裡用的（tools/audio/picks.json）。想換就告訴 Claude「事件名 + 編號」，例如「sniper 用 1_0、1_2」。
+  <label><input type="checkbox" id="rev" checked> 加一點殘響（接近遊戲裡市區的聽感）</label>
+</div>
+<div id="list">載入中…（先跑過 python tools/audio/cut.py）</div>
+<script>
+const ac = new AudioContext();
+let conv = null;
+function makeRev() {   // 跟遊戲的市區殘響差不多：1.2 秒、越後面越悶
+  const sr = ac.sampleRate, n = sr * 1.2, b = ac.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n; lp += (Math.random() * 2 - 1 - lp) * (1 - 0.45 * (0.6 + 0.4 * t)); d[i] = lp * Math.pow(1 - t, 2.4); } }
+  conv = ac.createConvolver(); conv.buffer = b; const w = ac.createGain(); w.gain.value = 0.3; conv.connect(w).connect(ac.destination);
+}
+const cache = {};
+async function play(file) {
+  if (ac.state === 'suspended') await ac.resume();
+  if (!conv) makeRev();
+  cache[file] ??= await ac.decodeAudioData(await (await fetch('../../sfx/cand/' + file)).arrayBuffer());
+  const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = cache[file]; g.gain.value = 0.8;
+  s.connect(g).connect(ac.destination); if (document.getElementById('rev').checked) g.connect(conv); s.start();
+}
+(async () => {
+  const M = await (await fetch('../../sfx/cand/manifest.json', { cache: 'no-cache' })).json();
+  const P = await (await fetch('picks.json', { cache: 'no-cache' })).json();
+  const used = {};
+  for (const [ev, p] of Object.entries(P)) if (!ev.startsWith('_')) for (const u of p.use) (used[p.from ?? ev] ??= {})[u] = (used[p.from ?? ev][u] ?? []).concat(ev);
+  const el = document.getElementById('list'); el.innerHTML = '';
+  for (const [ev, E] of Object.entries(M)) {
+    const h = document.createElement('h2'); h.innerHTML = `${ev}<span class="desc">${E.desc}</span>`; el.append(h);
+    for (const c of E.cands) {
+      const id = c.file.split('/')[1].slice(ev.length + 1, -4), u = used[ev]?.[id];
+      const r = document.createElement('div'); r.className = 'row' + (u ? ' on' : '');
+      r.innerHTML = `<button>▶</button><span class="id">${id}</span><span class="note">${c.note}</span><span class="src">${c.len} 秒・原檔 ${c.at} 秒處</span>${u ? `<span class="tag">使用中：${u.join('、')}</span>` : ''}`;
+      r.querySelector('button').onclick = () => play(c.file);
+      el.append(r);
+    }
+  }
+})();
+</script>
+</html>

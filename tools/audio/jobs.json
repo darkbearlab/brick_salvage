@@ -1,0 +1,252 @@
+{
+ "_readme": "寫實音效第一批（武器）：事件名 = 遊戲裡的 sfx 名稱；src.file 相對 D:/__Sonniss GDC；選項：thrDb 起點門檻（峰值以下幾 dB）、minGap 兩聲最短間隔、maxLen 最長秒數、tailDb 尾音收到起音峰值以下幾 dB、fade 尾段淡出比例、take 取幾段、pitch 變速（<1 變低變慢）、hp / lp 濾波、from / to 只看這段秒數、keepDb 太小聲的不要",
+ "sniper": {
+  "desc": "狙擊槍（玩家）",
+  "opt": {
+   "maxLen": 1.6,
+   "tailDb": -45,
+   "take": 3,
+   "minGap": 1.2
+  },
+  "src": [
+   {
+    "file": "Pole Position - Lynx 50 Cal Sniper Rifle/Lynx 50 - FIRING - Take 2 - 4m Left - CSS5.wav",
+    "note": ".50 狙擊槍 4 m"
+   },
+   {
+    "file": "Dramatic Cat - SVD Dragunov/GUNRif_SVD Dragunov 7.62×54R SOURCE Single Shots 30m Front MikroUsi_DRCA_DRAG_AB.wav",
+    "note": "SVD 30 m 前方"
+   },
+   {
+    "file": "Dramatic Cat - SVD Dragunov/GUNRif_SVD Dragunov 7.62×54R DESIGNED Single Shot Core Long_DRCA_DRAG_Stereo_05.wav",
+    "note": "SVD 加工過（設計版）"
+   }
+  ]
+ },
+ "shotgun": {
+  "desc": "霰彈槍（玩家）、打樁拳",
+  "opt": {
+   "maxLen": 1.0,
+   "tailDb": -40,
+   "take": 3,
+   "minGap": 0.6
+  },
+  "src": [
+   {
+    "file": "Pole Position - Franchi SPAS-12 Combat Shotgun/SPAS-12 - FIRING - Semi Automatic - Take 1 - 3m Behind Left - CO100K.wav",
+    "note": "SPAS-12 3 m"
+   },
+   {
+    "file": "Dramatic Cat - Saiga-12/GUNShotg_Saiga 12 Cal.12 SOURCE Single Shots 1m Side MKH8040_DRCA_SG12_MONO.wav",
+    "note": "Saiga-12 1 m"
+   },
+   {
+    "file": "Pole Position - Beretta 1201 F/Beretta 1201F - FIRING - Close - DPA4062.wav",
+    "note": "Beretta 1201F 近"
+   }
+  ]
+ },
+ "autocannon": {
+  "desc": "機砲（玩家；11 傷害、每秒 6 發）",
+  "opt": {
+   "maxLen": 0.5,
+   "tailDb": -34,
+   "fade": 0.5,
+   "take": 3,
+   "pitch": 0.8,
+   "minGap": 0.5
+  },
+  "src": [
+   {
+    "file": "Pole Position - Dan Wesson .445 SuperMag/Dan Wesson 445 - FIRING - Take 2 - 1m Above - MKH8060.wav",
+    "note": ".445 大口徑手槍，降速 0.8 變粗"
+   },
+   {
+    "file": "Pole Position - Desert Eagle .44/Desert Eagle - FIRING - Take 1 - 4m Left - CSS5.wav",
+    "note": "沙漠之鷹 4 m，降速 0.8"
+   },
+   {
+    "file": "Pole Position - Lynx 50 Cal Sniper Rifle/Lynx 50 - FIRING - Take 1 - 65m Behind - ORTF - CM3.wav",
+    "note": ".50 從 65 m 後方聽，原速",
+    "pitch": 1.0
+   }
+  ]
+ },
+ "mg": {
+  "desc": "機槍（玩家；每秒 14 發，一發一聲）",
+  "opt": {
+   "maxLen": 0.22,
+   "minGap": 0.05,
+   "thrDb": -16,
+   "tailDb": -24,
+   "fade": 0.6,
+   "take": 4,
+   "keepDb": -6
+  },
+  "src": [
+   {
+    "file": "Pole Position - The Indoor Gun Acoustics 2 Library/AK5 7,62mm - FIRING - Large Hall - Long Bursts - 3m Behind Left - MS Decoded - MKH418S.wav",
+    "note": "AK5 連發拆單發（大廳殘響會被切掉）"
+   },
+   {
+    "file": "Pole Position - The Indoor Gun Acoustics 2 Library/MP5 9mm - FIRING - Large Hall - Bursts - 1m Side - MKH8060.wav",
+    "note": "MP5 連發拆單發"
+   }
+  ]
+ },
+ "enemyShot": {
+  "desc": "敵人的槍（很常響，要輕一點）",
+  "opt": {
+   "maxLen": 0.6,
+   "tailDb": -36,
+   "take": 3,
+   "minGap": 0.5
+  },
+  "src": [
+   {
+    "file": "Pole Position Production - Glock 17/Glock 17 - FIRING - Take 1 - 20m In Front - AB - MKH8020.wav",
+    "note": "Glock 20 m"
+   },
+   {
+    "file": "Pole Position - Hammerli 280 22LR/Hämmerli 280 - FIRING - 4m Right - ORTF - CM4.wav",
+    "note": ".22 4 m（很輕）"
+   },
+   {
+    "file": "Pole Position - Colt Python .357 Magnum/Colt Python 357 Magnum - FIRING - Take 1 - 4m Left - CSS5.wav",
+    "note": ".357 4 m"
+   }
+  ]
+ },
+ "cannon": {
+  "desc": "加農砲（玩家背部、戰車主砲）",
+  "opt": {
+   "maxLen": 1.8,
+   "tailDb": -42,
+   "minGap": 3,
+   "take": 4
+  },
+  "src": [
+   {
+    "file": "Pole Position - The Warfare 2 Library/Haubits FH77 Howitzer - FIRING - Multiple Shots 2 - FRONT - MKH8060.wav",
+    "note": "FH77 榴彈砲，前方"
+   }
+  ]
+ },
+ "missile": {
+  "desc": "飛彈 / 火箭 / 曲射彈發射",
+  "opt": {
+   "maxLen": 1.2,
+   "tailDb": -36,
+   "take": 2
+  },
+  "src": [
+   {
+    "file": "Pole Position - The Warfare 2 Library/RPG - FIRING AND IMPACT - Through Car Roof Hit Metal - XY - MKH8040.wav",
+    "note": "RPG 發射（同檔也有命中聲）",
+    "take": 4,
+    "minGap": 0.3,
+    "thrDb": -30,
+    "keepDb": -25
+   },
+   {
+    "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
+    "note": "煙火升空（當飛彈點火）"
+   },
+   {
+    "file": "BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav",
+    "note": "煙霧彈發射器（當曲射彈）",
+    "clipOk": true
+   }
+  ]
+ },
+ "blast": {
+  "desc": "砲彈 / 飛彈爆炸",
+  "opt": {
+   "maxLen": 2.2,
+   "tailDb": -45,
+   "take": 2,
+   "minGap": 1.5,
+   "clipOk": true
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_explosion_mortar_002_01.wav",
+    "note": "迫擊砲彈爆炸"
+   },
+   {
+    "file": "BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_explosion_urban_004_02.wav",
+    "note": "市區爆炸"
+   },
+   {
+    "file": "DavidDumais - Explosion SFX Pack/EXPLReal_Medium Realistic Explosion 15_DDUMAIS_NONE.wav",
+    "note": "中型爆炸（寫實）"
+   },
+   {
+    "file": "Gladestock Studios - Naval Warfare/GS cannonball impact 005.wav",
+    "note": "砲彈落地"
+   }
+  ]
+ },
+ "explode": {
+  "desc": "機體爆炸",
+  "opt": {
+   "maxLen": 3.0,
+   "tailDb": -48,
+   "take": 2,
+   "minGap": 2,
+   "clipOk": true
+  },
+  "src": [
+   {
+    "file": "DavidDumais - Explosion SFX Pack/DESTRCrsh_Designed Car Explosion With Metal Breaking And Glass Shattering  06_DDUMAIS_NONE.wav",
+    "note": "汽車爆炸 + 金屬碎裂（設計版）"
+   },
+   {
+    "file": "Pole Position - The Warfare 2 Library/Tank Mine - EXPLOSION - Mounted on Metal Beam - DISTANT - AMBEO BLD.wav",
+    "note": "反戰車地雷炸金屬樑，遠"
+   }
+  ]
+ },
+ "hit": {
+  "desc": "子彈打中機體",
+  "opt": {
+   "maxLen": 0.45,
+   "tailDb": -30,
+   "fade": 0.5,
+   "take": 3
+  },
+  "src": [
+   {
+    "file": "Mechanical Wave - Torturing Metal/METLImpt_Metal Impact-03_MWSFX_TM.wav",
+    "note": "金屬撞擊"
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Oil Barrel - HIT - Hammer - Take 2.wav",
+    "note": "油桶敲擊"
+   }
+  ]
+ },
+ "armorHit": {
+  "desc": "被裝甲擋下（叮）",
+  "opt": {
+   "maxLen": 0.5,
+   "tailDb": -30,
+   "fade": 0.5,
+   "take": 3
+  },
+  "src": [
+   {
+    "file": "Pole Position - The Warfare 2 Library/Ak 5 - FIRING - Hit Metal Armor Plate - Single Shots 2 - HANDHELD NEAR SHOOTER - MS - 418-S.wav",
+    "note": "AK5 打裝甲板（含槍聲）"
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Iron - Thick - HIT - Hammer.wav",
+    "note": "厚鐵塊敲擊"
+   },
+   {
+    "file": "Justsoundeffects - Steampunk Gadgets/MECHMisc_Ricochet Hits 01_JSE_SG.wav",
+    "note": "跳彈"
+   }
+  ]
+ }
+}

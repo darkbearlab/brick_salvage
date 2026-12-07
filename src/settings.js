@@ -138,6 +138,7 @@ function render() {
   row('音效', '武器、爆炸、腳步、推進、警示音', VOLS, VOL.sfx, v => setVol('sfx', v));
   row('環境音', '每種地圖自己的背景聲（車流、水聲、風、鳥叫…）', VOLS, VOL.amb, v => setVol('amb', v));
   row('音樂', '選單音樂、勝利 / 敗北的短樂句', VOLS, VOL.mus, v => setVol('mus', v));
+  row('寫實音效', '武器、爆炸、命中改用真實錄音（Sonniss GDC，sfx/game 有檔案才有效；關掉 = 原本的合成音）', [[true, '開'], [false, '關']], VOL.real, v => setVol('real', v));
   row('選單音樂', '主選單和整備畫面的背景音樂（關掉照樣有勝利 / 敗北的短樂句）', [[true, '開'], [false, '關']], VOL.menuMusic, v => setVol('menuMusic', v));
   const sep6 = document.createElement('div'); sep6.className = 'ssep'; body.appendChild(sep6);
   row('手把按鍵配置', padCfg.layout === 'nintendo' ? 'A（確認 / 互動）在右、B（取消）在下；Y 在左 = 切左邊武器、X 在上 = 切右邊' : 'A（確認 / 互動）在下、B（取消）在右；X 在左 = 切左邊武器、Y 在上 = 切右邊', [['xbox', 'Xbox'], ['nintendo', '任天堂']], padCfg.layout, v => setPadLayout(v));

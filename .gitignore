@@ -13,3 +13,6 @@ tools/netbench/dist/
 server/dist/
 server/.wrangler/
 server/node_modules/
+
+# 寫實音效：從 Sonniss GDC 切出來的音檔只留本機（授權不允許轉發音效原料；tools/audio/cut.py 會重新產生）
+sfx/

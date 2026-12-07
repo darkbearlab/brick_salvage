@@ -230,7 +230,7 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
     else if (d.kind === 'beam') sfx.beam(m);
     else if (d === WEAPONS.sniper) { sfx.sniper(m); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
     else if (d === WEAPONS.shotgun) { sfx.shotgun(m); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
-    else enemy ? sfx.enemyShot(m) : sfx.autocannon(m);
+    else enemy ? sfx.enemyShot(m) : d === WEAPONS.mg ? sfx.mg(m) : sfx.autocannon(m);
     return;
   }
   // 飛彈：一發一發錯開射出，每發分配一個鎖定目標
@@ -444,7 +444,7 @@ function lobNapalm(m, d, mz, aim, f, slot) {
     vy: (0.2 - mz.y + 0.5 * LOB_G * T * T) / T, d, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m), power: d.dmg, kb: 0.6, type: 'chemical', splash: d.splash });
   muzzleFx(mz.x, mz.y, mz.z, f.x, f.z, 'lob', acid ? 0xb8ff58 : 0xffb050);
   fireDust(m, f, 1);   // 拋射：往上竄的火 + 煙
-  acid ? sfx.stow() : sfx.missile();
+  acid ? sfx.stow() : sfx.lob(m);
 }
 function stepNapalm(s, i, dt) {
   s.vy -= LOB_G * dt;

@@ -12,7 +12,7 @@ let OUT = null;   // tone / noise 現在接到哪（預設音效匯流排；有�
 
 // ---------- 音量（設定 → 聲音）----------
 const VKEY = 'bricksalvage.audio';
-export const VOL = { master: 1, sfx: 1, amb: 1, mus: 0.75, menuMusic: true };
+export const VOL = { master: 1, sfx: 1, amb: 1, mus: 0.75, menuMusic: true, real: true };   // real：寫實音效（錄音取樣，sfx/game；沒有檔案就自動用合成音）
 try { const v = JSON.parse(globalThis.localStorage?.getItem(VKEY) ?? 'null'); if (v) for (const k in VOL) if (typeof v[k] === typeof VOL[k]) VOL[k] = typeof v[k] === 'number' ? (Number.isFinite(v[k]) ? Math.max(0, Math.min(1, v[k])) : VOL[k]) : v[k]; } catch { /* 用預設 */ }
 const MASTER_BASE = 0.25;   // 壓縮器會自動補 ~3 dB，所以比原本的 0.35 低，聽起來跟改版前一樣大聲
 function applyVol() {
@@ -73,6 +73,7 @@ export function unlockAudio() {
     const echoLp = ctx.createBiquadFilter(); echoLp.type = 'lowpass'; echoLp.frequency.value = 1800;
     revIn.connect(echoD); echoD.connect(echoLp); echoLp.connect(echoFb); echoFb.connect(echoD); echoLp.connect(echoG); echoG.connect(sfxBus);
     buildEnv();
+    loadBank();
   }
   if (ctx.state === 'suspended') ctx.resume();
 }
@@ -196,6 +197,38 @@ function rumble(dur, vol, freq = 140) {
   s.connect(f).connect(g).connect(OUT); s.start(t, Math.random() * 3); s.stop(t + dur);
 }
 
+// ---------- 寫實音效（2026-12-08）：Sonniss GDC 錄音切出來的取樣 ----------
+// tools/audio/cut.py 切好、--bank 放到 sfx/game/（只在本機，不進 git）；bank.json = 每個事件幾個變化版本 + 整體增益 dB
+// 載不到（沒檔、離線包沒附）→ BANK 空的，每一聲照舊用合成；設定「寫實音效」關掉也用合成
+const BANK = {}, LASTV = {};
+const SAMPLE_K = 0.55;   // 取樣（起音 RMS -14 dBFS）跟合成音的音量對齊
+async function loadBank() {
+  try {
+    const r = await fetch('sfx/game/bank.json', { cache: 'no-cache' });
+    if (!r.ok) return;
+    const B = await r.json();
+    await Promise.all(Object.entries(B).map(async ([ev, E]) => {
+      const bufs = (await Promise.all(E.files.map(async f => { try { const a = await (await fetch('sfx/game/' + f)).arrayBuffer(); return await ctx.decodeAudioData(a); } catch { return null; } }))).filter(Boolean);
+      if (bufs.length) BANK[ev] = { bufs, g: Math.pow(10, (E.gain ?? 0) / 20) };
+    }));
+  } catch { /* 沒有取樣：全部用合成 */ }
+}
+// 放一聲取樣（接到 OUT：有位置的話已經是那一聲的遠近鏈）；回 true = 放了，false = 呼叫的人改用合成
+// 變化版本隨機但不連續同一個；音高 ±4% 隨機（rate 再乘上去，大爆炸放慢一點）
+function play(ev, vol = 1, rate = 1) {
+  const E = VOL.real && BANK[ev];
+  if (!E) return false;
+  let i = Math.floor(Math.random() * E.bufs.length);
+  if (E.bufs.length > 1 && i === LASTV[ev]) i = (i + 1) % E.bufs.length;
+  LASTV[ev] = i;
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = E.bufs[i]; s.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+  g.gain.value = SAMPLE_K * E.g * vol;
+  s.connect(g).connect(OUT); s.start();
+  return true;
+}
+export const hasRealSfx = () => Object.keys(BANK).length > 0;
+
 // 同一類的大聲音（爆炸、坍塌）在 80 ms 裡最多 4 聲：一棟樓塌掉一幀會叫上百聲，疊起來只會爆音、卡音效執行緒
 const VOICE = {};
 function voice(name, max = 4, win = 80) {
@@ -231,15 +264,15 @@ function surfaceUnder(p) {
 }
 
 export const sfx = {
-  autocannon(p) { at(p, () => { tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
-  cannon(p) { at(p, () => { tone('sawtooth', 160, 35, 0.35, 0.28); noise(0.3, 0.6, 450, 0.5); sub(70, 32, 0.45, 0.16); }, 2); },
-  enemyShot(p) { at(p, () => { tone('sawtooth', 420, 110, 0.1, 0.08); noise(0.06, 0.18, 1400); }); },
-  hit(p) { at(p, () => { tone('square', 320, 90, 0.06, 0.12); noise(0.04, 0.2, 3200); }); },
-  armorHit(p) { at(p, () => { tone('triangle', 1700, 1300, 0.05, 0.08); noise(0.03, 0.12, 6000, 3); }); },
+  autocannon(p) { at(p, () => { if (play('autocannon')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
+  cannon(p) { at(p, () => { if (play('cannon')) return; tone('sawtooth', 160, 35, 0.35, 0.28); noise(0.3, 0.6, 450, 0.5); sub(70, 32, 0.45, 0.16); }, 2); },
+  enemyShot(p) { at(p, () => { if (play('enemyShot')) return; tone('sawtooth', 420, 110, 0.1, 0.08); noise(0.06, 0.18, 1400); }); },
+  hit(p) { if (!voice('hit', 3, 50)) return; at(p, () => { if (play('hit')) return; tone('square', 320, 90, 0.06, 0.12); noise(0.04, 0.2, 3200); }); },
+  armorHit(p) { if (!voice('ahit', 3, 50)) return; at(p, () => { if (play('armorHit')) return; tone('triangle', 1700, 1300, 0.05, 0.08); noise(0.03, 0.12, 6000, 3); }); },
   partBreak(p) { at(p, () => { tone('sawtooth', 220, 40, 0.45, 0.3); noise(0.4, 0.6, 700, 0.6); tone('square', 2400, 1700, 0.08, 0.03); }); },
   // 機體爆炸：中頻爆裂 + 低頻衝擊 + 隆隆尾巴（k = 大小）
-  explode(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
-  blast(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
+  explode(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('explode', Math.min(1.3, k), k > 1.1 ? 0.88 : 1)) return; tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
+  blast(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('blast', Math.min(1.3, 0.75 + 0.25 * k), k > 1.2 ? 0.9 : 1)) return; tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
   boost() { noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); noise(0.35, 0.16, 1800, 0.8, 0.03, 'highpass'); sub(90, 45, 0.18, 0.1); },
   // 按住推進：每 0.16 秒呼叫一次 → 接成一條連續的噴射聲（停了自己淡掉）
   glide() {
@@ -307,9 +340,13 @@ export const sfx = {
   reload() { tone('square', 600, 300, 0.05, 0.08); noise(0.04, 0.15, 3000, 2); },
   reloadDone() { tone('square', 300, 800, 0.07, 0.1); noise(0.05, 0.2, 2200, 2); },
   beam(p) { at(p, () => { tone('sine', 1800, 300, 0.18, 0.12); tone('square', 900, 200, 0.12, 0.05); }); },
-  sniper(p) { at(p, () => { tone('sawtooth', 900, 60, 0.3, 0.22); noise(0.25, 0.6, 1800, 0.6); sub(90, 40, 0.25, 0.12); }, 2); },
-  shotgun(p) { at(p, () => { tone('square', 300, 60, 0.15, 0.2); noise(0.18, 0.7, 1200, 0.5); }); },
-  missile(p) { at(p, () => { noise(0.35, 0.3, 1600, 0.7); tone('sawtooth', 200, 600, 0.25, 0.05); }); },
+  // 機槍（玩家）：一發一聲；沒有取樣就用以前的機砲合成音
+  mg(p) { at(p, () => { if (play('mg')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
+  // 曲射彈發射（榴彈、迫擊砲、燒夷彈）：沒有取樣就用飛彈的
+  lob(p) { at(p, () => { if (play('lob')) return; noise(0.35, 0.3, 1600, 0.7); tone('sawtooth', 200, 600, 0.25, 0.05); }); },
+  sniper(p) { at(p, () => { if (play('sniper')) return; tone('sawtooth', 900, 60, 0.3, 0.22); noise(0.25, 0.6, 1800, 0.6); sub(90, 40, 0.25, 0.12); }, 2); },
+  shotgun(p) { at(p, () => { if (play('shotgun')) return; tone('square', 300, 60, 0.15, 0.2); noise(0.18, 0.7, 1200, 0.5); }); },
+  missile(p) { at(p, () => { if (play('missile')) return; noise(0.35, 0.3, 1600, 0.7); tone('sawtooth', 200, 600, 0.25, 0.05); }); },
   saber() { tone('sine', 300, 900, 0.18, 0.12); noise(0.16, 0.25, 3000, 2); },
   saberHit() { tone('square', 1200, 200, 0.12, 0.14); noise(0.1, 0.4, 2500, 1); },
   lock() { tone('square', 1500, 1500, 0.04, 0.05); },
