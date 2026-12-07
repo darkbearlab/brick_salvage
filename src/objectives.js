@@ -626,13 +626,14 @@ export function objGoal(O, e) {
   return null;
 }
 const seesFoe = (e, o, d) => rayBlock(e.x, e.z, (o.x - e.x) / d, (o.z - e.z) / d, d) >= d - (o.r ?? 1) - 0.5;
-export function objPost(O, e, foes) {
-  const g = objGoal(O, e);
+export function objPost(O, e, foes) { postTo(e, objGoal(O, e), foes); }
+// 走去 g（{ x, z, r, hold, key }）；near / far：多近的敵人（或看得到的多遠）就先打（operation.js 補給：彈藥快沒了只理會貼臉的）
+export function postTo(e, g, foes, near = 12, far = 22) {
   if (!g) { e.hold = null; return; }
   const d = Math.hypot(g.x - e.x, g.z - e.z);
   e.hold = g.hold && d < g.r + 6 ? { x: g.x, z: g.z, r: g.r - 1.5 } : null;
   // 12 格內有敵人、或 22 格內看得到 → 照原本的打（hold 會把它留在圈裡）
-  for (const o of foes) { if (!o.alive || o.drop) continue; const od = Math.hypot(o.x - e.x, o.z - e.z); if (od < 12 || (od < 22 && seesFoe(e, o, od))) return; }
+  for (const o of foes) { if (!o.alive || o.drop || o.dormant) continue; const od = Math.hypot(o.x - e.x, o.z - e.z); if (od < near || (od < far && seesFoe(e, o, od))) return; }
   if (d < g.r - 2) { e.drive = { mx: 0, mz: 0 }; return; }
   const f = routeDir(`obj${g.key ?? ''}`, G.now, e.x, e.z, g.x, g.z) ?? { x: (g.x - e.x) / d, z: (g.z - e.z) / d };
   e.drive = { mx: f.x, mz: f.z };

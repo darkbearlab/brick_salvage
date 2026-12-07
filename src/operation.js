@@ -7,7 +7,7 @@
 // 遊戲（main.js）和模擬（tools/sim/theseus.mjs）共用：這裡只有規則，生成 / 補給的實際動作由 ctx 給
 import * as THREE from 'three';
 import { HEADLESS, addMat, scene } from './core.js';
-import { OBJ_KINDS, clearObjective, objMarks, objSpots, objText, startObjective, stepLeftover, stepObjective } from './objectives.js';
+import { OBJ_KINDS, clearObjective, objMarks, objPost, objSpots, objText, postTo, startObjective, stepLeftover, stepObjective } from './objectives.js';
 import { analyzeMap, pickNear } from './tactics.js';
 import { DEVICES } from './tech.js';
 
@@ -75,6 +75,26 @@ export function aceSpots(P, n) {
   for (let i = 0; i < n; i++) { const p = pickNear(T.open, C, 6, 16, () => P.rand(), used) ?? pickNear(T.pts, C, 4, 20, () => P.rand(), used) ?? { x: C.x + i * 4, z: C.z }; used.push(p); out.push({ x: p.x, z: p.z }); }
   P.aceDue = false;
   return out;
+}
+// ---------- 自動駕駛 / 模擬的我方：照目標走，彈藥不夠就先去補給點（2026-12-07）----------
+// 彈藥量 = 會吃彈藥、還能用的武器平均剩幾成；戰鬥中低於 OP.autoLow、目標之間的空檔低於 OP.autoGap 就去最近的補給點（戰鬥中只找 OP.autoReach 格內的）
+// 彈藥快沒了：只有貼臉（8 格內）的敵人才停下來打，不然先走
+Object.assign(OP, { autoLow: 0.35, autoGap: 0.8, autoReach: 70 });
+export function ammoK(m) {
+  const L = Object.values(m.guns ?? {}).filter(g => g.max !== Infinity && g.max > 0 && g.def.kind !== 'module' && g.def.kind !== 'shield');
+  return L.length ? L.reduce((a, g) => a + g.ammo / g.max, 0) / L.length : 1;
+}
+export function opPost(P, e, foes) {
+  const k = ammoK(e), gap = P.gapT > 0 || P.done;
+  const S = P.supplies.filter(s => !s.used).sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0];
+  if (S && (k < OP.autoLow && Math.hypot(S.x - e.x, S.z - e.z) < OP.autoReach || gap && k < OP.autoGap)) {
+    const d = Math.hypot(S.x - e.x, S.z - e.z);
+    if (d < OP.supplyR - 1.2) { e.hold = { x: S.x, z: S.z, r: 1.5 }; e.drive = { mx: 0, mz: 0 }; return; }   // 到了：站著不動讀條
+    postTo(e, { x: S.x, z: S.z, r: OP.supplyR - 1.2, hold: false, key: `sup${Math.round(S.x)}_${Math.round(S.z)}` }, foes, k < 0.15 ? 8 : 12, k < 0.15 ? 8 : 22);
+    return;
+  }
+  if (gap || !P.O) { e.hold = null; return; }
+  objPost(P.O, e, foes);
 }
 export const opFailed = P => P.results.some(r => !r.ok);
 export function opText(P, hostile) {

@@ -56,7 +56,7 @@ import { updateLockWarn } from './lockwarn.js';
 import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
-import { aceSpots, clearOp, opFailed, opMarks, opText, refillMech, startOp, stepOp } from './operation.js';
+import { aceSpots, clearOp, opFailed, opMarks, opPost, opText, refillMech, startOp, stepOp } from './operation.js';
 import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
 import { aarBegin, aarEnd, aarTick, hideBrief, menuEnter, veilActive, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
@@ -276,8 +276,8 @@ function thAuto(on) {
 // 自動駕駛這一幀：打最近的敵人；沒有敵人（等下一波）就站著
 function thAutoStep(dt) {
   let near = null, bd = Infinity;
-  for (const o of enemies) if (o.alive && !o.drop && o.team !== player.team) { const d = Math.hypot(o.x - player.x, o.z - player.z); if (d < bd) { bd = d; near = o; } }
-  const post = TH.obj ? e => objPost(TH.obj, e, enemies) : null;   // 市區目標戰：沒有敵人在附近就照目標走
+  for (const o of enemies) if (o.alive && !o.drop && !o.dormant && o.team !== player.team) { const d = Math.hypot(o.x - player.x, o.z - player.z); if (d < bd) { bd = d; near = o; } }
+  const post = TH.op ? e => opPost(TH.op, e, enemies) : TH.obj ? e => objPost(TH.obj, e, enemies) : null;   // 作戰：彈藥不夠先去補給點（operation.js opPost）   // 市區目標戰：沒有敵人在附近就照目標走
   if (near) { player.foe = near; stepMech(player, dt, near, post); }
   else if (post) { player.foe = null; stepMech(player, dt, NOBODY, post); }
   else applyFrame(player, { mx: 0, mz: 0, aimYaw: player.torsoYaw, aim: null, fire: {}, ready: {}, boost: null, hold: false }, dt);
