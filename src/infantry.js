@@ -29,7 +29,7 @@ export const INF = {
   rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 1,
   // 教戰守則（INF.doctrine）：'old' = 機槍打頭、無後座力砲隨機打還沒壞的武器 / 四肢
   //   'bbr' =「盲、跛、繞背」（2026-12-08，現在的預設）：
-  //     盲：機槍先打還看得見的王牌機的頭（頭壞 → 散布 ×2.5、轉身慢），沒有就打步兵，再沒有才打雜魚機
+  //     盲：機槍先打頭還沒壞的機體（王牌、BAL.gruntParts 開著時雜魚也算；頭壞 → 散布 ×2.5、轉身慢），沒有就打步兵，再沒有才打機體軀幹
   //     跛：無後座力砲打王牌機的腳（腳壞 → 速度剩三成五）；腳壞了改打軀幹，傷害照車身方向（正面 ×0.6、側面 ×0.85、背面 ×1.35）
   //       雜魚機 / 載具：照正常的方向裝甲算（側背面打得斷履帶）
   //     繞背：目標正面對著自己、還在 8 格外 → 先不開（最多等 INF.holdMax 秒），讓別的角度的砲手打，或等它轉過去 / 跨過戰壕
@@ -300,9 +300,14 @@ function nearestSoldier(s, range) {
 }
 
 // ---------- 開火 ----------
+// 曳光彈（2026-12-08 調顯眼）：一串 4 顆前後跟著的光點（頭大尾小）、飛慢一點，看得出一條線
+const TRACER = { sp: 55, n: 4, gap: 0.012, s0: 0.11, tail: 0.55 };
 function tracer(x, y, z, tx, ty, tz, hex = RAMP.spark) {
-  const dx = tx - x, dy = ty - y, dz = tz - z, d = Math.hypot(dx, dy, dz) || 1, sp = 70;
-  spawnGlow({ x, y, z, vx: dx / d * sp, vy: dy / d * sp, vz: dz / d * sp, life: d / sp, s0: 0.05, s1: 0.04, ramp: hex, drag: 0 });
+  const dx = tx - x, dy = ty - y, dz = tz - z, d = Math.hypot(dx, dy, dz) || 1, sp = TRACER.sp;
+  for (let i = 0; i < TRACER.n; i++) {
+    const k = 1 - i / TRACER.n * TRACER.tail;
+    spawnGlow({ x, y, z, vx: dx / d * sp, vy: dy / d * sp, vz: dz / d * sp, life: d / sp, delay: i * TRACER.gap, s0: TRACER.s0 * k, s1: TRACER.s0 * 0.8 * k, ramp: hex, drag: 0, vr: 0 });
+  }
 }
 function flash(x, y, z, k = 1) { spawnGlow({ x, y, z, life: 0.06, s0: 0.12 * k, s1: 0.02, ramp: RAMP.spark }); }
 const ASPECT_MUL = { front: 0.6, side: 0.85, rear: 1.35 };
@@ -334,11 +339,11 @@ function mgFire(s, m, dt) {
         const part = m.parts.head && !m.parts.head.broken ? 'head' : 'torso';
         STAT.mgHits++; STAT.parts['mg:' + part] = (STAT.parts['mg:' + part] ?? 0) + 1;
         hitMech(m, INF.mgDmg, (m.x - s.x) / d, (m.z - s.z) / d, 0.02, 'kinetic', part, INF.mgDmg);
-        if (Math.random() < 0.4) tracer(s.x, y0, s.z, m.x, hy, m.z);
-      } else if (Math.random() < 0.4) tracer(s.x, y0, s.z, m.x + R(-1.2, 1.2), hy + R(-0.6, 0.8), m.z + R(-1.2, 1.2));
+        if (Math.random() < 0.6) tracer(s.x, y0, s.z, m.x, hy, m.z, RAMP.fire);
+      } else if (Math.random() < 0.5) tracer(s.x, y0, s.z, m.x + R(-1.2, 1.2), hy + R(-0.6, 0.8), m.z + R(-1.2, 1.2), RAMP.fire);
     } else {
       const o = m, d = Math.hypot(o.x - s.x, o.z - s.z);
-      if (Math.random() < 0.35) tracer(s.x, y0, s.z, o.x + R(-0.5, 0.5), 0.3, o.z + R(-0.5, 0.5));
+      if (Math.random() < 0.5) tracer(s.x, y0, s.z, o.x + R(-0.5, 0.5), 0.3, o.z + R(-0.5, 0.5), RAMP.fire);
       // 掃射：目標附近的人都可能中
       for (const v of soldiers) if (v.alive && v.team !== s.team && Math.hypot(v.x - o.x, v.z - o.z) < 1.2 && Math.random() < (0.1 - d / 400) * INF.mgInf * (inTrench(v.x, v.z) ? 0.3 : 1)) STAT.byMg++, die(v, 'shot', v.x - s.x, v.z - s.z);
     }
@@ -380,7 +385,7 @@ function stepShells(dt) {
         // 盲跛繞背：雜魚機照方向裝甲；王牌機腳沒壞打腳，壞了打軀幹（照從哪一面打進去）
         const asp = aspectOf(hit, b.fx, b.fz);
         STAT.atHits++; STAT.parts['at:' + asp] = (STAT.parts['at:' + asp] ?? 0) + 1;
-        if (hit.grunt) hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', undefined, INF.atDmg);
+        if (hit.grunt) hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', BAL.gruntParts && !hit.vehicle && hit.parts.legs && !hit.parts.legs.broken ? 'legs' : undefined, INF.atDmg);   // 人型雜魚：先打腳；載具照方向裝甲（側背打得斷履帶）
         else if (hit.parts.legs && !hit.parts.legs.broken) { STAT.parts['at:legs'] = (STAT.parts['at:legs'] ?? 0) + 1; hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', 'legs', INF.atDmg); }
         else { STAT.parts['at:torso'] = (STAT.parts['at:torso'] ?? 0) + 1; hitMech(hit, INF.atDmg * ASPECT_MUL[asp], b.dx, b.dz, INF.atKb, 'kinetic', 'torso', INF.atDmg); }
       } else {
@@ -507,7 +512,7 @@ export function updateInfantry(dt, enemies) {
     if (S.state !== 'fight' || s.pick || G.now < (S.duckT ?? 0)) continue;
     if (s.role === 'mg') {
       let T;
-      if (INF.doctrine === 'bbr') T = nearestMechWhere(s, INF.mgRange, m => !m.grunt && m.parts.head && !m.parts.head.broken) ?? nearestSoldier(s, INF.mgRange) ?? nearestMech(s, INF.mgRange);
+      if (INF.doctrine === 'bbr') T = nearestMechWhere(s, INF.mgRange, m => m.parts.head && !m.parts.head.broken && (!m.grunt || BAL.gruntParts)) ?? nearestSoldier(s, INF.mgRange) ?? nearestMech(s, INF.mgRange);
       else { const m = nearestMech(s, INF.mgRange); T = m ?? nearestSoldier(s, INF.mgRange); }
       if (T) { s.yaw = Math.atan2(T.x - s.x, T.z - s.z); if (s.setT > INF.setup) mgFire(s, T, dt); }
     } else if (s.role === 'at') {
@@ -539,7 +544,7 @@ export function updateInfantry(dt, enemies) {
           s.yaw = Math.atan2(o.x - s.x, o.z - s.z);
           const d = Math.hypot(o.x - s.x, o.z - s.z), y0 = topOf(s) - 0.05;
           flash(s.x + Math.sin(s.yaw) * 0.25, y0, s.z + Math.cos(s.yaw) * 0.25, 0.5);
-          if (Math.random() < 0.3) tracer(s.x, y0, s.z, o.x, 0.3, o.z, RAMP.spark);
+          if (Math.random() < 0.45) tracer(s.x, y0, s.z, o.x, 0.3, o.z, RAMP.spark);
           if (Math.random() < (d < 3 ? 0.55 : Math.max(0.05, 0.28 - d / 90) * (inTrench(o.x, o.z) ? 0.35 : o.kneel > 0.5 ? 0.65 : 1))) STAT.byRifle++, die(o, 'shot', o.x - s.x, o.z - s.z);
           if (Math.random() < 0.15) sfx.enemyShot?.({ x: s.x, z: s.z });
         }

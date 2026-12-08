@@ -635,6 +635,8 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   const hdir = ah < 0.7 ? 'front' : ah < 2.27 ? 'side' : 'rear';
   // 雜魚機整台算同一個部位
   let part = m.grunt ? 'torso' : forced ?? (BAL.geoHit && hasBoxes(m) ? struck ?? samplePart(m, dx, dz) : pickPart(m, dir, right));
+  // 雜魚機部位（BAL.gruntParts）：本體照樣全額扣，另外記下打到哪個部位（下面 gruntSub 扣那個部位自己的耐久）
+  const sub = m.grunt && BAL.gruntParts && !m.fly && !m.swarm && !m.bug ? (forced && forced !== 'torso' ? forced : forced ? null : BAL.geoHit && hasBoxes(m) ? struck ?? samplePart(m, dx, dz) : pickPart(m, dir, right)) : null;
   if (!forced && partGone(m, part)) part = 'torso';   // 打壞的腳還在（拖著）：傷害算在軀幹
   // 弱點標定：被標記的機體，大多打到軀幹以外還沒壞的部位
   if (!m.grunt && !forced && hasStatus(m, 'mark') && Math.random() < 0.75) {
@@ -675,7 +677,9 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   let rk = 1;
   if (hasChip(m, 'reactive') && (m.parts[part].reactT ?? 0) <= G.now) { rk = 0.5; m.parts[part].reactT = G.now + 8; }
   if (CL.on) log('hit', { tgt: m.id, ...srcOf(), part, raw: Math.round(dmg * 10) / 10, eff, dir, hdir: m.vehicle && HIT.top ? 'top' : hdir });
-  damagePart(m, part, dmg * mul * eff * rk * corrodeK(m, part), dx, dz);   // 被腐蝕的部位吃更多傷害（status.js）
+  const dealt = dmg * mul * eff * rk * corrodeK(m, part);
+  if (sub) gruntSub(m, sub, dealt, dx, dz);
+  damagePart(m, part, dealt, dx, dz);   // 被腐蝕的部位吃更多傷害（status.js）
   const th = m.spec.legs.stagger ?? Infinity;
   if (m.alive && BAL.staggerAccum && th !== Infinity) {
     // 累積制（平衡實驗）：上次被打到現在消退一些，再加上這一下的威力
@@ -920,6 +924,23 @@ function breakShield(m, dx, dz) {
     p.g.visible = false; p.broken = true;
     sfx.partBreak();
   } else if (!p.broken) { p.hp = 0; p.broken = true; if (CL.on) log('break', { tgt: m.id, part: name, ...srcOf() }); breakPart(m, name, dx, dz); checkHalf(m, dx, dz); }
+}
+// 雜魚機的部位耐久（BAL.gruntParts）：本體耐久 × GRUNT_PART；扣光就壞（載具的腳 = 履帶、頭 = 瞄準鏡，不拆模型）
+const GRUNT_PART = { head: 0.35, legs: 0.5, armL: 0.4, armR: 0.4, wpnL: 0.4, wpnR: 0.4, backL: 0.4, backR: 0.4 };
+function gruntSub(m, name, dmg, dx, dz) {
+  const P = m.parts[name], k = GRUNT_PART[name];
+  if (!k || !P || partGone(m, name) || !m.alive) return;
+  if (m.vehicle && name === 'legs') {   // 履帶：跟側背面打斷的是同一條
+    if (!m.immobile && (m.trackHp -= dmg) <= 0) { m.immobile = true; smoke(m.x, 0.5, m.z, 8, 1.4, 0x55585f); sparks(m.x, 0.4, m.z, 0xffc070, 12, dx, dz); if (CL.on) log('break', { tgt: m.id, part: 'tracks', ...srcOf() }); }
+    return;
+  }
+  P.gMax ??= k * m.parts.torso.max; P.gHp ??= P.gMax;
+  if ((P.gHp -= dmg) > 0) return;
+  P.hp = 0; P.broken = true;
+  if (CL.on) log('break', { tgt: m.id, part: name, grunt: true, ...srcOf() });
+  if (m.vehicle && name === 'head') { sparks(m.x, m.model.hipY * m.k + 0.6, m.z, 0xffc070, 10, dx, dz); smoke(m.x, m.model.hipY * m.k + 0.6, m.z, 4, 0.8, 0x55585f); sfx.partBreak(); return; }   // 瞄準鏡壞了：冒煙，模型不拆
+  if (m.shield && !m.shield.front && wpnPart(m.shield.slot) === name) m.shield.hp = 0;
+  breakPart(m, name, dx, dz);
 }
 function breakPart(m, name, dx, dz) {
   // 彈藥架被打壞：彈藥壓回原本的上限、殉爆打軀幹
