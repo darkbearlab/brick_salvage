@@ -273,11 +273,23 @@ export const sfx = {
   // 機體爆炸：中頻爆裂 + 低頻衝擊 + 隆隆尾巴（k = 大小）
   explode(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('explode', Math.min(1.3, k), k > 1.1 ? 0.88 : 1)) return; tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
   blast(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('blast', Math.min(1.3, 0.75 + 0.25 * k), k > 1.2 ? 0.9 : 1)) return; tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
+  // 建築局部被打壞（一塊樓、岩塊碎掉）：有錄音就放碎裂聲，沒有就照舊借爆炸聲
+  crumble(p, k = 1) { if (!(VOL.real && BANK.crumble)) return this.blast(p, k); if (!voice('boom')) return; at(p, () => play('crumble', Math.min(1.3, 0.7 + 0.25 * k)), 2 * k); },
   // 建築倒塌（2026-12-08）：有錄音就放倒塌聲，沒有就照舊借爆炸聲
   collapse(p, k = 1) { if (!(VOL.real && BANK.collapse)) return this.blast(p, k); if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => play('collapse', Math.min(1.3, 0.7 + 0.25 * k), k > 1.4 ? 0.9 : 1), 2 * k); },
   boost() { if (play('boost')) return; noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); noise(0.35, 0.16, 1800, 0.8, 0.03, 'highpass'); sub(90, 45, 0.18, 0.1); },
   // 按住推進：每 0.16 秒呼叫一次 → 接成一條連續的噴射聲（停了自己淡掉）
   glide() {
+    // 有錄音（推進滑行的循環段）：一條循環的噴射聲；沒有就照舊合成
+    if (VOL.real && BANK.glide) {
+      holdVoice('glideR', () => {
+        const E = BANK.glide, s = ctx.createBufferSource(), g = ctx.createGain();
+        s.buffer = E.bufs[Math.floor(Math.random() * E.bufs.length)]; s.loop = true; s.playbackRate.value = 0.97 + Math.random() * 0.06;
+        s.connect(g).connect(sfxBus); s.start(ctx.currentTime, Math.random() * s.buffer.duration);
+        return { g, src: [s], vol: SAMPLE_K * E.g };
+      }, () => {}, 0.2);
+      return;
+    }
     holdVoice('glide', () => {
       const s = ctx.createBufferSource(); s.buffer = loopBuf('pink'); s.loop = true;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 650; f.Q.value = 0.6;

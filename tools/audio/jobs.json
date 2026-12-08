@@ -250,41 +250,52 @@
   ]
  },
  "partBreak": {
-  "desc": "部位被打壞（手臂 / 頭 / 武器掉下來）",
+  "desc": "部位被打壞（2026-12-08 第二版：第一版三段都不要）",
+  "tag": "r",
   "opt": {
    "maxLen": 1.4,
-   "tailDb": -38,
+   "tailDb": -46,
    "take": 3,
-   "minGap": 0.8
+   "minGap": 0.6,
+   "fade": 0.45
   },
   "src": [
    {
-    "file": "Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
-    "note": "金屬碎片掉落"
+    "file": "Mechanical Wave - Torturing Metal/METLFric_Screeching Metal Rub-11_MWSFX_TM.wav",
+    "note": "金屬刮擦尖叫，降速",
+    "pitch": 0.8
    },
    {
-    "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_metal_impact_002.wav",
-    "note": "拆除機器人金屬撞擊"
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Spade - HIT - Drumstick - Ring - Mute.wav",
+    "note": "鏟子敲擊，降速",
+    "pitch": 0.6
    },
    {
-    "file": "Mechanical Wave - Torturing Metal/METLImpt_Metal Impact-03_MWSFX_TM.wav",
-    "note": "金屬撞擊"
+    "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_pneumatic_texture_007.wav",
+    "note": "拆除機器人氣壓"
+   },
+   {
+    "file": "Justsoundeffects - Metal Movements/METLMvmt_Metal Rattle 11_JSE_MM_Mono.wav",
+    "note": "金屬嘎啦"
    }
   ]
  },
  "crash": {
   "desc": "撞牆、機體互撞、打樁拳打牆",
   "opt": {
-   "maxLen": 0.9,
-   "tailDb": -34,
+   "maxLen": 1.5,
+   "tailDb": -50,
    "take": 3,
-   "minGap": 0.6
+   "minGap": 0.6,
+   "fade": 0.45
   },
   "src": [
    {
     "file": "Pole Position Production - Bumper Cars/Bumper Car - t4 - EXT - IMPACTS - Start Maneuvers Hit Stop Various - ORTF - MKH8040.wav",
     "note": "碰碰車撞擊",
-    "thrDb": -12
+    "thrDb": -12,
+    "minGap": 1.5,
+    "minLen": 0.8
    },
    {
     "file": "Pole Position - The Metal Hit Sweeteners Library/Oil Barrel - HIT - Hammer - Take 2.wav",
@@ -296,7 +307,8 @@
     "note": "厚鐵錘擊",
     "pitch": 0.7
    }
-  ]
+  ],
+  "tag": "r"
  },
  "collapse": {
   "desc": "建築倒塌（以前借用爆炸聲）",
@@ -333,27 +345,33 @@
   "src": [
    {
     "file": "BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_small_014.wav",
-    "note": "小玻璃碎"
+    "note": "小玻璃碎",
+    "lp": 2200
    },
    {
     "file": "Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
     "note": "金屬碎片",
-    "pitch": 1.1
+    "pitch": 1.1,
+    "lp": 2200
    },
    {
     "file": "Pole Position - The Metal Hit Sweeteners Library/Toolbox - DROP.wav",
-    "note": "工具箱掉落"
+    "note": "工具箱掉落",
+    "lp": 2200
    }
-  ]
+  ],
+  "tag": "r"
  },
  "step": {
   "desc": "腳步（硬地：柏油 / 水泥；其他地面先照舊合成）",
   "opt": {
-   "maxLen": 0.45,
-   "tailDb": -30,
+   "maxLen": 0.8,
+   "tailDb": -48,
    "take": 4,
    "minGap": 0.35,
-   "fade": 0.5
+   "fade": 0.5,
+   "minLen": 0.6,
+   "lp": 1800
   },
   "src": [
    {
@@ -370,29 +388,40 @@
     "note": "石頭撞擊，降速",
     "pitch": 0.6
    }
-  ]
+  ],
+  "tag": "r"
  },
  "land": {
-  "desc": "跳躍 / 空投落地",
+  "desc": "跳躍 / 空投落地（2026-12-08 第二版：Epic Impacts 太卡通，換成碎石、挖土機、拆除機器人）",
+  "tag": "r",
   "opt": {
-   "maxLen": 1.2,
-   "tailDb": -38,
+   "maxLen": 1.4,
+   "tailDb": -46,
    "take": 2,
-   "minGap": 0.8
+   "minGap": 0.8,
+   "fade": 0.45,
+   "lp": 3000
   },
   "src": [
    {
-    "file": "344 Audio - Epic Impacts Vol. 1/Impact 021.wav",
-    "note": "大撞擊"
+    "file": "Pole Position Production - The Stone & Sand Library/Crushed Rock - DROP - Thick - Mono.wav",
+    "note": "厚碎石落下，降速",
+    "pitch": 0.7
    },
    {
-    "file": "344 Audio - Epic Impacts Vol. 1/Impact 045.wav",
-    "note": "大撞擊"
+    "file": "Pole Position Production - The Stone & Sand Library/Small Crushed Rock - DROP - Thick - Stereo.wav",
+    "note": "小碎石落下，降速",
+    "pitch": 0.65
    },
    {
-    "file": "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_steel_bar_01_010.wav",
-    "note": "鋼條砸石，降速",
-    "pitch": 0.6
+    "file": "Mechanical Wave - Excavator Sounds/VEHCnst_Excavator Bucket Shake_MWSFX_EXS 03.wav",
+    "note": "挖土機鏟斗",
+    "pitch": 0.8
+   },
+   {
+    "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_debris_rubble_texture_004.wav",
+    "note": "拆除機器人碎石",
+    "pitch": 0.8
    }
   ]
  },
@@ -422,10 +451,13 @@
  "deploy": {
   "desc": "背部武器 / 裝置展開",
   "opt": {
-   "maxLen": 0.6,
-   "tailDb": -32,
+   "maxLen": 1.0,
+   "tailDb": -50,
    "take": 3,
-   "minGap": 0.4
+   "minGap": 0.4,
+   "minLen": 0.65,
+   "fade": 0.45,
+   "lp": 2200
   },
   "src": [
    {
@@ -438,9 +470,13 @@
    },
    {
     "file": "Justsoundeffects - Industrial Robot/MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav",
-    "note": "液壓洩壓"
+    "note": "液壓洩壓",
+    "pick": [
+     0
+    ]
    }
-  ]
+  ],
+  "tag": "r"
  },
  "stow": {
   "desc": "收起武器",
@@ -450,7 +486,8 @@
    "take": 3,
    "minGap": 0.4,
    "minLen": 0.3,
-   "thrDb": -18
+   "thrDb": -18,
+   "lp": 2200
   },
   "src": [
    {
@@ -465,7 +502,8 @@
     "file": "Justsoundeffects - Industrial Robot/MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav",
     "note": "金屬扣上"
    }
-  ]
+  ],
+  "tag": "r"
  },
  "reload": {
   "desc": "換彈 / 補給開始",
@@ -510,6 +548,48 @@
    {
     "file": "Pole Position - Colt Python .357 Magnum/Colt Python 357 Magnum - VAR SFX - Loading Gun - CO100K.wav",
     "note": "左輪裝彈"
+   }
+  ]
+ },
+ "glide": {
+  "desc": "推進滑行（按住推進，循環）",
+  "tag": "r",
+  "loop": true,
+  "opt": {
+   "xfade": 0.3
+  },
+  "src": [
+   {
+    "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
+    "note": "煙火發射的噴氣段，降速",
+    "pitch": 0.6,
+    "from": 0.15,
+    "to": 2.4,
+    "lp": 4000
+   },
+   {
+    "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
+    "note": "同上，更低更悶",
+    "pitch": 0.45,
+    "from": 0.15,
+    "to": 2.8,
+    "lp": 2500
+   }
+  ]
+ },
+ "crumble": {
+  "desc": "建築局部被打壞（一塊樓、岩塊碎掉；整棟倒是 collapse）",
+  "opt": {
+   "maxLen": 1.2,
+   "tailDb": -38,
+   "take": 2,
+   "minGap": 0.8
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_steel_bar_01_010.wav",
+    "note": "鋼條砸石，降速（原本落地的第三段）",
+    "pitch": 0.6
    }
   ]
  }

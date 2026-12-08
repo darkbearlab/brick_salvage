@@ -572,7 +572,7 @@ function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時
       life: R(1.4, 2.4), s: R(0.45, 0.8), c0: t.rock ? 0x9a8c76 : 0xa8a298, c1: t.rock ? 0x5e5448 : 0x6a665e, drag: 1.8, delay: R(0, 0.25) });
   }
   if (!t.rock && Math.random() < 0.6) { explosion(cx, 0.8, cz, 0.45); burnAt(cx, 0.3, cz, R(4, 8), 0.6); }   // 岩石碎掉：只有灰塵
-  sfx.collapse({ x: cx, z: cz }, 1.3);
+  sfx.crumble({ x: cx, z: cz }, 1.3);
 }
 const SHADE = new Map();
 const shade = (hex, k) => { const key = hex * 1024 + Math.round(k * 1000); let r = SHADE.get(key); if (r === undefined) { col.setHex(hex).multiplyScalar(k); r = col.getHex(); if (SHADE.size < 50000) SHADE.set(key, r); } return r; };

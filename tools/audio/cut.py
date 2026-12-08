@@ -110,6 +110,13 @@ def main():
             o = {**J.get('opt', {}), **S}
             x = decode(os.path.join(SRC, S['file']), o.get('pitch', 1.0), o.get('hp', 0), o.get('lp', 0))
             if o.get('from') or o.get('to'): x = x[int(o.get('from', 0) * SR):int(o['to'] * SR) if o.get('to') else None]
+            if J.get('loop'):   # 循環音（2026-12-08）：from～to 這段頭尾交叉淡化接成一圈，一個來源一個檔
+                xf = int(SR * o.get('xfade', 0.25)); seg = x[:len(x) - xf].copy()
+                r = np.linspace(0, 1, xf); seg[:xf] = x[:xf] * r + x[len(x) - xf:] * (1 - r)
+                seg *= min(10 ** (-14 / 20) / (np.sqrt(np.mean(seg ** 2)) + 1e-12), 10 ** (-1 / 20) / (np.abs(seg).max() + 1e-9))
+                name = f'{ev}_{J.get("tag", "")}{si}_0.ogg'; write_ogg(os.path.join(d, name), seg); files.append(os.path.join(d, name))
+                cands.append({'file': f'{ev}/{name}', 'src': S['file'], 'at': o.get('from', 0), 'len': round(len(seg) / SR, 2), 'gainDb': 0, 'note': S.get('note', '') + '（循環）'})
+                print(f'{ev} [{si}] loop {len(seg) / SR:.2f}s'); continue
             segs, peak, floor = segments(x, o)
             segs = [s for s in segs if (o.get('clipOk') or s['clip'] < 0.004) and s['peakDb'] > peak + o.get('keepDb', -10)]
             if o.get('pick'): segs = [segs[i] for i in o['pick'] if i < len(segs)]
@@ -118,7 +125,7 @@ def main():
             print(f'{ev} [{si}] {S["file"][:70]}  peak {peak:.0f} dB floor {floor:.0f} dB  -> {len(segs)} segs')
             for k, s in enumerate(segs):
                 seg, gain = finish(x[s['a']:s['b']], o.get('fade', 0.35))
-                name = f'{ev}_{si}_{k}.ogg'
+                name = f'{ev}_{J.get("tag", "")}{si}_{k}.ogg'   # tag：重切過的換一組編號（評分表的舊評分不會套到新的段落上）
                 write_ogg(os.path.join(d, name), seg)
                 files.append(os.path.join(d, name))
                 cands.append({'file': f'{ev}/{name}', 'src': S['file'], 'at': round(s['t'], 2), 'len': round(len(seg) / SR, 2), 'gainDb': round(gain, 1), 'note': S.get('note', '')})
@@ -139,8 +146,9 @@ def bank():
         if ev.startswith('_'): continue
         src = P.get('from', ev)
         files = []
-        for k, u in enumerate(P['use']):
-            f = os.path.join(OUT, src, f'{src}_{u}.ogg')
+        for k, u in enumerate(P['use']):   # 'reload:1_0' = 借別的事件的段落；同一段寫兩次 = 出現機率加倍
+            sv, u = u.split(':') if ':' in u else (src, u)
+            f = os.path.join(OUT, sv, f'{sv}_{u}.ogg')
             if not os.path.exists(f): print('缺', f); continue
             name = f'{ev}_{k}.ogg'
             shutil.copy(f, os.path.join(G, name)); files.append(name)

@@ -118,14 +118,14 @@
      "zh": "部位被打壞",
      "use": "手臂 / 頭 / 武器被打掉",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "crash",
      "zh": "撞擊",
      "use": "撞牆、機體互撞、打樁拳打牆",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "collapse",
@@ -135,11 +135,18 @@
      "batch": 2
     },
     {
+     "ev": "crumble",
+     "zh": "建築局部碎裂",
+     "use": "一塊樓、岩塊被打碎（整棟倒是建築倒塌）",
+     "status": "b1",
+     "batch": 3
+    },
+    {
      "ev": "crunch",
      "zh": "踩扁路邊物",
      "use": "踩車、踩路燈、踩欄杆",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     }
    ]
   },
@@ -151,7 +158,7 @@
      "zh": "腳步",
      "use": "腳步（只有硬地：柏油 / 水泥換成錄音；沙、碎石、草、水邊還是合成）",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "servo",
@@ -171,29 +178,29 @@
      "ev": "glide",
      "zh": "推進滑行",
      "use": "按住推進（持續）",
-     "status": "todo",
-     "plan": "素材少：Cessna 208、Industrial gas boiler 加工"
+     "status": "b1",
+     "batch": 3
     },
     {
      "ev": "land",
      "zh": "落地",
      "use": "跳躍 / 空投落地",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "deploy",
      "zh": "展開",
      "use": "背部武器 / 裝置展開",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "stow",
      "zh": "收起",
      "use": "收武器、酸液彈發射",
      "status": "b1",
-     "batch": 2
+     "batch": 3
     },
     {
      "ev": "reload",
