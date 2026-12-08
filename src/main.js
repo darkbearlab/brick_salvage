@@ -517,17 +517,20 @@ function startConquestMode(fresh = false) {
 // 一片空地 + 兩邊各兩道戰壕；藍紅各 8 個十人小隊 + 6 台雜魚機（戰車、步兵戰車、吉普、飛彈車、人型）；
 //   雙方的雜魚機少於 INF_FIELD.mechs 台、小隊少於 INF.maxSquads 就每 INF_FIELD.every 秒從自己那一邊補 → 一直打下去
 //   鏡頭：自由鏡頭（拖曳 / WASD、滾輪縮放），跟據點戰觀戰同一套
-const INF_ARENA = infantryArena();
+const INF_ARENA = infantryArena(), LINE_ARENA = infantryArena({ oneSide: true });
 const INF_FIELD = { mechs: 6, every: 20, units: ['tank', 'ifv', 'jeep', 'atgm', 'trooper', 'ifv'] };
 let infT = 0;
 function infSpawn(team, k, at, drop) {
   const e = spawnEnemy({ x: team === 'blue' ? 50 : -50, z: at.z }, gruntOf(k), at, { team, colors: team === 'blue' ? BLUE_COLORS : GRUNT_COLORS, grunt: true, noDrop: !drop });
-  e.ai.flank = 0;
+  e.ai.flank = infGroup();
   return e;
 }
+// 雜魚三台一組（ai.js laneGoal 照 ai.flank 分組排左中右三路；全部同一組會被排成十幾路、往旁邊偏到幾十格外）
+let infN = 0;
+const infGroup = () => 1e-3 * (1 + Math.floor(infN++ / 3));
 function startInfantryField() {
   resetWorld(INF_ARENA); applyHeavy(); applySwarm();   // 載具、戰車的數值跟拼裝連戰一樣
-  MODE.name = 'watch'; MODE.kind = 'infantry'; MODE.round = 1;
+  MODE.name = 'watch'; MODE.kind = 'infantry'; MODE.sub = 'field'; MODE.round = 1;
   AI.sandbox = false; AI.passive = false; AI.diff = DIFFS.normal;
   if (player) { removeMech(player); player.alive = false; }
   $('menu').classList.add('hidden'); $('duel').classList.add('hidden'); $('hud').classList.add('hidden');
@@ -564,6 +567,64 @@ function infStep(dt) {
     }
   }
   if ((infStep.pT = (infStep.pT ?? 0) - dt) <= 0) { infStep.pT = 0.5; infPanel(); }
+}
+// ---------- 戰壕防線測試場（2026-12-08，純觀戰）----------
+// 藍軍只有步兵：前線 6 隊、後線 4 隊守在左邊兩道戰壕（不往前推），每 LINE.reinf 秒補一隊（最多 LINE.squads 隊，先補人少的那段）
+// 紅軍從右邊衝：開場 LINE.first 台雜魚 + 一台配裝很差的王牌（LINE_ACE）；之後每 LINE.every 秒一波 LINE.wave 台（場上最多 LINE.cap 台）；王牌被打掉 LINE.aceBack 秒後再來一台
+const LINE = { first: 14, wave: 6, every: 30, cap: 22, aceBack: 30, reinf: 15, squads: 12,
+  units: ['jeep', 'jeep', 'ifv', 'ifv', 'tank', 'atgm', 'trooper', 'trooper', 'brawler', 'scout', 'bazooka', 'mortar'] };
+// 配裝很差的王牌：輕軀幹、鏡面裝甲（怕實彈）、狙擊槍（一發一發，打不到散開的人）、光束劍、直射飛彈（鎖不到步兵）、右背空著
+const LINE_ACE = { name: '雜牌王牌', faction: 'base', head: 'std', core: 'light', legs: 'biped', armL: 'saber', armR: 'sniper', backL: 'missile', backR: null,
+  armor: { head: 'mirror', torso: 'mirror', arms: 'mirror', legs: 'mirror' } };
+let line = null;
+function lineSpawn(k, z) {
+  const X = LINE_ARENA.W / 2, at = { x: X - 6 - Math.random() * 8, z: z ?? (Math.random() - 0.5) * (LINE_ARENA.H - 16) };
+  const e = spawnEnemy({ x: -X, z: at.z }, gruntOf(k), at, { team: 'red', colors: GRUNT_COLORS, grunt: true, noDrop: true });
+  e.ai.flank = infGroup();
+  return e;
+}
+function lineAce() {
+  const X = LINE_ARENA.W / 2;
+  line.ace = spawnEnemy({ x: -X, z: 0 }, LINE_ACE, { x: X - 8, z: 0 }, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, noDrop: true });
+  line.aces++; line.aceT = 0;
+  toast(line.aces > 1 ? `第 ${line.aces} 台雜牌王牌進場` : '雜牌王牌進場');
+}
+function startInfantryLine() {
+  resetWorld(LINE_ARENA); applyHeavy(); applySwarm();
+  MODE.name = 'watch'; MODE.kind = 'infantry'; MODE.sub = 'line'; MODE.round = 1;
+  AI.sandbox = false; AI.passive = false; AI.diff = DIFFS.normal;
+  if (player) { removeMech(player); player.alive = false; }
+  $('menu').classList.add('hidden'); $('duel').classList.add('hidden'); $('hud').classList.add('hidden');
+  $('watch').classList.remove('hidden');
+  setSensorsVisible(false);
+  G.noKillCam = true;
+  cqCam.free = true; cqCam.x = -LINE_ARENA.W / 2 + 50; cqCam.z = 0; cqCam.zoom = 1.5; cqCam.chase = false;
+  document.querySelector('#watch .whint').textContent = '拖曳 / WASD 移動鏡頭・滾輪縮放・Esc 暫停';
+  $('cqCamBar').classList.add('hidden');
+  startInfantry(LINE_ARENA, { defend: 'blue', front: 6, rear: 4 });
+  line = { t: LINE.every, rT: LINE.reinf, waves: 1, aces: 0, aceT: 0, ace: null, killed: 0 };
+  for (let i = 0; i < LINE.first; i++) lineSpawn(LINE.units[i % LINE.units.length], (i / (LINE.first - 1) - 0.5) * (LINE_ARENA.H - 20));
+  lineAce();
+  infPanel();
+  toast('戰壕防線：紅軍雜魚機群 + 雜牌王牌衝鋒');
+}
+function lineStep(dt) {
+  updateInfantry(dt, enemies);
+  const red = enemies.filter(e => e.alive && e.team === 'red');
+  if ((line.t -= dt) <= 0) {
+    line.t = LINE.every; line.waves++;
+    for (const e of enemies.slice()) if (!e.alive) { line.killed++; removeEnemy(e); }
+    for (let i = 0; i < LINE.wave && red.length + i < LINE.cap; i++) lineSpawn(LINE.units[Math.floor(Math.random() * LINE.units.length)]);
+  }
+  if (line.ace && !line.ace.alive && (line.aceT += dt) > LINE.aceBack) lineAce();
+  if ((line.rT -= dt) <= 0) { line.rT = LINE.reinf; reinforceInfantry('blue', 1, true, LINE.squads); }
+  if ((lineStep.pT = (lineStep.pT ?? 0) - dt) <= 0) {
+    lineStep.pT = 0.5;
+    const I = infInfo(), A = line.ace;
+    $('wBName').textContent = `藍軍步兵 ${I.blue.men}（${I.blue.squads} 隊・機槍 ${I.blue.mg}・砲 ${I.blue.at}）`;
+    $('wRName').textContent = `紅軍機體 ${red.length}・第 ${line.waves} 波・王牌 ${A?.alive ? '在場' : `${Math.max(0, Math.ceil(LINE.aceBack - line.aceT))} 秒後再來`}（第 ${line.aces} 台）`;
+    $('wBGuns').innerHTML = '';
+  }
 }
 // 據點戰・參戰：玩家 = 藍隊 1 號機（另外 5 台 AI）；開場先選機體（選好之前時間停住）
 function startConquestPlay() {
@@ -1583,7 +1644,7 @@ function hidePanel() { $('panel').classList.add('hidden'); }
 const panelOpen = () => !$('panel').classList.contains('hidden');
 function restart() { MODE.name === 'city' ? startCity(MODE.city.seed) : MODE.name === 'theseus' ? startTheseus() : MODE.name === 'online' ? startOnline() : MODE.name === 'conquest' ? startConquestPlay() : MODE.name === 'explore' ? startRun() : MODE.name === 'endless' ? startEndless() : MODE.name === 'duel' ? startDuel(MODE.duel.preset, MODE.duel.diffKey) : MODE.name === 'watch' ? nextWatch() : startSandbox(); }
 const WATCH_LIMIT = 180;   // 觀戰一場最多幾秒（遊戲時間）
-const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : MODE.kind === 'infantry' ? startInfantryField() : startBrainPack();
+const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : MODE.kind === 'infantry' ? (MODE.sub === 'line' ? startInfantryLine() : startInfantryField()) : startBrainPack();
 function pause() {
   if (veilActive()) return;   // 轉場遮幕蓋著的時候不能暫停（不然離開模式後遮幕的 callback 還會跑）
   hideBrief();
@@ -1671,6 +1732,7 @@ $('mWatchMenu').onclick = () => {
     { label: '新機體 vs 舊敵人', desc: '同一套雜魚包，敵人用舊規格的起步和剎車；王牌用現在的規格，由會按住滑行、右手自己追目標的駕駛操作', run: () => startBrainPack(true, { ace: 'pilot', foe: 'old' }) },
     { label: '舊機體 vs 舊敵人（對照）', desc: '王牌和敵人都用分出專案時的規格（舊的起步和短衝），拿來跟上面那個比', run: () => startBrainPack(true, { ace: 'old', foe: 'old' }) },
     { label: '步兵測試場', desc: '一片空地、兩邊各兩道戰壕：藍紅各 8 個十人步兵小隊（機槍、無後座力砲、步槍）加 6 台雜魚機，打掉的會從自己那一邊補上・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryField() },
+    { label: '戰壕防線', desc: '藍軍只有步兵，十個十人小隊守在左邊兩道戰壕；紅軍一群雜魚機加一台配裝很差的王牌（輕軀幹、鏡面裝甲、狙擊槍、光束劍、鎖不到步兵的飛彈）從右邊衝過來，每 30 秒再來一波・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryLine() },
     { label: '拼裝連戰的關卡', desc: '電腦開開場機，一場一關輪流打第 1～9 關（每場都是全新的開場機）：分波進場、坑洞和掩體、每三關一場王牌戰', run: () => startBrainPack(true, { ace: 'pilot', foe: 'new', stage: true }) },
   ]);
 };
@@ -2086,7 +2148,7 @@ function step(t) {
     const cq = (watching || MODE.name === 'conquest') && MODE.kind === 'conquest';
     if (cq) cqPre(dt);
     // 其他機體：各自的控制器出幀 → 執行器照做（ai.js stepMech：內建 AI / 外掛大腦 / 遠端）；據點戰沒有對手就不打（不要拿玩家 = 隊友當目標）
-    if (watching && MODE.kind === 'infantry') infStep(dt);   // 步兵測試場
+    if (watching && MODE.kind === 'infantry') MODE.sub === 'line' ? lineStep(dt) : infStep(dt);   // 步兵測試場
     const objE = TH?.obj?.convoy ? e => objEnemyPost(TH.obj, e) : null;   // 市區的攔截車隊：運輸車照路線開往出口
     for (const e of enemies.slice()) stepMech(e, dt, e.foe ?? (cq ? NOBODY : player), cq ? cqPost : objE);
     if (cq && !MODE.result) {
@@ -2417,7 +2479,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => { cqCam.drag = null; });
 addEventListener('wheel', e => { if (cqOn() && !cqUi(e)) { cqCam.zoom = Math.max(0.5, Math.min(2.6, cqCam.zoom * Math.exp(e.deltaY * 0.0012))); e.preventDefault(); } }, { passive: false });
-window.__dbg = { startInfantryField, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
+window.__dbg = { startInfantryField, startInfantryLine, get line() { return line; }, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
 showMenu();
 { const q = new URLSearchParams(location.search).get('city'); if (q != null) startCity(Math.max(1, Math.floor(+q) || 1)); }   // 都市地圖試作：?city=種子
 camTarget.set(player.x, 0, player.z);
