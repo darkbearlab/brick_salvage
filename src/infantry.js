@@ -26,7 +26,17 @@ import { smokes, smokeHides } from './tech.js';
 export const INF = {
   squadN: 10, walk: 1.5, run: 2.2, see: 26, mgRange: 24, atRange: 26, rifleRange: 22,
   setup: 1.2, mgDmg: 4, mgRate: 9, mgBurst: 1.3, mgRest: 1.4, atDmg: 85, atSpeed: 26, atReload: 9, atKb: 6,
-  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 1, duck: 2.2, duckR: 6, wireSlow: 0.3, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
+  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 1,
+  // 教戰守則（INF.doctrine）：'old' = 機槍打頭、無後座力砲隨機打還沒壞的武器 / 四肢
+  //   'bbr' =「盲、跛、繞背」（2026-12-08，現在的預設）：
+  //     盲：機槍先打還看得見的王牌機的頭（頭壞 → 散布 ×2.5、轉身慢），沒有就打步兵，再沒有才打雜魚機
+  //     跛：無後座力砲打王牌機的腳（腳壞 → 速度剩三成五）；腳壞了改打軀幹，傷害照車身方向（正面 ×0.6、側面 ×0.85、背面 ×1.35）
+  //       雜魚機 / 載具：照正常的方向裝甲算（側背面打得斷履帶）
+  //     繞背：目標正面對著自己、還在 8 格外 → 先不開（最多等 INF.holdMax 秒），讓別的角度的砲手打，或等它轉過去 / 跨過戰壕
+  //     打完就換位：開一砲就沿著壕溝換一格（後焰會暴露位置）
+  //     散開：機體 8 格內，人跟人拉開到 0.9 格
+  doctrine: 'bbr', holdMax: 6,   // 2026-12-08 戰壕防線 A/B 各 20 場（150 秒）：擊毀機體 5.05 → 6.4 場均、每擊毀一台死的步兵 39 → 32、王牌平均 27 → 24 秒打掉；差距約 1.4 個標準誤，還不算確定
+  duck: 2.2, duckR: 6, wireSlow: 0.3, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
 };
 const MAX = 480;   // 畫得出來的人數（活的 + 屍體）；活的最多 MAX_ALIVE，屍體太多就從最早的開始收掉
 const MAX_ALIVE = 300;
@@ -120,6 +130,7 @@ function buildTrenchMesh(lines) {
 }
 
 export function clearInfantry() {
+  for (const k in STAT) if (k.startsWith('dead_') || k === 'holds') delete STAT[k];
   Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0, shells: 0, sos: 0, smoke: 0, wireCut: 0 });
   support = {}; barrageUntil = 0; sos = null; sosReady = 0; arty = []; smokeFx = []; wire = null;
   if (wireMesh) { scene.remove(wireMesh); wireMesh = null; }
@@ -211,6 +222,7 @@ function die(s, cause, dx = 0, dz = 0, power = 1) {
   if (!s.alive) return;
   s.alive = false; s.dead = true;
   STAT.deaths[cause] = (STAT.deaths[cause] ?? 0) + 1;
+  STAT['dead_' + s.team] = (STAT['dead_' + s.team] ?? 0) + 1;
   const g = BAL.gore, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, low = inTrench(s.x, s.z) ? -0.3 : 0;
   s.corpse = { fy: Math.atan2(ux, uz), f: 0, flat: 1, vx: 0, vz: 0, low };
   if (cause === 'blast' && g) {
@@ -293,6 +305,18 @@ function tracer(x, y, z, tx, ty, tz, hex = RAMP.spark) {
   spawnGlow({ x, y, z, vx: dx / d * sp, vy: dy / d * sp, vz: dz / d * sp, life: d / sp, s0: 0.05, s1: 0.04, ramp: hex, drag: 0 });
 }
 function flash(x, y, z, k = 1) { spawnGlow({ x, y, z, life: 0.06, s0: 0.12 * k, s1: 0.02, ramp: RAMP.spark }); }
+const ASPECT_MUL = { front: 0.6, side: 0.85, rear: 1.35 };
+// 從 (x, z) 看過去，打在機體的哪一面（照車身 legYaw）
+function aspectOf(m, x, z) {
+  let a = Math.atan2(x - m.x, z - m.z) - (m.legYaw ?? m.torsoYaw ?? 0);
+  a = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+  return a < 0.7 ? 'front' : a < 2.27 ? 'side' : 'rear';
+}
+function nearestMechWhere(s, range, ok) {
+  let best = null, bd = range;
+  for (const m of hostileMechs(s.team)) { if (!ok(m)) continue; const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < bd && sees(s.x, s.z, m.x, m.z)) { bd = d; best = m; } }
+  return best;
+}
 const PARTS_AT = ['armL', 'armR', 'wpnL', 'wpnR', 'backL', 'backR', 'legs'];
 function mgFire(s, m, dt) {
   // 一陣一陣：每秒 INF.mgRate 發；打機體：命中率照距離，打中先打頭（頭壞了打軀幹）
@@ -328,7 +352,7 @@ function atFire(s, m, ty = null) {
   const d = Math.hypot(m.x - s.x, m.z - s.z), t = d / INF.atSpeed;
   const tx = m.x + m.vx * t * 0.6 + R(-0.5, 0.5) * d / 20, tz = m.z + m.vz * t * 0.6 + R(-0.5, 0.5) * d / 20;
   const dx = tx - s.x, dz = tz - s.z, l = Math.hypot(dx, dz) || 1, y0 = topOf(s) + 0.05;
-  shells.push({ x: s.x, y: y0, z: s.z, dx: dx / l, dz: dz / l, dy: ((ty ?? (m.model?.hipY ?? 1) * (m.k ?? 1) + 0.3) - y0) / l, left: INF.atRange * 1.3, team: s.team, from: s });
+  shells.push({ x: s.x, y: y0, z: s.z, dx: dx / l, dz: dz / l, dy: ((ty ?? (m.model?.hipY ?? 1) * (m.k ?? 1) + 0.3) - y0) / l, left: INF.atRange * 1.3, team: s.team, from: s, doc: INF.doctrine, fx: s.x, fz: s.z });
   // 後焰：往後噴一道火光 + 一團煙（暴露位置）
   for (let i = 0; i < 6; i++) spawnGlow({ x: s.x, y: y0, z: s.z, vx: -dx / l * R(4, 9) + R(-1, 1), vy: R(0, 1.5), vz: -dz / l * R(4, 9) + R(-1, 1), life: R(0.12, 0.25), s0: 0.16, s1: 0.04, ramp: RAMP.fire, drag: 2 });
   for (let i = 0; i < 5; i++) spawnPuff({ x: s.x - dx / l * R(0.3, 1.2), y: y0, z: s.z - dz / l * R(0.3, 1.2), vx: -dx / l * R(0.5, 1.5), vy: R(0.2, 0.6), vz: -dz / l * R(0.5, 1.5), life: R(1.2, 2), s: R(0.3, 0.5), c0: 0xb0aca4, c1: 0x6e6a64, drag: 1.4 });
@@ -352,10 +376,19 @@ function stepShells(dt) {
     b.x += b.dx * ht; b.z += b.dz * ht; b.y += b.dy * ht; b.left -= ht;
     if (Math.random() < 0.7) spawnPuff({ x: b.x, y: b.y, z: b.z, life: 0.5, s: 0.1, c0: 0xc8c4bc, c1: 0x7a7670, drag: 1 });
     if (hit) {
-      const opts = PARTS_AT.filter(k => hit.parts[k] && !hit.parts[k].broken && hit.parts[k].g?.visible !== false);
-      const part = opts.length ? opts[Math.floor(Math.random() * opts.length)] : 'torso';
-      STAT.atHits++; STAT.parts['at:' + part] = (STAT.parts['at:' + part] ?? 0) + 1;
-      hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', part, INF.atDmg);
+      if (b.doc === 'bbr') {
+        // 盲跛繞背：雜魚機照方向裝甲；王牌機腳沒壞打腳，壞了打軀幹（照從哪一面打進去）
+        const asp = aspectOf(hit, b.fx, b.fz);
+        STAT.atHits++; STAT.parts['at:' + asp] = (STAT.parts['at:' + asp] ?? 0) + 1;
+        if (hit.grunt) hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', undefined, INF.atDmg);
+        else if (hit.parts.legs && !hit.parts.legs.broken) { STAT.parts['at:legs'] = (STAT.parts['at:legs'] ?? 0) + 1; hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', 'legs', INF.atDmg); }
+        else { STAT.parts['at:torso'] = (STAT.parts['at:torso'] ?? 0) + 1; hitMech(hit, INF.atDmg * ASPECT_MUL[asp], b.dx, b.dz, INF.atKb, 'kinetic', 'torso', INF.atDmg); }
+      } else {
+        const opts = PARTS_AT.filter(k => hit.parts[k] && !hit.parts[k].broken && hit.parts[k].g?.visible !== false);
+        const part = opts.length ? opts[Math.floor(Math.random() * opts.length)] : 'torso';
+        STAT.atHits++; STAT.parts['at:' + part] = (STAT.parts['at:' + part] ?? 0) + 1;
+        hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', part, INF.atDmg);
+      }
       explosion(b.x, Math.max(0.4, b.y), b.z, 0.5);
       shells.splice(i, 1); continue;
     }
@@ -420,8 +453,10 @@ export function updateInfantry(dt, enemies) {
     if (s.sq.assault && (s.team === 'red' ? s.x < -W / 2 + 4 : s.x > W / 2 - 4)) { s.alive = false; s.gone = true; STAT.through++; continue; }   // 衝鋒的人走到對面的邊：突破（離開戰場）
     const S = s.sq;
     let fx = 0, fz = 0, flee = 0;
+    let md = Infinity;
     for (const m of ms) {
       const dx = s.x - m.x, dz = s.z - m.z, d = Math.hypot(dx, dz);
+      if (d < md) md = d;
       if (d < m.r * 0.85) { die(s, 'crush', m.vx + dx, m.vz + dz); sfx.crunch?.({ x: s.x, z: s.z }); break; }
       if (d < INF.avoidMech) { flee = 1; const k = (INF.avoidMech - d) / INF.avoidMech * 2.2 / (d || 1); fx += dx * k; fz += dz * k; }
     }
@@ -446,11 +481,12 @@ export function updateInfantry(dt, enemies) {
         if (d > 0.4) { fx += dx / d; fz += dz / d; want = INF.run; }
       }
     }
-    // 分散
+    // 分散（盲跛繞背：機體 8 格內拉開到 0.9 格）
+    const sep = INF.doctrine === 'bbr' && md < 8 ? 0.9 : 0.45;
     const c0 = tileC(s.x), r0 = tileR(s.z);
     for (let rr = r0 - 1; rr <= r0 + 1; rr++) for (let cc = c0 - 1; cc <= c0 + 1; cc++) {
       const b = buckets.get(key(cc, rr));
-      if (b) for (const o of b) { if (o === s) continue; const dx = s.x - o.x, dz = s.z - o.z, l2 = dx * dx + dz * dz; if (l2 < 0.2 && l2 > 1e-6) { const l = Math.sqrt(l2); fx += dx / l * (0.45 - l) * 3; fz += dz / l * (0.45 - l) * 3; if (!want) want = 0.6; } }
+      if (b) for (const o of b) { if (o === s) continue; const dx = s.x - o.x, dz = s.z - o.z, l2 = dx * dx + dz * dz; if (l2 < sep * sep && l2 > 1e-6) { const l = Math.sqrt(l2); fx += dx / l * (sep - l) * 3; fz += dz / l * (sep - l) * 3; if (!want) want = 0.6; } }
     }
     const fl = Math.hypot(fx, fz);
     if (want && wire[key(tileC(s.x), tileR(s.z))]) want *= INF.wireSlow;   // 鐵絲網：一步一步爬過去
@@ -470,13 +506,25 @@ export function updateInfantry(dt, enemies) {
     // 開火
     if (S.state !== 'fight' || s.pick || G.now < (S.duckT ?? 0)) continue;
     if (s.role === 'mg') {
-      const m = nearestMech(s, INF.mgRange), o = m ? null : nearestSoldier(s, INF.mgRange);
-      const T = m ?? o;
+      let T;
+      if (INF.doctrine === 'bbr') T = nearestMechWhere(s, INF.mgRange, m => !m.grunt && m.parts.head && !m.parts.head.broken) ?? nearestSoldier(s, INF.mgRange) ?? nearestMech(s, INF.mgRange);
+      else { const m = nearestMech(s, INF.mgRange); T = m ?? nearestSoldier(s, INF.mgRange); }
       if (T) { s.yaw = Math.atan2(T.x - s.x, T.z - s.z); if (s.setT > INF.setup) mgFire(s, T, dt); }
     } else if (s.role === 'at') {
       s.cd -= dt;
       const m = nearestMech(s, INF.atRange);
-      if (m) { s.yaw = Math.atan2(m.x - s.x, m.z - s.z); if (s.setT > INF.setup && s.cd <= 0) atFire(s, m); }
+      if (m) {
+        s.yaw = Math.atan2(m.x - s.x, m.z - s.z);
+        if (s.setT > INF.setup && s.cd <= 0) {
+          // 繞背：要打的是正面裝甲（雜魚機、或腳已經壞的王牌機）而且還遠 → 先等
+          const bbr = INF.doctrine === 'bbr', armorShot = m.grunt || !m.parts.legs || m.parts.legs.broken;
+          const hold = bbr && armorShot && aspectOf(m, s.x, s.z) === 'front' && Math.hypot(m.x - s.x, m.z - s.z) > 8 && (s.holdT = (s.holdT ?? 0) + dt) < INF.holdMax;
+          if (!hold) {
+            atFire(s, m); s.holdT = 0;
+            if (bbr && inTrench(s.x, s.z)) { const n = trenchNear(s.x + R(-1.5, 1.5), s.z + (Math.random() < 0.5 ? -1 : 1) * R(2, 4), 2); if (n) { s.spot = n; s.spotFor = S.cover; } }   // 打完就換位
+          } else STAT.holds = (STAT.holds ?? 0) + dt;
+        }
+      }
       else if (INF.atHe && s.cd <= 0 && s.setT > INF.setup) {
         // 沒有機體：對 3 人以上擠在一起的敵兵打高爆彈（INF.atHe）
         const o = nearestSoldier(s, INF.atRange);
@@ -704,4 +752,4 @@ export const infInfo = () => {
   for (const S of squads) if (!S.dead) o[S.team].squads++;
   return o;
 };
-export const infDebug = () => ({ soldiers, squads, shells, fields, stat: STAT, inTrench });
+export const infDebug = () => ({ INF, soldiers, squads, shells, fields, stat: STAT, inTrench });

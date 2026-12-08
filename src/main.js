@@ -2096,7 +2096,10 @@ function viewExtents() {
 
 // ---------- 主迴圈 ----------
 const TICK = location.search.includes('tick');
-const nextFrame = TICK ? cb => setTimeout(() => cb(performance.now()), 16) : requestAnimationFrame;
+// ?tick&fast（開發用，測試場 A/B 比較）：每格固定前進 1/30 秒、不等真實時間（算多快跑多快），每 10 格才畫一次
+const FAST = TICK && location.search.includes('fast');
+let fastClock = performance.now(), fastN = 0;
+const nextFrame = FAST ? cb => setTimeout(() => cb(fastClock += 1000 / 30), 0) : TICK ? cb => setTimeout(() => cb(performance.now()), 16) : requestAnimationFrame;
 let lensNow = false;
 let last = performance.now(), lastLocks = 0, garageK = 0, watchK = 1, killK = 0, shK = 0, shDead = false, introK = false;   // shDead：越肩時被擊毀了（還沒重新出擊）；introK：這次特寫是頭目登場； shK：越肩（滑鼠轉向）鏡頭的混合比例
 function frame(t) {
@@ -2468,7 +2471,7 @@ function step(t) {
     const panelPx = garage.open ? Math.min(820, innerWidth * 0.66) : $('menu').classList.contains('hidden') && $('duel').classList.contains('hidden') ? 0 : Math.min(560, innerWidth * 0.5);
     showMech(player.model.root); updateShowroom(raw, player.x, player.z, panelPx);
   } else hideMech(scene, player && mechs.includes(player) ? player.model.root : null);   // 觀戰已經把玩家移出場上（removeMech）：展示空間裡的模型直接丟掉，不要搬回戰場（以前會站在地圖中央）
-  renderFrame(showOn ? showScene : scene, showOn ? showCam : camera, !showOn && lensNow);   // 模型桌後製（src/post.js），O 鍵開關
+  if (!FAST || ++fastN % 10 === 0) renderFrame(showOn ? showScene : scene, showOn ? showCam : camera, !showOn && lensNow);   // 模型桌後製（src/post.js），O 鍵開關
 }
 addEventListener('pointerdown', unlockAudio);
 // 面板上的按鈕可以用數字鍵選（1 = 第一個）
