@@ -21,11 +21,12 @@ import { makeExitField } from './flowfield.js';
 import { bloodMist, bloodPool, clearGore, gib, meatSpray } from './gore.js';
 import { sfx } from './audio.js';
 import { extraTargets } from './weapons.js';
+import { smokes, smokeHides } from './tech.js';
 
 export const INF = {
   squadN: 10, walk: 1.5, run: 2.2, see: 26, mgRange: 24, atRange: 26, rifleRange: 22,
   setup: 1.2, mgDmg: 4, mgRate: 9, mgBurst: 1.3, mgRest: 1.4, atDmg: 85, atSpeed: 26, atReload: 9, atKb: 6,
-  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 0.5, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
+  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 1, duck: 2.2, duckR: 6, wireSlow: 0.3, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
 };
 const MAX = 480;   // 畫得出來的人數（活的 + 屍體）；活的最多 MAX_ALIVE，屍體太多就從最早的開始收掉
 const MAX_ALIVE = 300;
@@ -35,12 +36,20 @@ const TEAM = {
   red: { shirt: 0x6a5038, pants: 0x463626, helm: 0x9a3a2e, dir: -1 },
 };
 // 統計（infDebug().stat，測試場看效果用）
-const STAT = { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0 };
+// 火力支援（只有開場時 opts.support 有寫的才有；步兵衝鋒測試場）
+//   barrage：攻方的砲擊，打守方戰壕（前線 70%）；離自己人 ART.safe 格內的落點不打 → 自己人衝近了就自動延伸停火
+//   sos：守方叫的阻絕射擊：看到敵兵在無人地帶（離自己前線 ART.sosGap 格以外），ART.sosDelay 秒後往敵兵最密的地方打 ART.sosT 秒，冷卻 ART.sosCd
+//   smoke：攻方跳下一個掩體前（離敵人 ART.smokeR 格內）有一半機會往前丟煙（每隊 2 顆）：看不穿，機槍、步槍都打不到煙後面
+export const ART = { rate: 5, spread: 1.2, safe: 7, sosDelay: 4, sosT: 8, sosRate: 2.5, sosR: 5, sosCd: 25, sosGap: 6, smokeR: 24, smokeN: 2, smokeLife: 10, smokeRad: 3.2 };
+let support = {}, barrageUntil = 0, sos = null, sosReady = 0, arty = [], smokeFx = [];
+const STAT = { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0, shells: 0, sos: 0, smoke: 0, wireCut: 0 };
+let wire = null, wireMesh = null, wireIdx = null;
 let soldiers = [], squads = [], trench = null, trenchMesh = null, meshes = null, fields = {}, shells = [], sqId = 0, map = null;
 
 // ---------- 場地：一片空地 + 兩邊各兩道鋸齒戰壕 ----------
 // 150 × 90，四周圍牆；中間幾塊荒地、泥地；戰壕是格子的規則（不是挖下去的地形）：步兵在裡面只露頭，機體照樣走過去
 //   opts.oneSide：只有藍軍（左邊）兩道戰壕（防線測試場：紅軍從右邊衝過來）
+//   opts.wire：藍軍前線戰壕前面 4～5 格一道鐵絲網（2 格寬，每 12 格留 2 格缺口）：步兵走過去慢（INF.wireSlow），機體、砲彈會把它壓斷 / 炸斷
 //   opts.craters：無人地帶的彈坑數（步兵衝鋒測試場）：圓形小坑，跟戰壕一樣算掩護（只露頭）
 export function infantryArena(opts = {}) {
   const Wd = 150, Hd = 90;
@@ -66,7 +75,9 @@ export function infantryArena(opts = {}) {
     for (const [c, r] of cells) if (rnd() < 0.5) g[r][c] = 'd';
     lines.push({ c: c0, r: r0, rr, dir: 0, crater: true, cells }); k++;
   }
-  return { id: opts.craters ? 'infantry-assault' : opts.oneSide ? 'infantry-line' : 'infantry-field', W: Wd, H: Hd, grid: g, buildings: [], side: Wd / 2 - 8, trenches: lines, infantry: true };
+  const wire = [];
+  if (opts.wire) for (let r = 2; r < Hd - 2; r++) { if (r % 12 < 2) continue; for (const c of [49, 50]) if (g[r][c] !== '#') wire.push([c, r]); }
+  return { wire, id: opts.craters ? 'infantry-assault' : opts.oneSide ? 'infantry-line' : 'infantry-field', W: Wd, H: Hd, grid: g, buildings: [], side: Wd / 2 - 8, trenches: lines, infantry: true };
 }
 
 const key = (c, r) => r * W + c;
@@ -109,7 +120,9 @@ function buildTrenchMesh(lines) {
 }
 
 export function clearInfantry() {
-  Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0 });
+  Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0, shells: 0, sos: 0, smoke: 0, wireCut: 0 });
+  support = {}; barrageUntil = 0; sos = null; sosReady = 0; arty = []; smokeFx = []; wire = null;
+  if (wireMesh) { scene.remove(wireMesh); wireMesh = null; }
   soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null;
   if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); trenchMesh = null; }
   if (meshes) for (const k in meshes) meshes[k].count = 0;
@@ -126,8 +139,12 @@ export function startInfantry(M, opts = {}) {
   trench = new Uint8Array(W * H);
   for (const L of M.trenches) for (const [c, r] of L.cells) trench[key(c, r)] = 1;
   buildTrenchMesh(M.trenches);
+  wire = new Uint8Array(W * H);
+  for (const [c, r] of M.wire ?? []) wire[key(c, r)] = 1;
+  buildWireMesh(M.wire ?? []);
+  support = opts.support ?? {};
   // 流場：藍軍往右邊（紅軍的後方）、紅軍往左邊
-  const box = { c0: 0, r0: 0, c1: W - 1, r1: H - 1 }, cost = (c, r) => walkable(c, r) ? (trench[key(c, r)] ? 0 : 3) : -1;
+  const box = { c0: 0, r0: 0, c1: W - 1, r1: H - 1 }, cost = (c, r) => walkable(c, r) ? (trench[key(c, r)] ? 0 : wire[key(c, r)] ? 12 : 3) : -1;   // 鐵絲網：繞缺口
   const col = c => Array.from({ length: H - 2 }, (_, i) => ({ c, r: i + 1 }));
   fields.blue = makeExitField(2); fields.blue.setup(col(W - 3), box, cost); fields.blue.step(1e4, 0);
   fields.red = makeExitField(2); fields.red.setup(col(2), box, cost); fields.red.step(1e4, 0);
@@ -243,8 +260,10 @@ function onShot(x, y, z, dx, dy, dz, len) {
 }
 // 爆炸（fx.js BLAST）：中心炸開、外圈震倒；在壕溝裡範圍小一半
 function onBlast(x, z, sc) {
+  for (const S of squads) if (!S.dead && Math.hypot(S.x - x, S.z - z) < INF.duckR * Math.max(0.6, sc)) S.duckT = G.now + INF.duck * R(0.8, 1.3);   // 附近爆炸：小隊趴下、停火一下
+  if (wire) { const c0 = tileC(x), r0 = tileR(z), rr = Math.round(sc); for (let r = r0 - rr; r <= r0 + rr; r++) for (let c = c0 - rr; c <= c0 + rr; c++) if (Math.random() < 0.6) cutWire(c, r); }   // 砲彈炸斷鐵絲網
   for (const s of soldiers) {
-    const d = Math.hypot(s.x - x, s.z - z), k = inTrench(s.x, s.z) ? 0.5 : 1, kr = (0.7 + 0.9 * sc) * k;
+    const d = Math.hypot(s.x - x, s.z - z), k = inTrench(s.x, s.z) ? (G.now < (s.sq.duckT ?? 0) ? 0.35 : 0.5) : 1, kr = (0.7 + 0.9 * sc) * k;   // 壕溝裡趴低的：範圍更小
     if (!s.alive) { if (s.corpse && !s.gone && d < kr && BAL.gore) die2(s, x, z, sc); continue; }
     if (d < kr) die(s, 'blast', s.x - x, s.z - z, sc);
     else if (d < kr * 1.7) die(s, 'knock', s.x - x, s.z - z, sc);
@@ -256,7 +275,7 @@ BLAST.list.push(onBlast);
 
 // ---------- 目標 ----------
 const hostileMechs = team => mechs.filter(m => m.alive && !m.drop && m.team !== team && m.team !== 'none');
-const sees = (x, z, tx, tz, y = 0.45) => { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1; return rayBlock(x, z, dx / d, dz / d, d, y) >= d - 0.6; };
+const sees = (x, z, tx, tz, y = 0.45) => { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1; return rayBlock(x, z, dx / d, dz / d, d, y) >= d - 0.6 && !smokeHides(x, z, tx, tz); };
 function nearestMech(s, range) {
   let best = null, bd = range;
   for (const m of hostileMechs(s.team)) { const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < bd && sees(s.x, s.z, m.x, m.z)) { bd = d; best = m; } }
@@ -378,8 +397,8 @@ export function updateInfantry(dt, enemies) {
         if (G.now < (S.rushT ?? -1)) { S.state = 'move'; S.cover = null; continue; }
         if (S.state === 'fight' && (!S.cover || G.now > S.nextT)) {
           const N = nextCover(S.team, cx, cz);
-          if (N) { S.cover = N; S.nextT = G.now + Math.hypot(N.x - cx, N.z - cz) / INF.run + R(INF.boundWait[0], INF.boundWait[1]); }
-          else { S.cover = null; S.rushT = G.now + INF.rush; S.state = 'move'; }
+          if (N) { S.cover = N; S.nextT = G.now + Math.hypot(N.x - cx, N.z - cz) / INF.run + R(INF.boundWait[0], INF.boundWait[1]); maybeSmoke(S, cx, cz); }
+          else { S.cover = null; S.rushT = G.now + INF.rush; S.state = 'move'; maybeSmoke(S, cx, cz); }
         }
         continue;
       }
@@ -434,6 +453,7 @@ export function updateInfantry(dt, enemies) {
       if (b) for (const o of b) { if (o === s) continue; const dx = s.x - o.x, dz = s.z - o.z, l2 = dx * dx + dz * dz; if (l2 < 0.2 && l2 > 1e-6) { const l = Math.sqrt(l2); fx += dx / l * (0.45 - l) * 3; fz += dz / l * (0.45 - l) * 3; if (!want) want = 0.6; } }
     }
     const fl = Math.hypot(fx, fz);
+    if (want && wire[key(tileC(s.x), tileR(s.z))]) want *= INF.wireSlow;   // 鐵絲網：一步一步爬過去
     const tx = fl > 1e-3 && want ? fx / fl * want : 0, tz = fl > 1e-3 && want ? fz / fl * want : 0;
     const a = Math.min(1, dt * 6);
     s.vx += (tx - s.vx) * a; s.vz += (tz - s.vz) * a;
@@ -448,7 +468,7 @@ export function updateInfantry(dt, enemies) {
     s.kneel += ((still && S.state === 'fight' ? 1 : 0) - s.kneel) * Math.min(1, dt * 5);
     if (v > 0.3) s.yaw = Math.atan2(s.vx, s.vz);
     // 開火
-    if (S.state !== 'fight' || s.pick) continue;
+    if (S.state !== 'fight' || s.pick || G.now < (S.duckT ?? 0)) continue;
     if (s.role === 'mg') {
       const m = nearestMech(s, INF.mgRange), o = m ? null : nearestSoldier(s, INF.mgRange);
       const T = m ?? o;
@@ -479,6 +499,7 @@ export function updateInfantry(dt, enemies) {
     }
   }
   stepShells(dt);
+  stepSupport(dt, ms);
   let shown = 0;
   for (const s of soldiers) if (!s.gone) shown++;
   for (const s of soldiers) { if (shown <= MAX) break; if (!s.alive && !s.gone) { s.gone = true; shown--; } }   // 屍體太多：最早的先收
@@ -540,6 +561,98 @@ function corpse(s, dt, ms) {
   }
 }
 
+// ---------- 火力支援、鐵絲網、煙 ----------
+// 攻方開始砲擊 sec 秒（main.js 開場、之後每隔一段時間叫一次）
+export function startBarrage(sec) { if (support.barrage) barrageUntil = Math.max(barrageUntil, G.now) + sec; }
+const enemyOf = t => t === 'blue' ? 'red' : 'blue';
+const nearOwn = (team, x, z, r) => soldiers.some(s => s.alive && s.team === team && Math.abs(s.x - x) < r && Math.abs(s.z - z) < r && Math.hypot(s.x - x, s.z - z) < r);
+function incoming(x, z, sc) {
+  // 落彈：0.6～1.1 秒後落地；先在地上閃一下（看得出要落在哪），落地爆炸、掀土
+  arty.push({ x, z, sc, t: R(0.6, 1.1) });
+}
+function stepSupport(dt, ms) {
+  // 機體走過鐵絲網：壓斷
+  if (wire) for (const m of ms) { const c0 = tileC(m.x), r0 = tileR(m.z), rr = Math.ceil(m.r); for (let r = r0 - rr; r <= r0 + rr; r++) for (let c = c0 - rr; c <= c0 + rr; c++) cutWire(c, r); }
+  // 攻方砲擊：落在守方戰壕
+  const B = support.barrage;
+  if (B && G.now < barrageUntil && Math.random() < dt * ART.rate) {
+    const lines = map.trenches.filter(L => L.dir === (enemyOf(B) === 'blue' ? 1 : -1)).sort((a, b) => B === 'red' ? b.c - a.c : a.c - b.c);
+    if (lines.length) {
+      const L = lines[Math.random() < 0.7 || lines.length < 2 ? 0 : 1], cell = L.cells[Math.floor(Math.random() * L.cells.length)];
+      const x = toWorldX(cell[0]) + R(-ART.spread, ART.spread) * 2, z = toWorldZ(cell[1]) + R(-ART.spread, ART.spread);
+      if (!nearOwn(B, x, z, ART.safe)) { incoming(x, z, R(0.8, 1.1)); STAT.shells++; }
+    }
+  }
+  // 守方阻絕射擊
+  const D = support.sos;
+  if (D) {
+    if (!sos && G.now > sosReady) {
+      const sgn = D === 'blue' ? 1 : -1, lines = map.trenches.filter(L => L.dir === sgn).sort((a, b) => (b.c - a.c) * sgn);
+      const front = lines.length ? toWorldX(lines[0].c) : 0;
+      const foes = soldiers.filter(s => s.alive && s.team === enemyOf(D) && (s.x - front) * sgn > ART.sosGap + 2);
+      if (foes.length >= 6) {
+        let best = foes[0], bn = 0;   // 敵兵最密的地方
+        for (let i = 0; i < foes.length; i += 3) { const f = foes[i]; let n = 0; for (const o of foes) if (Math.hypot(o.x - f.x, o.z - f.z) < ART.sosR) n++; if (n > bn) { bn = n; best = f; } }
+        sos = { x: best.x, z: best.z, t0: G.now + ART.sosDelay, t1: G.now + ART.sosDelay + ART.sosT }; STAT.sos++;
+      }
+    }
+    if (sos && G.now > sos.t0) {
+      if (Math.random() < dt * ART.sosRate) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * ART.sosR, x = sos.x + Math.cos(a) * r, z = sos.z + Math.sin(a) * r; if (!nearOwn(D, x, z, ART.safe)) { incoming(x, z, R(0.7, 1)); STAT.shells++; } }
+      if (G.now > sos.t1) { sos = null; sosReady = G.now + ART.sosCd; }
+    }
+  }
+  for (let i = arty.length - 1; i >= 0; i--) {
+    const a = arty[i];
+    if ((a.t -= dt) > 0) { if (a.t < 0.35 && !a.lit) { a.lit = true; spawnGlow({ x: a.x, y: 0.05, z: a.z, life: 0.35, s0: 0.25, s1: 0.6, ramp: RAMP.spark }); } continue; }
+    arty.splice(i, 1);
+    if (free(a.x, a.z)) {
+      explosion(a.x, 0.15, a.z, a.sc);
+      for (let k = 0; k < 6; k++) spawnPuff({ x: a.x + R(-0.4, 0.4), y: 0.2, z: a.z + R(-0.4, 0.4), vx: R(-1.5, 1.5), vy: R(2.5, 5), vz: R(-1.5, 1.5), life: R(0.8, 1.4), s: R(0.3, 0.6), c0: 0x6a5a46, c1: 0x4a3e30, drag: 1.5, g: 9 });   // 掀起來的土
+    }
+  }
+  // 煙：自己畫（tech.js smokes 只管擋視線）
+  for (let i = smokeFx.length - 1; i >= 0; i--) {
+    const F = smokeFx[i];
+    if (G.now > F.S.until) { smokeFx.splice(i, 1); const j = smokes.indexOf(F.S); if (j >= 0) smokes.splice(j, 1); continue; }
+    if ((F.acc += dt) > 0.06) { F.acc = 0; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * F.S.r; spawnPuff({ x: F.S.x + Math.cos(a) * r, y: R(0.2, 1.2), z: F.S.z + Math.sin(a) * r, vx: R(-0.2, 0.2), vy: R(0.05, 0.25), vz: R(-0.2, 0.2), life: R(1.8, 2.8), s: R(0.9, 1.4), c0: 0xb4b6b8, c1: 0x84888c, drag: 1.2 }); }
+  }
+}
+// 攻方小隊往前跳之前：敵人在 ART.smokeR 格內、還有煙 → 一半機會往敵人方向 5 格丟一顆
+function maybeSmoke(S, cx, cz) {
+  if (support.smoke !== S.team || (S.smokes ?? ART.smokeN) <= 0 || Math.random() < 0.5) return;
+  const o = nearestSoldier({ x: cx, z: cz, team: S.team }, ART.smokeR);
+  if (!o) return;
+  S.smokes = (S.smokes ?? ART.smokeN) - 1;
+  const dx = o.x - cx, dz = o.z - cz, d = Math.hypot(dx, dz) || 1, k = Math.min(5, d * 0.45);
+  const X = { x: cx + dx / d * k, z: cz + dz / d * k, r: ART.smokeRad, until: G.now + ART.smokeLife };
+  smokes.push(X); smokeFx.push({ S: X, acc: 0 }); STAT.smoke++;
+}
+// 鐵絲網：每格一根木樁 + 兩道交叉的鐵絲（壓斷 / 炸斷就縮成 0）
+function buildWireMesh(cells) {
+  if (wireMesh) scene.remove(wireMesh);
+  wireMesh = null; wireIdx = new Map();
+  if (!cells.length) return;
+  const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x5a5650 }), cells.length * 3);
+  const M4 = new THREE.Matrix4(), Q1 = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler();
+  cells.forEach(([c, r], i) => {
+    const x = toWorldX(c), z = toWorldZ(r);
+    m.setMatrixAt(i * 3, M4.compose(P.set(x, 0.2, z), Q1.identity(), S.set(0.05, 0.4, 0.05)));
+    m.setMatrixAt(i * 3 + 1, M4.compose(P.set(x, 0.22, z), Q1.setFromEuler(E.set(0, 0.7, 0.25)), S.set(1.3, 0.025, 0.025)));
+    m.setMatrixAt(i * 3 + 2, M4.compose(P.set(x, 0.22, z), Q1.setFromEuler(E.set(0, -0.7, -0.25)), S.set(1.3, 0.025, 0.025)));
+    wireIdx.set(key(c, r), i);
+  });
+  m.castShadow = true;
+  scene.add(m);
+  wireMesh = m;
+}
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function cutWire(c, r) {
+  if (!wire || c < 0 || r < 0 || c >= W || r >= H || !wire[key(c, r)]) return;
+  wire[key(c, r)] = 0; STAT.wireCut++;
+  const i = wireIdx?.get(key(c, r));
+  if (i != null && wireMesh) { for (let k = 0; k < 3; k++) wireMesh.setMatrixAt(i * 3 + k, ZERO); wireMesh.instanceMatrix.needsUpdate = true; }
+}
+
 // ---------- 畫 ----------
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QF = new THREE.Quaternion(), QY = new THREE.Quaternion(), QP = new THREE.Quaternion();
 const P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), OFF = new THREE.Vector3(), AX = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), FLAT = new THREE.Matrix4(), col = new THREE.Color();
@@ -586,7 +699,7 @@ function draw() {
 }
 
 export const infInfo = () => {
-  const o = { blue: { men: 0, squads: 0, mg: 0, at: 0 }, red: { men: 0, squads: 0, mg: 0, at: 0 }, dead: soldiers.filter(s => !s.alive).length, shells: shells.length, through: STAT.through };
+  const o = { blue: { men: 0, squads: 0, mg: 0, at: 0 }, red: { men: 0, squads: 0, mg: 0, at: 0 }, dead: soldiers.filter(s => !s.alive).length, shells: shells.length, through: STAT.through, barrage: G.now < barrageUntil, sos: !!sos && G.now > sos.t0 };
   for (const s of soldiers) if (s.alive) { o[s.team].men++; if (s.role === 'mg') o[s.team].mg++; if (s.role === 'at') o[s.team].at++; }
   for (const S of squads) if (!S.dead) o[S.team].squads++;
   return o;

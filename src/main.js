@@ -58,7 +58,7 @@ import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { aceSpots, clearOp, opFailed, opMarks, opPost, opText, refillMech, startOp, stepOp } from './operation.js';
 import { spawnCivilians, updateCivilians } from './civilians.js';
-import { clearInfantry, infInfo, infantryArena, reinforceInfantry, startInfantry, updateInfantry } from './infantry.js';
+import { clearInfantry, infInfo, infantryArena, reinforceInfantry, startBarrage, startInfantry, updateInfantry } from './infantry.js';
 import { updateGore } from './gore.js';
 import { OBJ_KINDS, entriesOf, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
@@ -517,7 +517,7 @@ function startConquestMode(fresh = false) {
 // 一片空地 + 兩邊各兩道戰壕；藍紅各 8 個十人小隊 + 6 台雜魚機（戰車、步兵戰車、吉普、飛彈車、人型）；
 //   雙方的雜魚機少於 INF_FIELD.mechs 台、小隊少於 INF.maxSquads 就每 INF_FIELD.every 秒從自己那一邊補 → 一直打下去
 //   鏡頭：自由鏡頭（拖曳 / WASD、滾輪縮放），跟據點戰觀戰同一套
-const INF_ARENA = infantryArena(), LINE_ARENA = infantryArena({ oneSide: true }), ASSAULT_ARENA = infantryArena({ oneSide: true, craters: 55 });
+const INF_ARENA = infantryArena(), LINE_ARENA = infantryArena({ oneSide: true, wire: true }), ASSAULT_ARENA = infantryArena({ oneSide: true, craters: 55, wire: true });
 const INF_FIELD = { mechs: 6, every: 20, units: ['tank', 'ifv', 'jeep', 'atgm', 'trooper', 'ifv'] };
 let infT = 0;
 function infSpawn(team, k, at, drop) {
@@ -630,7 +630,9 @@ function lineStep(dt) {
 // 只有步兵：藍軍 ASSAULT.front + ASSAULT.rear 隊守左邊兩道戰壕；紅軍衝鋒小隊從右邊出發，穿過滿是彈坑的無人地帶
 //   紅軍接敵後一個彈坑一個彈坑往前跳（infantry.js nextCover），前面沒有掩體就在空地上衝；走到左邊邊緣 = 突破（離開戰場、記一筆）
 //   每 ASSAULT.every 秒紅軍補 ASSAULT.wave 隊（最多 ASSAULT.red 隊）、藍軍補 1 隊（最多 ASSAULT.blue 隊）
-const ASSAULT = { front: 5, rear: 3, start: 12, wave: 3, every: 15, red: 18, blue: 10 };
+//   火力支援（infantry.js ART）：紅軍開場砲擊 ASSAULT.barrage 秒、之後每 ASSAULT.barrageEvery 秒再打 ASSAULT.barrage2 秒，跳掩體時丟煙；
+//   藍軍有鐵絲網（前線前面，留缺口）、看到敵兵在無人地帶就叫阻絕射擊
+const ASSAULT = { front: 5, rear: 3, start: 12, wave: 3, every: 15, red: 18, blue: 10, barrage: 30, barrageEvery: 60, barrage2: 12 };
 let assault = null;
 function startInfantryAssault() {
   resetWorld(ASSAULT_ARENA);
@@ -644,8 +646,9 @@ function startInfantryAssault() {
   cqCam.free = true; cqCam.x = -10; cqCam.z = 0; cqCam.zoom = 1.5; cqCam.chase = false;
   document.querySelector('#watch .whint').textContent = '拖曳 / WASD 移動鏡頭・滾輪縮放・Esc 暫停';
   $('cqCamBar').classList.add('hidden');
-  startInfantry(ASSAULT_ARENA, { defend: 'blue', front: ASSAULT.front, rear: ASSAULT.rear, assault: 'red', attackers: ASSAULT.start });
-  assault = { t: ASSAULT.every, waves: 1 };
+  startInfantry(ASSAULT_ARENA, { defend: 'blue', front: ASSAULT.front, rear: ASSAULT.rear, assault: 'red', attackers: ASSAULT.start, support: { barrage: 'red', sos: 'blue', smoke: 'red' } });
+  assault = { t: ASSAULT.every, waves: 1, bT: ASSAULT.barrageEvery };
+  startBarrage(ASSAULT.barrage);
   toast('步兵衝鋒：紅軍穿過彈坑區攻打藍軍戰壕');
 }
 function assaultStep(dt) {
@@ -655,11 +658,12 @@ function assaultStep(dt) {
     reinforceInfantry('red', ASSAULT.wave, 'assault', ASSAULT.red);
     reinforceInfantry('blue', 1, true, ASSAULT.blue);
   }
+  if ((assault.bT -= dt) <= 0) { assault.bT = ASSAULT.barrageEvery; startBarrage(ASSAULT.barrage2); }
   if ((assaultStep.pT = (assaultStep.pT ?? 0) - dt) <= 0) {
     assaultStep.pT = 0.5;
     const I = infInfo();
-    $('wBName').textContent = `藍軍（守）步兵 ${I.blue.men}（${I.blue.squads} 隊・機槍 ${I.blue.mg}・砲 ${I.blue.at}）`;
-    $('wRName').textContent = `紅軍（攻）步兵 ${I.red.men}（${I.red.squads} 隊）・第 ${assault.waves} 波・突破 ${I.through} 人`;
+    $('wBName').textContent = `藍軍（守）步兵 ${I.blue.men}（${I.blue.squads} 隊・機槍 ${I.blue.mg}・砲 ${I.blue.at}）${I.sos ? '・阻絕射擊中' : ''}`;
+    $('wRName').textContent = `紅軍（攻）步兵 ${I.red.men}（${I.red.squads} 隊）・第 ${assault.waves} 波・突破 ${I.through} 人${I.barrage ? '・砲擊中' : ''}`;
     $('wBGuns').innerHTML = '';
   }
 }
@@ -1770,7 +1774,7 @@ $('mWatchMenu').onclick = () => {
     { label: '舊機體 vs 舊敵人（對照）', desc: '王牌和敵人都用分出專案時的規格（舊的起步和短衝），拿來跟上面那個比', run: () => startBrainPack(true, { ace: 'old', foe: 'old' }) },
     { label: '步兵測試場', desc: '一片空地、兩邊各兩道戰壕：藍紅各 8 個十人步兵小隊（機槍、無後座力砲、步槍）加 6 台雜魚機，打掉的會從自己那一邊補上・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryField() },
     { label: '戰壕防線', desc: '藍軍只有步兵，十個十人小隊守在左邊兩道戰壕；紅軍一群雜魚機加一台配裝很差的王牌（輕軀幹、鏡面裝甲、狙擊槍、光束劍、鎖不到步兵的飛彈）從右邊衝過來，每 30 秒再來一波・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryLine() },
-    { label: '步兵衝鋒', desc: '只有步兵：藍軍八個十人小隊守左邊兩道戰壕，紅軍小隊從右邊穿過滿是彈坑的無人地帶衝過來，一個彈坑一個彈坑往前跳；走到左邊邊緣算突破・每 15 秒雙方補兵・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryAssault() },
+    { label: '步兵衝鋒', desc: '只有步兵：藍軍八個十人小隊守左邊兩道戰壕，紅軍小隊從右邊穿過滿是彈坑的無人地帶衝過來，一個彈坑一個彈坑往前跳、丟煙；紅軍開場砲擊藍軍戰壕（每分鐘再一次），藍軍有鐵絲網和阻絕射擊；走到左邊邊緣算突破・每 15 秒雙方補兵・拖曳 / WASD 移動鏡頭、滾輪縮放', run: () => startInfantryAssault() },
     { label: '拼裝連戰的關卡', desc: '電腦開開場機，一場一關輪流打第 1～9 關（每場都是全新的開場機）：分波進場、坑洞和掩體、每三關一場王牌戰', run: () => startBrainPack(true, { ace: 'pilot', foe: 'new', stage: true }) },
   ]);
 };
