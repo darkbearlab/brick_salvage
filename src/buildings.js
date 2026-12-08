@@ -7,6 +7,9 @@
 //   牆的方塊最多離支撐的柱子 4 塊（= 1 格）、屋頂板 10 塊 → 下面被打空、旁邊也撐不住的方塊直接垮下來（碎塊、灰塵），
 //   一格剩不到 30% 照樣倒塌成瓦礫 → 可能一路連鎖
 // 碰撞 / 子彈還是以「格」為單位（arena.js 的 '#'）；倒塌後那格變成 'r'（瓦礫地面）
+// 內部（2026-12-08）：被打到才建方塊，同時加上每層的樓板和柱子（裡面每 2 格一根、牆內側每 4 塊一根）→ 牆掛在樓板上、樓板掛在柱子上，
+//   一樓被打出大洞，上面幾層靠樓板撐住（不再整片垮）；打穿看到的是一層層樓板，不是空殼。內部不算耐久（一格的耐久、30%、整棟坍塌照舊只算外牆）
+// 畫法（2026-12-08 引擎最佳化）：沒被打過的建築是合併過的外殼網格（見 build），第一次被打才換成方塊 → 記憶體、三角形少很多
 // resetBuildings() 把整個場地的建築蓋回來（每局開始）；setLayout() 換一套建築（換地圖時）
 // 多層地圖：每層一套（buildLayerBuildings，蓋的時候 arena 要先切到那層），蓋在那層的 group 底下、用那層的迷霧；setBuildingLayer 換目前在動的那套
 // 方塊依位置分到 16 × 16 格的區塊，每個區塊一個 InstancedMesh：鏡頭外的區塊整塊不畫（大地圖靠這個撐住）
@@ -45,8 +48,8 @@ const STYLES = [
 ];
 
 const CHUNK = 16;
-let LAYOUT = ARENA_LAYOUT, chunks = new Map(), vox = [], tiles = new Map(), burning = new Set(), dirtyB = new Set();
-let sets = [], parent = scene, curMat = null;
+let LAYOUT = ARENA_LAYOUT, chunks = new Map(), live = new Map(), tiles = new Map(), burning = new Set(), dirtyB = new Set();   // chunks：外殼網格（每 16 × 16 格）；live：建了方塊的那幾棟（棟 → 它的 InstancedMesh）
+let sets = [], parent = scene, curMat = null, curShell = null;
 // 高低差（2026-12-05，平視追尾）：原本 1～4 層（機體約 2.1 格高、一層 1 格）看起來都差不多高 → 照位置的雜湊（每次蓋都一樣、不吃亂數）
 //   佔地 4 格以上、2 層以上的：約 15% 拉成 6～10 層的高樓；另外約 15% 壓成 1 層（矮房）。地圖格子、擋路、視線都沒變（還是那幾格）
 //   耐久照舊：一格的耐久只算 4 層樓以下的方塊（hpVox），高樓不會比較難打倒
@@ -100,12 +103,18 @@ function eachRockVox(E, emit, color) {
     }
   }
 }
-function disposeSets() { for (const st of sets) for (const ch of st.chunks.values()) { ch.mesh.parent?.remove(ch.mesh); ch.mesh.dispose(); } sets = []; }
-function useSet(st) { st.dirtyB ??= new Set(); ({ chunks, vox, tiles, burning, parent, mat: curMat, dirtyB } = st); }
+function disposeSets() {
+  for (const st of sets) {
+    for (const ch of st.chunks.values()) { ch.mesh.parent?.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+    for (const h of st.live.values()) { h.mesh.parent?.remove(h.mesh); h.mesh.dispose(); }
+  }
+  sets = [];
+}
+function useSet(st) { st.dirtyB ??= new Set(); ({ chunks, live, tiles, burning, parent, mat: curMat, shell: curShell, dirtyB } = st); }
 // 多層：第 k 層的建築（arena.js 已經切到第 k 層）
 export function buildLayerBuildings(k, layout, group, U) {
   if (k === 0) disposeSets();
-  const st = { chunks: new Map(), vox: [], tiles: new Map(), burning: new Set(), parent: group, mat: HEADLESS ? null : fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), U, true) };
+  const st = { chunks: new Map(), live: new Map(), tiles: new Map(), burning: new Set(), parent: group, mat: HEADLESS ? null : bldMat(U), shell: HEADLESS ? null : bldMat(U, true) };
   sets[k] = st; useSet(st);
   LAYOUT = shapeFloors(layout); build();
 }
@@ -158,13 +167,16 @@ function eachMonVox([c0, r0], emit, color) {
 const sandHex = c => { const k = ((c >> 16) & 255) / 104; return col.setRGB(Math.min(1, 0.78 * k), Math.min(1, 0.67 * k), Math.min(1, 0.47 * k), THREE.SRGBColorSpace).getHex(); };
 // 灌木叢（E.leaf，2026-12-07 林道第二版）：岩石的樣子、綠色（E.hk 高度倍數）
 const leafHex = c => { const k = ((c >> 16) & 255) / 104; return col.setRGB(0.2 * k, 0.32 * k, 0.15 * k, THREE.SRGBColorSpace).getHex(); };
-function eachVox(E, emit, color = true) {
+// inner：連內部的樓板、柱子一起出（2026-12-08；emit 最後一個參數 = true）。只有建方塊的時候要（ensureVox）；
+//   數量、耐久、外殼都只算外面那層 → 加了內部，一格的耐久、剩 30% 倒塌、整棟坍塌都跟以前一樣
+//   樓板：每層樓的地板（y = 4、8、…），四面牆之內整片；柱子：裡面每 2 格一根、沿著牆內側每 4 塊一根，從地面到屋頂板
+function eachVox(E, emit, color = true, inner = false) {
   if (E.sink || E.lean || E.sand || E.leaf) {
-    const sk = (E.sink ?? 0) * FLOOR, lx = E.lean?.[0] ?? 0, lz = E.lean?.[1] ?? 0, inner = emit;
-    emit = (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
+    const sk = (E.sink ?? 0) * FLOOR, lx = E.lean?.[0] ?? 0, lz = E.lean?.[1] ?? 0, inner0 = emit;
+    emit = (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L, inn) => {
       if (y < sk) return;
       const h = (y - sk + 0.5) * V;
-      inner(tc, tr, gx, y - sk, gz, x + h * lx, h, z + h * lz, E.sand && color ? sandHex(c) : E.leaf && color ? leafHex(c) : c, roof, S, L - sk);
+      inner0(tc, tr, gx, y - sk, gz, x + h * lx, h, z + h * lz, E.sand && color ? sandHex(c) : E.leaf && color ? leafHex(c) : c, roof, S, L - sk, inn);
     };
   }
   if (E.rock) return eachRockVox(E, emit, color);
@@ -172,7 +184,6 @@ function eachVox(E, emit, color = true) {
   if (E.monument) return eachMonVox(E, emit, color);
   const [c0, r0, w, h, floors, si] = E;
   const S = STYLES[si], L = floors * FLOOR + 1, gw = w * N, gh = h * N;
-  const lit = new Set();
   for (let gx = 0; gx < gw; gx++) for (let gz = 0; gz < gh; gz++) for (let y = 0; y < L; y++) {
     const edgeX = gx === 0 || gx === gw - 1, edgeZ = gz === 0 || gz === gh - 1, outer = edgeX || edgeZ;
     const top = y === L - 1;
@@ -189,109 +200,254 @@ function eachVox(E, emit, color = true) {
         if (fy === 0) c = S.band;
         else if (!corner && (fy === 1 || fy === 2) && along % 4 !== 0 && along % 4 !== 3 && y >= FLOOR) {
           const wk = `${Math.floor(along / 4)},${Math.floor(y / FLOOR)},${edgeX ? 'x' + gx : 'z' + gz}`;
-          if (!lit.has(wk + '?')) { lit.add(wk + '?'); if (Math.random() < 0.3) lit.add(wk); }
-          c = lit.has(wk) ? S.lit : S.glass;
+          c = rhash(c0 * 131 + Math.floor(along / 4) * 7 + (edgeX ? gx * 3 : gz * 5 + 1), r0 * 97 + Math.floor(y / FLOOR) * 13 + (edgeX ? 0 : 50)) < 0.3 ? S.lit : S.glass;   // 亮燈的窗：照位置的雜湊（外殼和方塊要一樣）
         } else if (y < FLOOR && fy !== 0 && along % 8 >= 3 && along % 8 <= 4 && fy <= 2) c = S.glass;   // 一樓的門
         else c = (gx * 3 + gz * 5 + y) % 7 === 0 ? S.wall2 : S.wall;
       }
     }
     const tc = c0 + Math.floor(gx / N), tr = r0 + Math.floor(gz / N);
     const x = toWorldX(c0) - 0.5 + (gx + 0.5) * V, z = toWorldZ(r0) - 0.5 + (gz + 0.5) * V, yy = (y + 0.5) * V;
-    emit(tc, tr, gx, y, gz, x, yy, z, c, y === L - 2 && !outer, S, L);
+    emit(tc, tr, gx, y, gz, x, yy, z, c, y === L - 2 && !outer, S, L, false);
+  }
+  if (!inner) return;
+  const slab = color ? shade(S.roof, 0.8) : 0, post = color ? shade(S.wall2, 0.72) : 0;
+  const sideX = gx => gx === 1 || gx === gw - 2, sideZ = gz => gz === 1 || gz === gh - 2;
+  for (let gx = 1; gx < gw - 1; gx++) for (let gz = 1; gz < gh - 1; gz++) {
+    const p = sideX(gx) || sideZ(gz) ? (gx % 4 === 0 || sideX(gx)) && (gz % 4 === 0 || sideZ(gz)) : gx % 8 === 0 && gz % 8 === 0;   // 牆內側每 4 塊（含四個角）、裡面每 2 格一根
+    for (let y = 0; y < L - 2; y++) {
+      const fl = y > 0 && y % FLOOR === 0;
+      if (!fl && !p) continue;
+      const tc = c0 + Math.floor(gx / N), tr = r0 + Math.floor(gz / N);
+      emit(tc, tr, gx, y, gz, toWorldX(c0) - 0.5 + (gx + 0.5) * V, (y + 0.5) * V, toWorldZ(r0) - 0.5 + (gz + 0.5) * V, fl ? slab : post, false, S, L, true);
+    }
   }
 }
-const newTile = (tc, tr, S, L, smokeT) => ({ c: tc, r: tr, vox: [], hp: 0, max: 0, alive: 0, total: 0, burn: 0, smokeT, down: false, S, top: L * V, rock: S === ROCK_S });
+const newTile = (tc, tr, S, L, smokeT) => ({ c: tc, r: tr, vox: null, Bs: [], hp: 0, max: 0, alive: 0, total: 0, burn: 0, smokeT, down: false, S, top: L * V, rock: S === ROCK_S });
 const tileHp = t => t.rock ? ROCK.hpBase + (t.hpVox ?? t.total) * ROCK.hpPer : 160 + (t.hpVox ?? t.total) * 2.2;   // top：這棟的高度（樓層 × 1 + 女兒牆）
+// 貼地的幾排壓暗（地面的環境光遮蔽）；每顆亮度差一點點的雜訊在 shader 裡（fog.js BLD：照世界座標的格子雜湊，外殼網格和方塊算出來一樣）
+const rowK = y => y === 0 ? 0.68 : y === 1 ? 0.82 : y === 2 ? 0.93 : 1;
+const rowShade = (c, y) => y > 2 ? c : shade(c, rowK(y));
+
+// ---------- 引擎最佳化（2026-12-08）----------
+// 沒被打過的建築不建方塊：每棟只算每格的數量 / 耐久（跟無頭一樣），畫面用「外殼網格」——只有從外面看得到的面，同顏色的相鄰面合併成一大片
+//   （greedy meshing），每 16 × 16 格的建築合成一個網格。顏色雜訊、方塊邊的倒角高光都在 shader 裡照世界座標的格子算 → 跟方塊長得一樣
+// 一棟第一次被打到（ensureVox）：把它的外殼從網格裡拿掉（那段索引清成 0），改成一顆顆方塊（這棟自己一個 InstancedMesh），再加上內部的樓板和柱子
+// 方塊在 build 的時候都還沒建，所以記憶體、載入時間跟「有幾棟樓」成正比，不跟方塊數成正比
 function build() {
-  for (const ch of chunks.values()) { ch.mesh.parent?.remove(ch.mesh); ch.mesh.dispose(); }
-  vox.length = 0; tiles.clear(); chunks.clear();
-  if (HEADLESS) { buildHeadless(); return; }
-  for (const E of LAYOUT) {
-    const [c0, r0] = E;
-    const B = { vox: [], rock: !!E.rock, hwy: !!E.hwy };   // 這一棟（支撐檢查用）
-    eachVox(E, (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
-      const k = key(tc, tr);
-      if (!tiles.has(k)) tiles.set(k, newTile(tc, tr, S, L, Math.random()));
-      const t = tiles.get(k);
-      if (y <= 4 * FLOOR) t.hpVox = (t.hpVox ?? 0) + 1;
-      const ck = Math.floor(tc / CHUNK) + ',' + Math.floor(tr / CHUNK);
-      if (!chunks.has(ck)) chunks.set(ck, { list: [], mesh: null, dirty: false, cdirty: false });
-      const ch = chunks.get(ck);
-      // 明暗：貼地的幾排壓暗（地面的環境光遮蔽），每顆亮度差一點點（照座標雜湊，每次蓋都一樣）
-      const hh = Math.sin(gx * 12.9898 + gz * 78.233 + y * 37.719 + c0 * 3.1 + r0 * 7.7) * 43758.5453;
-      c = shade(c, (y === 0 ? 0.68 : y === 1 ? 0.82 : y === 2 ? 0.93 : 1) * (0.95 + (hh - Math.floor(hh)) * 0.1));
-      const v = { x, y: yy, z, c, alive: true, t, ch, i: ch.list.length, B, gx, gy: y, gz, k: roof ? 10 : 4 };
-      B.vox.push(v);
-      t.vox.push(v);
-      ch.list.push(v);
-      vox.push(v);
-    });
-  }
-  for (const t of tiles.values()) {
-    t.total = t.alive = t.vox.length;
-    t.max = t.hp = tileHp(t);
-    grid[t.r][t.c] = '#';
-  }
-  for (const ch of chunks.values()) {
-    ch.mesh = new THREE.InstancedMesh(UNIT_BOX, curMat ?? MAT, ch.list.length);
-    ch.mesh.castShadow = ch.mesh.receiveShadow = true;
-    for (const v of ch.list) writeVox(v);
-    ch.mesh.computeBoundingSphere();
-    parent.add(ch.mesh);
-  }
-}
-// 無頭（core.js HEADLESS）：方塊很多（大地圖幾十萬顆），先只算每格的數量、耐久、高度；
-//   一棟第一次被打到（ensureVox）才把它的方塊建出來（同一套 eachVox，位置、順序跟有畫面時一樣；沒有顏色、沒有網格）
-function buildHeadless() {
+  for (const ch of chunks.values()) { ch.mesh.parent?.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+  for (const h of live.values()) { h.mesh.parent?.remove(h.mesh); h.mesh.dispose(); }
+  tiles.clear(); chunks.clear(); live.clear();
+  const acc = new Map(), later = [];
   for (const E of LAYOUT) {
     const B = { E, vox: null, tiles: [], rock: !!E.rock, hwy: !!E.hwy };
+    const cells = HEADLESS ? null : CELLS; if (cells) cells.n = 0;
     eachVox(E, (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L) => {
       const k = key(tc, tr);
       let t = tiles.get(k);
-      if (!t) { t = newTile(tc, tr, S, L, 0); t.vox = null; t.Bs = []; tiles.set(k, t); }
+      if (!t) { t = newTile(tc, tr, S, L, HEADLESS ? 0 : Math.random()); tiles.set(k, t); }
       if (!t.Bs.includes(B)) { t.Bs.push(B); B.tiles.push(t); }
       t.total++;
       if (y <= 4 * FLOOR) t.hpVox = (t.hpVox ?? 0) + 1;
-    }, false);
+      if (cells) { if (cells.n + 4 > cells.a.length) { const b = new Int32Array(cells.a.length * 2); b.set(cells.a); cells.a = b; } const a = cells.a, o = cells.n; a[o] = gx; a[o + 1] = y; a[o + 2] = gz; a[o + 3] = rowShade(c, y); cells.n = o + 4; }
+    }, !HEADLESS);
+    if (!cells) continue;
+    if (E.lean) later.push(B);   // 傾斜的（現在沒有地圖用）：外殼合併不了，直接建方塊
+    else shellOf(B, cells, acc);
   }
   for (const t of tiles.values()) {
     t.alive = t.total;
     t.max = t.hp = tileHp(t);
     grid[t.r][t.c] = '#';
   }
+  if (HEADLESS) return;
+  for (const [ck, A] of acc) {
+    // 拆成三個屬性 + 索引（每 4 個頂點一個面；法線朝 +的逆時針、朝 -的反過來）
+    const nv = A.n / 9, f = A.f, P = new Float32Array(nv * 3), Nn = new Int8Array(nv * 3), Cc = new Uint16Array(nv * 3), I = new Uint32Array(nv / 4 * 6);
+    for (let v = 0; v < nv; v++) {
+      const o = v * 9, q = v * 3;
+      P[q] = f[o]; P[q + 1] = f[o + 1]; P[q + 2] = f[o + 2];
+      Nn[q] = f[o + 3] * 127; Nn[q + 1] = f[o + 4] * 127; Nn[q + 2] = f[o + 5] * 127;
+      Cc[q] = f[o + 6]; Cc[q + 1] = f[o + 7]; Cc[q + 2] = f[o + 8];
+    }
+    for (let k = 0, vi = 0; vi < nv; vi += 4, k += 6) {
+      const o = vi * 9, pos = f[o + 3] + f[o + 4] + f[o + 5] > 0;   // u × v = +d：朝 + 的逆時針
+      if (pos) { I[k] = vi; I[k + 1] = vi + 1; I[k + 2] = vi + 2; I[k + 3] = vi; I[k + 4] = vi + 2; I[k + 5] = vi + 3; }
+      else { I[k] = vi; I[k + 1] = vi + 2; I[k + 2] = vi + 1; I[k + 3] = vi; I[k + 4] = vi + 3; I[k + 5] = vi + 2; }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(Cc, 3, true));
+    g.setIndex(new THREE.BufferAttribute(I, 1));
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, curShell ?? SHELL);
+    mesh.castShadow = mesh.receiveShadow = true; mesh.userData.bld = true;
+    parent.add(mesh);
+    chunks.set(ck, { mesh });
+  }
+  for (const B of later) materialize(B);
 }
-// 無頭的方塊：座標從那一棟的角落 + 格子位置算（跟 eachVox 同一個算式），少存三個浮點數（大地圖打壞很多棟時記憶體差一倍）
-class HVox {
-  constructor(t, B, gx, gy, gz, k) { this.alive = true; this.t = t; this.B = B; this.gx = gx; this.gy = gy; this.gz = gz; this.k = k; this.c = 0; }
-  get x() { return this.B.x0 + (this.gx + 0.5) * V + this.y * this.B.lx; }
-  get y() { return (this.gy + 0.5) * V; }
-  get z() { return this.B.z0 + (this.gz + 0.5) * V + this.y * this.B.lz; }
+const CELLS = { a: new Int32Array(1 << 16), n: 0 };   // 一棟的方塊（蓋外殼用，重複使用）
+// 外殼：cells.a = [gx, y, gz, 顏色, ...]（這棟的格子座標，共 cells.n 個數）；只出「外面」看得到的面：
+//   一般建築：裡面（四面牆之內、屋頂板以下）是封閉的 → 朝裡面的面不畫；岩石、高架、紀念碑：從外面灌水（flood fill）找得到的空格才算外面
+function shellOf(B, CL, acc) {
+  const cells = CL.a, NC = CL.n;
+  const E = B.E;
+  let mx = 0, my = 0, mz = 0;
+  for (let i = 0; i < NC; i += 4) { if (cells[i] > mx) mx = cells[i]; if (cells[i + 1] > my) my = cells[i + 1]; if (cells[i + 2] > mz) mz = cells[i + 2]; }
+  // 外面多留一圈（-1 … max+1）；索引 = ((y+1) * Z + (z+1)) * X + (x+1)
+  const X = mx + 3, Y = my + 3, Z = mz + 3, XZ = X * Z, n = X * Y * Z;
+  const occ = pool('occ', n), out = pool('out', n);
+  occ.fill(0, 0, n); out.fill(0, 0, n);
+  for (let i = 0; i < NC; i += 4) occ[((cells[i + 1] + 1) * Z + cells[i + 2] + 1) * X + cells[i] + 1] = cells[i + 3] + 1;
+  if (!E.rock && !E.hwy && !E.monument) {
+    // 一般建築：四面牆之內、屋頂板（倒數第二排）以下是封閉的；地面以下不算外面
+    const roofY = my - 1;
+    out.fill(1, XZ, n);
+    for (let y = 0; y < roofY; y++) for (let z = 1; z <= mz - 1; z++) out.fill(0, ((y + 1) * Z + z + 1) * X + 2, ((y + 1) * Z + z + 1) * X + mx + 1);
+  } else {
+    // 從外面灌水
+    const q = [((my + 2) * Z) * X]; out[q[0]] = 1;
+    while (q.length) {
+      const i = q.pop(), x = i % X, z = ((i / X) | 0) % Z, y = (i / XZ) | 0;
+      if (x > 0) visit(i - 1); if (x < X - 1) visit(i + 1);
+      if (z > 0) visit(i - X); if (z < Z - 1) visit(i + X);
+      if (y > 1) visit(i - XZ); if (y < Y - 1) visit(i + XZ);
+    }
+    function visit(j) { if (!out[j] && !occ[j]) { out[j] = 1; q.push(j); } }
+  }
+  const ck = Math.floor(E[0] / CHUNK) + ',' + Math.floor(E[1] / CHUNK);
+  let A = acc.get(ck);
+  if (!A) acc.set(ck, A = { f: new Float32Array(1 << 16), n: 0 });   // 每個頂點 9 個數：位置、法線、顏色（線性）
+  const start = A.n / 9 / 4 * 6, x0 = toWorldX(E[0]) - 0.5, z0 = toWorldZ(E[1]) - 0.5;
+  const dims = [mx + 1, my + 1, mz + 1], step = [1, XZ, X];   // x、y、z 往 +1 的索引差
+  const mask = pool('mask', Math.max(dims[0], dims[1], dims[2]) ** 2);
+  // 哪幾片有面（先從方塊找，只掃有面的那幾片；一般建築大部分的片是空的）
+  const D = Math.max(dims[0], dims[1], dims[2]) + 1, has = pool('has', 6 * D);
+  has.fill(0, 0, 6 * D);
+  for (let i = 0; i < NC; i += 4) {
+    const idx = ((cells[i + 1] + 1) * Z + cells[i + 2] + 1) * X + cells[i] + 1;
+    if (out[idx + 1]) has[cells[i]] = 1; if (out[idx - 1]) has[D + cells[i]] = 1;
+    if (out[idx + XZ]) has[2 * D + cells[i + 1]] = 1; if (out[idx - XZ]) has[3 * D + cells[i + 1]] = 1;
+    if (out[idx + X]) has[4 * D + cells[i + 2]] = 1; if (out[idx - X]) has[5 * D + cells[i + 2]] = 1;
+  }
+  for (let d = 0; d < 3; d++) {
+    const u = (d + 1) % 3, v = (d + 2) % 3, W2 = dims[u], H2 = dims[v], sd = step[d], su = step[u], sv = step[v];
+    for (let s = 1; s >= -1; s -= 2) {
+      const nb = sd * s;
+      const hk = (d * 2 + (s > 0 ? 0 : 1)) * D;
+      for (let k = 0; k < dims[d]; k++) {
+        if (!has[hk + k]) continue;
+        // 這一片的面：方塊在、往 s 那邊的鄰格是外面的空格
+        let any = false;
+        const b0 = X * Z + X + 1 + k * sd;   // (0,0,0) 的索引 + 這一片
+        for (let j = 0; j < H2; j++) {
+          let idx = b0 + j * sv;
+          for (let i = 0; i < W2; i++, idx += su) {
+            const o = occ[idx];
+            const m = o && out[idx + nb] ? o : 0;
+            mask[j * W2 + i] = m; if (m) any = true;
+          }
+        }
+        if (!any) continue;
+        // 合併：同顏色的往右延伸，再整排往下延伸
+        for (let j = 0; j < H2; j++) for (let i = 0; i < W2;) {
+          const m = mask[j * W2 + i];
+          if (!m) { i++; continue; }
+          let w = 1; while (i + w < W2 && mask[j * W2 + i + w] === m) w++;
+          let h = 1;
+          grow: for (; j + h < H2; h++) for (let q = 0; q < w; q++) if (mask[(j + h) * W2 + i + q] !== m) break grow;
+          for (let jj = 0; jj < h; jj++) mask.fill(0, (j + jj) * W2 + i, (j + jj) * W2 + i + w);
+          G0[d] = k + (s > 0 ? 1 : 0); G0[u] = i; G0[v] = j;
+          DU[0] = DU[1] = DU[2] = 0; DU[u] = w; DV[0] = DV[1] = DV[2] = 0; DV[v] = h;
+          if (A.n + 36 > A.f.length) { const b = new Float32Array(A.f.length * 2); b.set(A.f); A.f = b; }
+          const L = linOf(m - 1), f = A.f;
+          const nx = d === 0 ? s : 0, ny = d === 1 ? s : 0, nz = d === 2 ? s : 0;
+          for (let c = 0; c < 4; c++) {
+            const a = c === 1 || c === 2 ? 1 : 0, b = c >= 2 ? 1 : 0, o = A.n;
+            f[o] = x0 + (G0[0] + DU[0] * a + DV[0] * b) * V; f[o + 1] = (G0[1] + DU[1] * a + DV[1] * b) * V; f[o + 2] = z0 + (G0[2] + DU[2] * a + DV[2] * b) * V;
+            f[o + 3] = nx; f[o + 4] = ny; f[o + 5] = nz; f[o + 6] = L[0]; f[o + 7] = L[1]; f[o + 8] = L[2];
+            A.n = o + 9;
+          }
+          i += w;
+        }
+      }
+    }
+  }
+  B.shell = { ck, start, count: A.n / 9 / 4 * 6 - start };
 }
+const G0 = [0, 0, 0], DU = [0, 0, 0], DV = [0, 0, 0], POOLS = {};
+// 顏色（sRGB 16 進位）→ 線性的 0～65535（外殼的頂點顏色）；同一個顏色只換算一次
+const LIN = new Map();
+function linOf(hex) { let L = LIN.get(hex); if (!L) { col.setHex(hex); LIN.set(hex, L = [Math.round(col.r * 65535), Math.round(col.g * 65535), Math.round(col.b * 65535)]); } return L; }
+// 暫存陣列：不夠大才重新配置（蓋一整張地圖幾百棟，每棟都配新的很慢）
+function pool(name, n) { let a = POOLS[name]; if (!a || a.length < n) a = POOLS[name] = new Int32Array(Math.max(n, (a?.length ?? 0) * 2)); return a; }
+// 這棟的外殼從網格裡拿掉：那段索引全部清成 0（退化成看不到的三角形），只上傳那一段
+function hideShell(B) {
+  const S = B.shell && chunks.get(B.shell.ck);
+  if (!S || !B.shell.count) return;
+  const idx = S.mesh.geometry.index;
+  idx.array.fill(0, B.shell.start, B.shell.start + B.shell.count);
+  idx.addUpdateRange(B.shell.start, B.shell.count);
+  idx.needsUpdate = true;
+}
+// 一顆方塊（有畫面、無頭都用這個）：座標從那一棟的角落 + 格子位置算（跟 eachVox 同一個算式），不存 x / y / z
+//   （三個浮點數在 JS 裡各是一個額外的物件；大樓連內部上萬顆，省一半記憶體）。倒成瓦礫被搬動的那幾顆才存自己的位置（rp）
+class Vox {
+  constructor(t, B, gx, gy, gz, k, inner, c, i) { this.alive = true; this.t = t; this.B = B; this.gx = gx; this.gy = gy; this.gz = gz; this.k = k; this.inner = inner; this.c = c; this.i = i; this.dk = 0; this.rubble = false; this.rp = null; }
+  get x() { return this.rp ? this.rp[0] : this.B.x0 + (this.gx + 0.5) * V + (this.gy + 0.5) * V * this.B.lx; }
+  get y() { return this.rp ? this.rp[1] : (this.gy + 0.5) * V; }
+  get z() { return this.rp ? this.rp[2] : this.B.z0 + (this.gz + 0.5) * V + (this.gy + 0.5) * V * this.B.lz; }
+  // 瓦礫：搬到新的位置
+  moveTo(x, y, z) { this.rp = [x, y, z]; }
+}
+// 內部（樓板、柱子）的支撐距離上限：裡面的柱子每 8 塊一根，樓板離柱子最遠 8 塊；打斷一根柱子，離它最遠的那一角樓板會垮
+const INNER_K = 8;
+// 第一次被打到：這一格所屬的每一棟都建出方塊（含內部的樓板、柱子）
 function ensureVox(t) {
   if (t.vox && t.Bs.every(B => B.vox)) return;
-  for (const B of t.Bs) {
-    if (B.vox) continue;
-    B.vox = []; B.x0 = toWorldX(B.E[0]) - 0.5; B.z0 = toWorldZ(B.E[1]) - 0.5; B.lx = B.E.lean?.[0] ?? 0; B.lz = B.E.lean?.[1] ?? 0;
-    for (const tt of B.tiles) tt.vox ??= [];
-    eachVox(B.E, (tc, tr, gx, y, gz, x, yy, z, c, roof) => {
-      const tt = tiles.get(key(tc, tr)), v = new HVox(tt, B, gx, y, gz, roof ? 10 : 4);
-      B.vox.push(v); tt.vox.push(v);
-    }, false);
-  }
+  t.vox ??= [];
+  for (const B of t.Bs) if (!B.vox) materialize(B);
 }
-const MAT = HEADLESS ? null : fogMaterial(new THREE.MeshLambertMaterial({ color: 0xffffff }), undefined, true);   // true：擋視線時鏤空（fog.js cutU）
+function materialize(B) {
+  B.vox = []; B.x0 = toWorldX(B.E[0]) - 0.5; B.z0 = toWorldZ(B.E[1]) - 0.5; B.lx = B.E.lean?.[0] ?? 0; B.lz = B.E.lean?.[1] ?? 0;
+  for (const tt of B.tiles) tt.vox ??= [];
+  eachVox(B.E, (tc, tr, gx, y, gz, x, yy, z, c, roof, S, L, inner) => {
+    const tt = tiles.get(key(tc, tr)), v = new Vox(tt, B, gx, y, gz, inner ? INNER_K : roof ? 10 : 4, inner, HEADLESS ? 0 : rowShade(c, y), B.vox.length);
+    B.vox.push(v); tt.vox.push(v);
+  }, !HEADLESS, true);
+  if (HEADLESS) return;
+  const h = B.h = { mesh: null, dirty: false, cdirty: false };
+  h.mesh = new THREE.InstancedMesh(UNIT_BOX, curMat ?? MAT, B.vox.length);
+  h.mesh.castShadow = h.mesh.receiveShadow = true; h.mesh.userData.bld = true;
+  // 直接寫矩陣、顏色陣列（比一顆顆 setMatrixAt / setColorAt 快；第一次被打到那一幀不要卡）
+  const M = h.mesh.instanceMatrix.array, Cl = new Float32Array(B.vox.length * 3);
+  for (const v of B.vox) {
+    const o = v.i * 16; M[o] = M[o + 5] = M[o + 10] = V; M[o + 12] = v.x; M[o + 13] = v.y; M[o + 14] = v.z; M[o + 15] = 1;
+    const L = linOf(v.c), q = v.i * 3; Cl[q] = L[0] / 65535; Cl[q + 1] = L[1] / 65535; Cl[q + 2] = L[2] / 65535;
+  }
+  h.mesh.instanceColor = new THREE.InstancedBufferAttribute(Cl, 3);
+  h.mesh.computeBoundingSphere();
+  parent.add(h.mesh);
+  live.set(B, h);
+  hideShell(B);
+}
+// 建築的材質：BLD = 顏色雜訊、倒角在 shader 裡照格子算（fog.js）；外殼用頂點顏色
+function bldMat(U, shell = false) { const m = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: shell }); m.defines = { BLD: '' }; return fogMaterial(m, U, true); }
+const MAT = HEADLESS ? null : bldMat();
+const SHELL = HEADLESS ? null : bldMat(undefined, true);
 function writeVox(v, s = V) {
   mtx.makeScale(s, s, s).setPosition(v.x, v.y, v.z);
-  v.ch.mesh.setMatrixAt(v.i, mtx);
-  v.ch.mesh.setColorAt(v.i, col.setHex(v.c));
+  v.B.h.mesh.setMatrixAt(v.i, mtx);
+  v.B.h.mesh.setColorAt(v.i, col.setHex(v.c));
 }
 // 改過的區塊這一幀結束前一起標記要更新
-function touch(v, color = false) { v.ch.dirty = true; if (color) v.ch.cdirty = true; }
+function touch(v, color = false) { v.B.h.dirty = true; if (color) v.B.h.cdirty = true; }
 // 方塊被打掉 / 改顏色（無頭：沒有網格，只改資料）
-function hideVox(v) { if (!HEADLESS) { v.ch.mesh.setMatrixAt(v.i, HIDE); touch(v); } }
-function paintVox(v) { if (!HEADLESS) { v.ch.mesh.setColorAt(v.i, col.setHex(v.c)); touch(v, true); } }
+function hideVox(v) { if (!HEADLESS) { v.B.h.mesh.setMatrixAt(v.i, HIDE); touch(v); } }
+function paintVox(v) { if (!HEADLESS) { v.B.h.mesh.setColorAt(v.i, col.setHex(v.c)); touch(v, true); } }
 function flush() {
-  for (const ch of chunks.values()) {
+  for (const ch of live.values()) {
     if (ch.dirty) { ch.mesh.instanceMatrix.needsUpdate = true; ch.dirty = false; }
     if (ch.cdirty && ch.mesh.instanceColor) { ch.mesh.instanceColor.needsUpdate = true; ch.cdirty = false; }
   }
@@ -301,10 +457,12 @@ function flush() {
 export function isBuilding(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); return !!t && !t.down; }
 // 那裡的建築有多高（還沒倒的；沒有建築 = 0）：拋射彈、垂直飛彈飛低過建築就撞上（weapons.js）
 export function buildingTop(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); return t && !t.down ? t.top : 0; }
-setTopFn(buildingTop);   // arena.js rayBlock：子彈、視線飛得比屋頂高就越過去
+setTopFn(buildingTop);
+// 測試用：那格的建築直接建成方塊（不打）；回傳方塊數（含內部）
+export function voxelizeAt(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); if (!t || t.down) return 0; ensureVox(t); return t.vox.length; }   // arena.js rayBlock：子彈、視線飛得比屋頂高就越過去
 export function resetBuildings() {
   disposeSets();
-  const st = { chunks: new Map(), vox: [], tiles: new Map(), burning: new Set(), parent: scene, mat: MAT };
+  const st = { chunks: new Map(), live: new Map(), tiles: new Map(), burning: new Set(), parent: scene, mat: MAT, shell: SHELL };
   sets = [st]; useSet(st);
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (grid[r][c] === 'r') grid[r][c] = '.';
   build();
@@ -320,7 +478,7 @@ export function damageBuilding(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
 function damageBuildingRaw(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
   const t = tiles.get(key(tileC(x + dx * 0.05), tileR(z + dz * 0.05))) ?? tiles.get(key(tileC(x), tileR(z)));
   if (!t || t.down) return false;
-  if (HEADLESS) ensureVox(t);
+  ensureVox(t);
   const rad = (splash > 0 ? Math.min(1.1, 0.35 + splash * 0.4) : Math.min(0.75, 0.1 + Math.sqrt(dmg) * 0.05)) * (t.rock ? ROCK.radK : 1);
   // 往子彈方向找：表面打光了就往裡面挖
   let gone = [];
@@ -332,7 +490,7 @@ function damageBuildingRaw(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
   const chip = t.rock ? ROCK.chipDmg : 12;
   if (splash <= 0 && dmg < chip) gone = gone.filter(() => Math.random() < dmg / chip);   // 小口徑：不是每發都打得掉一塊
   const colors = [];
-  for (const v of gone) { v.alive = false; t.alive--; hideVox(v); if (colors.length < 4) colors.push(v.c); dirtyB.add(v.B); }
+  for (const v of gone) { v.alive = false; if (!v.inner) t.alive--; hideVox(v); if (colors.length < 4) colors.push(v.c); dirtyB.add(v.B); }
   // 洞的周圍燻黑：命中點附近還在的方塊壓暗（越近越可能；同一塊最多壓 3 次）
   const sr = rad * 1.9 + 0.15;
   for (const v of t.vox) {
@@ -378,6 +536,7 @@ function blastBuildingsRaw(x, y, z, dmg, splash) {
 }
 
 function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時候（wholeCollapse 另外放一次大的灰塵、聲音）
+  ensureVox(t);   // 整棟坍塌帶到的格子：同一格還有別棟沒建方塊的，也要建（不然它的外殼還在）
   t.down = true;
   grid[t.r][t.c] = 'r';
   bumpGrid();
@@ -394,12 +553,12 @@ function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時
     if (HEADLESS) { n++; continue; }   // 瓦礫堆的樣子只是外觀
     // 瓦礫堆：中間高、旁邊低
     const ox = R(-0.48, 0.48), oz = R(-0.48, 0.48), hgt = Math.max(0, 0.5 - Math.hypot(ox, oz)) * 1.3;
-    v.x = cx + ox; v.z = cz + oz; v.y = R(0.06, 0.12 + hgt);
+    v.moveTo(cx + ox, R(0.06, 0.12 + hgt), cz + oz);
     v.c = shade(v.c, 0.7);
     n++;
     mtx.makeRotationFromEuler(new THREE.Euler(R(-0.6, 0.6), R(0, 3), R(-0.6, 0.6)));
     mtx.scale(new THREE.Vector3(V * R(0.8, 1.2), V * R(0.6, 1), V * R(0.8, 1.2))).setPosition(v.x, v.y, v.z);
-    v.ch.mesh.setMatrixAt(v.i, mtx);
+    v.B.h.mesh.setMatrixAt(v.i, mtx);
     paintVox(v);
   }
   flush();
@@ -413,7 +572,8 @@ function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時
   if (!t.rock && Math.random() < 0.6) { explosion(cx, 0.8, cz, 0.45); burnAt(cx, 0.3, cz, R(4, 8), 0.6); }   // 岩石碎掉：只有灰塵
   sfx.blast({ x: cx, z: cz }, 1.3);
 }
-const shade = (hex, k) => { col.setHex(hex).multiplyScalar(k); return col.getHex(); };
+const SHADE = new Map();
+const shade = (hex, k) => { const key = hex * 1024 + Math.round(k * 1000); let r = SHADE.get(key); if (r === undefined) { col.setHex(hex).multiplyScalar(k); r = col.getHex(); if (SHADE.size < 50000) SHADE.set(key, r); } return r; };
 
 // ---------- 整棟坍塌（2026-12-06）----------
 // 一棟 4 樓以下的方塊（跟耐久同一套算法）少了 WHOLE_K 以上 → 整棟垮掉：
@@ -424,7 +584,7 @@ const WHOLE_K = 0.4, STUB_P = 0.35, LOW = 4 * FLOOR;
 function checkWhole(B) {
   if (B.down || !B.vox) return;
   let total = 0, alive = 0;
-  for (const v of B.vox) if (v.gy <= LOW) { total++; if (v.alive && !v.rubble && !v.t.down) alive++; }
+  for (const v of B.vox) if (v.gy <= LOW && !v.inner) { total++; if (v.alive && !v.rubble && !v.t.down) alive++; }
   if (total && alive < total * (1 - WHOLE_K)) wholeCollapse(B);
 }
 function wholeCollapse(B) {
@@ -460,6 +620,7 @@ function stub(t) {
   let left = 0, top = 0;
   for (const v of t.vox) {
     if (!v.alive || v.rubble) continue;
+    if (v.inner) { v.alive = false; hideVox(v); continue; }   // 殘牆不留內部
     const ck = v.gx * 4096 + v.gz;
     if (!hOf.has(ck)) hOf.set(ck, 2 + Math.floor(Math.random() * 4));
     if (v.gy < hOf.get(ck)) { left++; top = Math.max(top, (v.gy + 1) * V); if (!HEADLESS) { v.c = shade(v.c, 0.8); paintVox(v); } }
@@ -476,36 +637,53 @@ function stub(t) {
 }
 
 // 支撐檢查：0-1 BFS（上下 0、橫向 1），從貼地的方塊出發；到不了、或橫向距離超過自己的上限（k）的方塊 = 沒有支撐
-const NB = [[0, 1, 0, 0], [0, -1, 0, 0], [1, 0, 0, 1], [-1, 0, 0, 1], [0, 0, 1, 1], [0, 0, -1, 1]];
 function settle(B) {
-  const live = B.vox.filter(v => v.alive && !v.rubble);
-  if (!live.length) return;
-  const idx = new Map(), K = (x, y, z) => (y * 4096 + z) * 4096 + x;
-  for (const v of live) idx.set(K(v.gx, v.gy, v.gz), v);
-  const dist = new Map(), dq = [];
+  const vs = B.vox;
+  if (!B.dims) { let X = 0, Y = 0, Z = 0; for (const v of vs) { if (v.gx >= X) X = v.gx + 1; if (v.gy >= Y) Y = v.gy + 1; if (v.gz >= Z) Z = v.gz + 1; } B.dims = [X, Y, Z]; }
+  const [X, Y, Z] = B.dims, n = X * Y * Z, XZ = X * Z;
+  // 格子 → 方塊編號 + 1；距離（-1 = 還沒到）。型別陣列重複使用（大樓上萬顆，Map 太慢）
+  const at = pool('sAt', n), dist = pool('sDist', n);
+  at.fill(0, 0, n); dist.fill(-1, 0, n);
+  let any = false;
+  const dq = [], front = [];
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i];
+    if (!v.alive || v.rubble) continue;
+    const c = (v.gy * Z + v.gz) * X + v.gx;
+    at[c] = i + 1; any = true;
+    if (v.gy === 0) { dist[c] = 0; dq.push(c); }
+  }
+  if (!any) return;
+  // 0-1 BFS：上下成本 0（放前面）、橫向成本 1
   let head = 0;
-  for (const v of live) if (v.gy === 0) { dist.set(v, 0); dq.push(v); }
-  // 0-1 BFS：成本 0 的放前面（用兩個陣列模擬雙向佇列）
-  let front = [];
   while (front.length || head < dq.length) {
-    const v = front.length ? front.pop() : dq[head++], d = dist.get(v);
-    for (const [ax, ay, az, w] of NB) {
-      const u = idx.get(K(v.gx + ax, v.gy + ay, v.gz + az));
-      if (!u) continue;
+    const c = front.length ? front.pop() : dq[head++], d = dist[c];
+    const x = c % X, z = ((c / X) | 0) % Z, y = (c / XZ) | 0;
+    for (let k = 0; k < 6; k++) {
+      let u, w;
+      if (k === 0) { if (y + 1 >= Y) continue; u = c + XZ; w = 0; }
+      else if (k === 1) { if (y === 0) continue; u = c - XZ; w = 0; }
+      else if (k === 2) { if (x + 1 >= X) continue; u = c + 1; w = 1; }
+      else if (k === 3) { if (x === 0) continue; u = c - 1; w = 1; }
+      else if (k === 4) { if (z + 1 >= Z) continue; u = c + X; w = 1; }
+      else { if (z === 0) continue; u = c - X; w = 1; }
+      const ui = at[u];
+      if (!ui) continue;
       const nd = d + w;
-      if (nd > u.k || (dist.has(u) && dist.get(u) <= nd)) continue;
-      dist.set(u, nd);
+      if (nd > vs[ui - 1].k || (dist[u] >= 0 && dist[u] <= nd)) continue;
+      dist[u] = nd;
       if (w) dq.push(u); else front.push(u);
     }
   }
-  const fall = live.filter(v => !dist.has(v));
+  const fall = [];
+  for (const v of vs) if (v.alive && !v.rubble && dist[(v.gy * Z + v.gz) * X + v.gx] < 0) fall.push(v);
   if (fall.length) drop(fall);
 }
 // 沒有支撐的方塊垮下來：藏起來、照格子噴碎塊 + 灰塵；那格剩不到 30% 就整格倒塌
 function drop(list) {
   const byT = new Map();
   for (const v of list) {
-    v.alive = false; v.t.alive--; hideVox(v);
+    v.alive = false; if (!v.inner) v.t.alive--; hideVox(v);
     (byT.get(v.t) ?? byT.set(v.t, []).get(v.t)).push(v);
   }
   flush();
@@ -518,7 +696,7 @@ function drop(list) {
       spawnPuff({ x: cx + R(-0.5, 0.5), y: R(0.2, 0.8), z: cz + R(-0.5, 0.5), vx: R(-1.5, 1.5), vy: R(0.2, 0.8), vz: R(-1.5, 1.5), life: R(1, 1.8), s: R(0.3, 0.6), c0: 0xa8a298, c1: 0x6a665e, drag: 1.8, delay: R(0, 0.3) });
     if (!t.down) {
       let top = 0;
-      for (const v of t.vox) if (v.alive && v.y + V / 2 > top) top = v.y + V / 2;
+      for (const v of t.vox) if (v.alive && !v.inner && v.y + V / 2 > top) top = v.y + V / 2;
       t.top = top;
       burning.add(t);
       if (t.alive < t.total * 0.3) collapse(t, 0, 0);

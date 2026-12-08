@@ -65,11 +65,25 @@ const CUT_GLSL = `
   }
   #endif
 `;
+// 建築的格子雜湊（整數運算：頂點、像素 shader 算出來完全一樣）
+const BLD_GLSL = `#ifdef BLD
+flat varying vec3 vBldC;
+float bldHash(vec3 c) {
+  uvec3 u = uvec3(ivec3(c) + 65536);
+  uint h = u.x * 374761393u + u.y * 668265263u + u.z * 2246822519u;
+  h = (h ^ (h >> 13u)) * 1274126177u; h ^= h >> 16u;
+  return float(h & 65535u) / 65535.0;
+}
+#endif
+`;
 export function fogMaterial(mat, U = fogU, cut = false) {
   if (cut) mat.defines = { ...mat.defines, FOG_CUT: '' };
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U, heightFog, surfU, cutU);
-    sh.vertexShader = 'varying vec2 vFogXZ;\nvarying float vFogY;\nvarying vec3 vSfP, vSfN, vSfOP, vSfON, vSfS;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    sh.vertexShader = 'varying vec2 vFogXZ;\nvarying float vFogY;\nvarying vec3 vSfP, vSfN, vSfOP, vSfON, vSfS;\n#ifdef BLD\nflat varying vec3 vBldC;\n#endif\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      #if defined(BLD) && defined(USE_INSTANCING)
+        vBldC = floor((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz / 0.25);
+      #endif
       vec4 fogP = vec4(transformed, 1.0);
       vec3 sfN = objectNormal, sfS = vec3(1.0);
       #ifdef USE_INSTANCING
@@ -80,7 +94,16 @@ export function fogMaterial(mat, U = fogU, cut = false) {
       vec4 fogW = modelMatrix * fogP;
       vFogXZ = fogW.xz; vFogY = fogW.y;
       vSfP = fogW.xyz; vSfN = mat3(modelMatrix) * sfN; vSfOP = transformed; vSfON = objectNormal; vSfS = sfS;`);
-    sh.fragmentShader = 'uniform vec3 cutA, cutB;\nuniform float cutOn;\nuniform float fogOn;\nuniform float fogDim;\nuniform vec3 hfColor;\nuniform float hfDensity;\nuniform float surfOn;\nvarying vec2 vFogXZ;\nvarying float vFogY;\nvarying vec3 vSfP, vSfN, vSfOP, vSfON, vSfS;\n' + FOG_GLSL + SURF_GLSL + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + CUT_GLSL).replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = BLD_GLSL + 'uniform vec3 cutA, cutB;\nuniform float cutOn;\nuniform float fogOn;\nuniform float fogDim;\nuniform vec3 hfColor;\nuniform float hfDensity;\nuniform float surfOn;\nvarying vec2 vFogXZ;\nvarying float vFogY;\nvarying vec3 vSfP, vSfN, vSfOP, vSfON, vSfS;\n' + FOG_GLSL + SURF_GLSL + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + CUT_GLSL).replace('#include <color_fragment>', `#include <color_fragment>
+      #ifdef BLD
+        // 建築：每顆方塊亮度差一點點（0.95～1.05）。方塊用它的中心、外殼網格用「這個面往裡半格」落在哪一格 → 兩種畫法同一顆算出來一樣
+        #ifdef USE_INSTANCING
+          vec3 bldC = vBldC;
+        #else
+          vec3 bldC = floor(vSfP / 0.25 - normalize(vSfN) * 0.5);
+        #endif
+        diffuseColor.rgb *= 0.95 + 0.1 * bldHash(bldC);
+      #endif
       if (surfOn > 0.5) {
         vec3 wp = vSfP, wn = normalize(vSfN);
         // 大尺度雜訊：顏色慢慢變
@@ -101,6 +124,12 @@ export function fogMaterial(mat, U = fogU, cut = false) {
           float w = min(0.11, 0.22 * min(vSfS.x, min(vSfS.y, vSfS.z)));
           float bev = 1.0 - smoothstep(0.0, w, e);
           diffuseColor.rgb *= 1.0 + bev * (0.35 + 0.35 * max(wn.y, 0.0));
+        #elif defined(BLD)
+          // 建築外殼（合併過的大面）：倒角照世界座標的 0.25 格子算，跟一顆顆方塊的邊一樣
+          vec3 bf = fract(vSfP / 0.25), bd = min(bf, 1.0 - bf) * 0.25, ban = abs(wn);
+          float e = ban.x > 0.5 ? min(bd.y, bd.z) : ban.y > 0.5 ? min(bd.x, bd.z) : min(bd.x, bd.y);
+          float bev = 1.0 - smoothstep(0.0, 0.055, e);
+          diffuseColor.rgb *= 1.0 + bev * (0.35 + 0.35 * max(wn.y, 0.0));
         #endif
       }`).replace('#include <dithering_fragment>', `#include <dithering_fragment>
       float fogV = fogOn > 0.5 ? fogSample(vFogXZ) * fogDim : 1.0;
@@ -109,7 +138,7 @@ export function fogMaterial(mat, U = fogU, cut = false) {
       float hfK = 1.0 - exp(-max(0.0, -vFogY - 0.15) * hfDensity);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, hfColor * fogV, hfK);`);
   };
-  mat.customProgramCacheKey = () => cut ? 'fogcut' : 'fog';
+  mat.customProgramCacheKey = () => (cut ? 'fogcut' : 'fog') + (mat.defines?.BLD !== undefined ? '-bld' : '');
   return mat;
 }
 
