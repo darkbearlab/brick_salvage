@@ -88,6 +88,8 @@ export function release(m) {
 }
 export function spawnEnemy(player, preset, at = null, opts = {}) {
   const P = preset ?? ENEMY_PRESETS[Math.floor(Math.random() * ENEMY_PRESETS.length)];
+  // 自帶菁英設定的機體（骷髏砲手、要塞砲車…）一律照菁英生成：部位、外殼剝離、核心照算（2026-12-08：小隊裡用名字 'skull' 生成時被當成小兵，耐久變 NaN、一碰就死）
+  if (opts.grunt && typeof P.elite === 'object') opts = { ...opts, grunt: false };
   const p = at ?? randomOpenSpot(player.x, player.z, 10);
   const D = opts.diff ?? AI.diff;   // 每台可以有自己的難度（王牌 vs 雜魚：王牌強敵、雜魚普通）
   const e = makeMech({ team: opts.team ?? 'enemy', colors: opts.colors ?? ENEMY_COLORS, loadout: P, x: p.x, z: p.z, yaw: Math.atan2(player.x - p.x, player.z - p.z), hpMul: D.hp,
