@@ -25,21 +25,23 @@ import { extraTargets } from './weapons.js';
 export const INF = {
   squadN: 10, walk: 1.5, run: 2.2, see: 26, mgRange: 24, atRange: 26, rifleRange: 22,
   setup: 1.2, mgDmg: 4, mgRate: 9, mgBurst: 1.3, mgRest: 1.4, atDmg: 85, atSpeed: 26, atReload: 9, atKb: 6,
-  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
+  rifleRate: [1.0, 1.7], trenchTop: 0.22, trenchStop: 0.7, boundWait: [2, 4], rush: 3, atHe: true, mgInf: 0.5, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
 };
-const MAX = 240;
+const MAX = 480;   // 畫得出來的人數（活的 + 屍體）；活的最多 MAX_ALIVE，屍體太多就從最早的開始收掉
+const MAX_ALIVE = 300;
 const R = (a, b) => a + Math.random() * (b - a);
 const TEAM = {
   blue: { shirt: 0x40505e, pants: 0x2c343e, helm: 0x3e6a96, dir: 1 },
   red: { shirt: 0x6a5038, pants: 0x463626, helm: 0x9a3a2e, dir: -1 },
 };
 // 統計（infDebug().stat，測試場看效果用）
-const STAT = { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0 };
+const STAT = { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0 };
 let soldiers = [], squads = [], trench = null, trenchMesh = null, meshes = null, fields = {}, shells = [], sqId = 0, map = null;
 
 // ---------- 場地：一片空地 + 兩邊各兩道鋸齒戰壕 ----------
 // 150 × 90，四周圍牆；中間幾塊荒地、泥地；戰壕是格子的規則（不是挖下去的地形）：步兵在裡面只露頭，機體照樣走過去
 //   opts.oneSide：只有藍軍（左邊）兩道戰壕（防線測試場：紅軍從右邊衝過來）
+//   opts.craters：無人地帶的彈坑數（步兵衝鋒測試場）：圓形小坑，跟戰壕一樣算掩護（只露頭）
 export function infantryArena(opts = {}) {
   const Wd = 150, Hd = 90;
   const g = Array.from({ length: Hd }, (_, r) => Array.from({ length: Wd }, (_, c) => (r === 0 || c === 0 || r === Hd - 1 || c === Wd - 1) ? '#' : '.'));
@@ -57,7 +59,14 @@ export function infantryArena(opts = {}) {
     for (let r = 4; r < Hd - 4; r++) { const zig = Math.floor(r / 6) % 2 ? 2 : 0, cc = c + zig * dir; cells.push([cc, r], [cc + 1, r]); if (r % 6 === 0) for (let k = 0; k <= 2; k++) cells.push([c + k * dir, r], [c + 1 + k * dir, r]); }
     lines.push({ c, dir, cells });
   }
-  return { id: opts.oneSide ? 'infantry-line' : 'infantry-field', W: Wd, H: Hd, grid: g, buildings: [], side: Wd / 2 - 8, trenches: lines, infantry: true };
+  for (let k = 0, tries = 0; k < (opts.craters ?? 0) && tries < 2000; tries++) {
+    const c0 = 52 + rnd() * (Wd - 66), r0 = 4 + rnd() * (Hd - 8), rr = 1.1 + rnd() * 0.9, cells = [];
+    for (let r = Math.floor(r0 - rr); r <= r0 + rr; r++) for (let c = Math.floor(c0 - rr); c <= c0 + rr; c++) if ((r + 0.5 - r0) ** 2 + (c + 0.5 - c0) ** 2 < rr * rr && g[r]?.[c] && g[r][c] !== '#') cells.push([c, r]);
+    if (cells.length < 3 || lines.some(L => L.crater && Math.hypot(L.c - c0, L.r - r0) < rr + L.rr + 1.5)) continue;
+    for (const [c, r] of cells) if (rnd() < 0.5) g[r][c] = 'd';
+    lines.push({ c: c0, r: r0, rr, dir: 0, crater: true, cells }); k++;
+  }
+  return { id: opts.craters ? 'infantry-assault' : opts.oneSide ? 'infantry-line' : 'infantry-field', W: Wd, H: Hd, grid: g, buildings: [], side: Wd / 2 - 8, trenches: lines, infantry: true };
 }
 
 const key = (c, r) => r * W + c;
@@ -80,12 +89,12 @@ function makeMeshes() {
 // 戰壕的畫法：壕底一片暗色、前後兩道沙包（低的方塊）
 function buildTrenchMesh(lines) {
   if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); }
-  const set = new Set();
-  for (const L of lines) for (const [c, r] of L.cells) set.add(key(c, r));
+  const set = new Set(), pit = new Set();
+  for (const L of lines) for (const [c, r] of L.cells) { set.add(key(c, r)); if (L.crater) pit.add(key(c, r)); }
   const cells = [...set], bags = [];
   for (const k of cells) {
     const c = k % W, r = (k - c) / W;
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!set.has(key(c + dc, r + dr))) bags.push([toWorldX(c) + dc * 0.55, toWorldZ(r) + dr * 0.55, dc !== 0]);
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!set.has(key(c + dc, r + dr))) bags.push([toWorldX(c) + dc * 0.55, toWorldZ(r) + dr * 0.55, dc !== 0, pit.has(k)]);
   }
   const floor = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x1e1a16, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), cells.length);
   const M4 = new THREE.Matrix4();
@@ -93,14 +102,14 @@ function buildTrenchMesh(lines) {
   floor.receiveShadow = true;
   const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x8a7a5a }), bags.length);
   const Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), col = new THREE.Color();
-  bags.forEach(([x, z, alongZ], i) => { bm.setMatrixAt(i, M4.compose(P.set(x, 0.08, z), Q, alongZ ? S.set(0.22, 0.16, 1.02) : S.set(1.02, 0.16, 0.22))); bm.setColorAt(i, col.setHex([0x8a7a5a, 0x7a6c50, 0x948462][i % 3])); });
+  bags.forEach(([x, z, alongZ, crater], i) => { bm.setMatrixAt(i, M4.compose(P.set(x, crater ? 0.05 : 0.08, z), Q, alongZ ? S.set(0.24, crater ? 0.1 : 0.16, 1.02) : S.set(1.02, crater ? 0.1 : 0.16, 0.24))); bm.setColorAt(i, col.setHex(crater ? [0x4e4234, 0x5a4c3a, 0x463a2e][i % 3] : [0x8a7a5a, 0x7a6c50, 0x948462][i % 3])); });   // 彈坑：低一點的土堆（翻出來的土）
   bm.castShadow = bm.receiveShadow = true;
   scene.add(floor); scene.add(bm);
   trenchMesh = { floor, bags: bm };
 }
 
 export function clearInfantry() {
-  Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0 });
+  Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0 });
   soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null;
   if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); trenchMesh = null; }
   if (meshes) for (const k in meshes) meshes[k].count = 0;
@@ -123,13 +132,14 @@ export function startInfantry(M, opts = {}) {
   fields.blue = makeExitField(2); fields.blue.setup(col(W - 3), box, cost); fields.blue.step(1e4, 0);
   fields.red = makeExitField(2); fields.red.setup(col(2), box, cost); fields.red.step(1e4, 0);
   if (opts.defend) {
-    const team = opts.defend, lines = M.trenches.filter(L => (L.dir === 1) === (team === 'blue')).sort((a, b) => team === 'blue' ? b.c - a.c : a.c - b.c);
+    const team = opts.defend, lines = M.trenches.filter(L => L.dir === (team === 'blue' ? 1 : -1)).sort((a, b) => team === 'blue' ? b.c - a.c : a.c - b.c);
     const put = (L, n) => { for (let i = 0; i < n; i++) { const r = 6 + (i + 0.5) * (H - 12) / n, cell = L.cells.reduce((b, q) => Math.abs(q[1] - r) < Math.abs(b[1] - r) ? q : b, L.cells[0]); spawnSquad(team, toWorldX(cell[0]), toWorldZ(cell[1]), true); } };
     put(lines[0], opts.front ?? 6); if (lines[1]) put(lines[1], opts.rear ?? 4);
+    if (opts.assault) reinforceInfantry(opts.assault, opts.attackers ?? 6, 'assault', 99);
     return;
   }
   for (const team of ['blue', 'red']) {
-    const back = M.trenches.filter(L => (L.dir === 1) === (team === 'blue')).sort((a, b) => team === 'blue' ? a.c - b.c : b.c - a.c);
+    const back = M.trenches.filter(L => L.dir === (team === 'blue' ? 1 : -1)).sort((a, b) => team === 'blue' ? a.c - b.c : b.c - a.c);
     for (let i = 0; i < 8; i++) {
       const L = back[i % 2], r = 8 + (i * 9.3) % (H - 16), cell = L.cells.reduce((b, q) => Math.abs(q[1] - r) < Math.abs(b[1] - r) ? q : b, L.cells[0]);
       spawnSquad(team, toWorldX(cell[0]), toWorldZ(cell[1]));
@@ -139,7 +149,7 @@ export function startInfantry(M, opts = {}) {
 
 // hold：守住 (x, z) 那段戰壕（不跟流場走）；沒看到敵人時待在壕溝裡、看到就開火
 function spawnSquad(team, x, z, hold = false, home = null) {
-  if (soldiers.filter(s => !s.gone).length + INF.squadN > MAX) return null;
+  if (soldiers.filter(s => s.alive).length + INF.squadN > MAX_ALIVE) return null;
   const S = { id: ++sqId, team, members: [], state: 'move', holdT: 0, seenT: -99, tgt: null, x, z,
     proxy: { squad: true, id: 'sq' + sqId, team, x, z, vx: 0, vz: 0, r: 1.3, aimY: 0.3, alive: true, firedT: -99, k: 1 } };
   S.proxy.sq = S;
@@ -158,14 +168,14 @@ function spawnSquad(team, x, z, hold = false, home = null) {
   return S;
 }
 // 增援：小隊太少就從自己那一邊進場
-//   hold：補進防線（從自己那一邊跑進後面那道戰壕；max：最多幾隊）
+//   hold：true = 補進防線（從自己那一邊跑進人最少的那段戰壕）；'assault' = 衝鋒小隊（見 spawnSquad）；max：最多幾隊
 export function reinforceInfantry(team, n = 1, hold = false, max = INF.maxSquads) {
   for (let i = 0; i < n; i++) {
     if (squads.filter(S => S.team === team && S.members.some(m => m.alive)).length >= max) return;
     const x = team === 'blue' ? -W / 2 + 4 : W / 2 - 4, z = R(-H / 2 + 8, H / 2 - 8);
     let home = null;
-    if (hold) {   // 補到人最少的那一段：前線缺人先補前線
-      const lines = map.trenches.filter(L => (L.dir === 1) === (team === 'blue')).sort((a, b) => team === 'blue' ? b.c - a.c : a.c - b.c);
+    if (hold === true) {   // 補到人最少的那一段：前線缺人先補前線
+      const lines = map.trenches.filter(L => L.dir === (team === 'blue' ? 1 : -1)).sort((a, b) => team === 'blue' ? b.c - a.c : a.c - b.c);
       let best = null, bn = Infinity;
       for (const L of lines) for (let r = 10; r < H - 10; r += 8) {
         const cell = L.cells.find(q => q[1] === r) ?? L.cells[0], hx = toWorldX(cell[0]), hz = toWorldZ(cell[1]);
@@ -174,7 +184,8 @@ export function reinforceInfantry(team, n = 1, hold = false, max = INF.maxSquads
       }
       home = best;
     }
-    spawnSquad(team, x, z, hold, home);
+    if (hold === 'assault') { const S = spawnSquad(team, x, z); if (S) S.assault = true; }
+    else spawnSquad(team, x, z, hold, home);
   }
 }
 
@@ -286,18 +297,19 @@ function mgFire(s, m, dt) {
       const o = m, d = Math.hypot(o.x - s.x, o.z - s.z);
       if (Math.random() < 0.35) tracer(s.x, y0, s.z, o.x + R(-0.5, 0.5), 0.3, o.z + R(-0.5, 0.5));
       // 掃射：目標附近的人都可能中
-      for (const v of soldiers) if (v.alive && v.team !== s.team && Math.hypot(v.x - o.x, v.z - o.z) < 1.2 && Math.random() < (0.1 - d / 400) * (inTrench(v.x, v.z) ? 0.3 : 1)) STAT.byMg++, die(v, 'shot', v.x - s.x, v.z - s.z);
+      for (const v of soldiers) if (v.alive && v.team !== s.team && Math.hypot(v.x - o.x, v.z - o.z) < 1.2 && Math.random() < (0.1 - d / 400) * INF.mgInf * (inTrench(v.x, v.z) ? 0.3 : 1)) STAT.byMg++, die(v, 'shot', v.x - s.x, v.z - s.z);
     }
     if (Math.random() < 0.5) flash(s.x + Math.sin(s.yaw) * 0.3, y0, s.z + Math.cos(s.yaw) * 0.3, 0.8);
   }
   if (Math.random() < dt * 6) sfx.mg?.({ x: s.x, z: s.z });
 }
-function atFire(s, m) {
+//   ty：瞄的高度（打步兵用高爆彈：瞄地面，落在人堆裡炸）
+function atFire(s, m, ty = null) {
   // 照目標現在的速度補一半的提前量，加一點誤差
   const d = Math.hypot(m.x - s.x, m.z - s.z), t = d / INF.atSpeed;
   const tx = m.x + m.vx * t * 0.6 + R(-0.5, 0.5) * d / 20, tz = m.z + m.vz * t * 0.6 + R(-0.5, 0.5) * d / 20;
   const dx = tx - s.x, dz = tz - s.z, l = Math.hypot(dx, dz) || 1, y0 = topOf(s) + 0.05;
-  shells.push({ x: s.x, y: y0, z: s.z, dx: dx / l, dz: dz / l, dy: ((m.model?.hipY ?? 1) * (m.k ?? 1) + 0.3 - y0) / l, left: INF.atRange * 1.3, team: s.team, from: s });
+  shells.push({ x: s.x, y: y0, z: s.z, dx: dx / l, dz: dz / l, dy: ((ty ?? (m.model?.hipY ?? 1) * (m.k ?? 1) + 0.3) - y0) / l, left: INF.atRange * 1.3, team: s.team, from: s });
   // 後焰：往後噴一道火光 + 一團煙（暴露位置）
   for (let i = 0; i < 6; i++) spawnGlow({ x: s.x, y: y0, z: s.z, vx: -dx / l * R(4, 9) + R(-1, 1), vy: R(0, 1.5), vz: -dz / l * R(4, 9) + R(-1, 1), life: R(0.12, 0.25), s0: 0.16, s1: 0.04, ramp: RAMP.fire, drag: 2 });
   for (let i = 0; i < 5; i++) spawnPuff({ x: s.x - dx / l * R(0.3, 1.2), y: y0, z: s.z - dz / l * R(0.3, 1.2), vx: -dx / l * R(0.5, 1.5), vy: R(0.2, 0.6), vz: -dz / l * R(0.5, 1.5), life: R(1.2, 2), s: R(0.3, 0.5), c0: 0xb0aca4, c1: 0x6e6a64, drag: 1.4 });
@@ -361,6 +373,16 @@ export function updateInfantry(dt, enemies) {
       if (foeM || foeS) { S.seenT = G.now; S.state = 'fight'; }
       else if (S.state === 'fight' && G.now - S.seenT > 4) S.state = S.hold ? 'wait' : 'move';
       if (S.hold) { S.cover = S.home; continue; }
+      // 衝鋒（assault）：接敵後躲進掩體（彈坑 / 戰壕），躲幾秒再跳到前面 3～9 格的下一個掩體；前面沒有掩體就在空地上衝 3 秒
+      if (S.assault) {
+        if (G.now < (S.rushT ?? -1)) { S.state = 'move'; S.cover = null; continue; }
+        if (S.state === 'fight' && (!S.cover || G.now > S.nextT)) {
+          const N = nextCover(S.team, cx, cz);
+          if (N) { S.cover = N; S.nextT = G.now + Math.hypot(N.x - cx, N.z - cz) / INF.run + R(INF.boundWait[0], INF.boundWait[1]); }
+          else { S.cover = null; S.rushT = G.now + INF.rush; S.state = 'move'; }
+        }
+        continue;
+      }
       // 打的時候：附近 6 格有戰壕就進去（每人挑一格）
       if (S.state === 'fight' && !S.cover) S.cover = trenchNear(cx, cz, 6);
       if (S.state === 'move') S.cover = null;
@@ -376,6 +398,7 @@ export function updateInfantry(dt, enemies) {
   for (const s of soldiers) {
     if (!s.alive) { if (s.corpse && !s.gone) corpse(s, dt, ms); continue; }
     if (!free(s.x, s.z)) { die(s, 'buried'); continue; }
+    if (s.sq.assault && (s.team === 'red' ? s.x < -W / 2 + 4 : s.x > W / 2 - 4)) { s.alive = false; s.gone = true; STAT.through++; continue; }   // 衝鋒的人走到對面的邊：突破（離開戰場）
     const S = s.sq;
     let fx = 0, fz = 0, flee = 0;
     for (const m of ms) {
@@ -434,6 +457,11 @@ export function updateInfantry(dt, enemies) {
       s.cd -= dt;
       const m = nearestMech(s, INF.atRange);
       if (m) { s.yaw = Math.atan2(m.x - s.x, m.z - s.z); if (s.setT > INF.setup && s.cd <= 0) atFire(s, m); }
+      else if (INF.atHe && s.cd <= 0 && s.setT > INF.setup) {
+        // 沒有機體：對 3 人以上擠在一起的敵兵打高爆彈（INF.atHe）
+        const o = nearestSoldier(s, INF.atRange);
+        if (o && soldiers.filter(v => v.alive && v.team === o.team && Math.hypot(v.x - o.x, v.z - o.z) < 2).length >= 3) { s.yaw = Math.atan2(o.x - s.x, o.z - s.z); atFire(s, o, 0.02); }
+      }
     } else if (s.role === 'rifle') {
       s.cd -= dt;
       if (s.cd <= 0) {
@@ -444,13 +472,16 @@ export function updateInfantry(dt, enemies) {
           const d = Math.hypot(o.x - s.x, o.z - s.z), y0 = topOf(s) - 0.05;
           flash(s.x + Math.sin(s.yaw) * 0.25, y0, s.z + Math.cos(s.yaw) * 0.25, 0.5);
           if (Math.random() < 0.3) tracer(s.x, y0, s.z, o.x, 0.3, o.z, RAMP.spark);
-          if (Math.random() < Math.max(0.05, 0.28 - d / 90) * (inTrench(o.x, o.z) ? 0.35 : o.kneel > 0.5 ? 0.65 : 1)) STAT.byRifle++, die(o, 'shot', o.x - s.x, o.z - s.z);
+          if (Math.random() < (d < 3 ? 0.55 : Math.max(0.05, 0.28 - d / 90) * (inTrench(o.x, o.z) ? 0.35 : o.kneel > 0.5 ? 0.65 : 1))) STAT.byRifle++, die(o, 'shot', o.x - s.x, o.z - s.z);
           if (Math.random() < 0.15) sfx.enemyShot?.({ x: s.x, z: s.z });
         }
       }
     }
   }
   stepShells(dt);
+  let shown = 0;
+  for (const s of soldiers) if (!s.gone) shown++;
+  for (const s of soldiers) { if (shown <= MAX) break; if (!s.alive && !s.gone) { s.gone = true; shown--; } }   // 屍體太多：最早的先收
   if (soldiers.length > MAX + 60) soldiers = soldiers.filter(s => !s.gone);
   draw();
 }
@@ -466,6 +497,19 @@ function pickFoes(list, dt) {
     for (const P of extraTargets) { if (!P.alive || P.team === e.team) continue; const at = P.sq.members.some(m => m.alive && m.role === 'at'); const d = Math.hypot(P.x - e.x, P.z - e.z) * (at ? 0.8 : 1); if (d < bd) { bd = d; best = P; } }
     if (best) e.foe = best;
   }
+}
+// 衝鋒的下一個掩體：往敵方那一邊前進 3～9 格的戰壕 / 彈坑格（橫向偏太多的扣分），挑前進最多的
+function nextCover(team, x, z) {
+  const sgn = team === 'blue' ? 1 : -1, c0 = tileC(x), r0 = tileR(z);
+  let best = null, bs = -Infinity;
+  for (let r = r0 - 9; r <= r0 + 9; r++) for (let c = c0 - 9; c <= c0 + 9; c++) {
+    if (c < 0 || r < 0 || c >= W || r >= H || !trench[key(c, r)]) continue;
+    const gain = (c - c0) * sgn, side = Math.abs(r - r0);
+    if (gain < 3 || gain > 9) continue;
+    const sc = gain - side * 0.6 + Math.random() * 0.5;
+    if (sc > bs) { bs = sc; best = { x: toWorldX(c), z: toWorldZ(r) }; }
+  }
+  return best;
 }
 // 附近的戰壕：回傳那一段的中心（同一欄、往上下延伸）
 function trenchNear(x, z, rad) {
@@ -542,7 +586,7 @@ function draw() {
 }
 
 export const infInfo = () => {
-  const o = { blue: { men: 0, squads: 0, mg: 0, at: 0 }, red: { men: 0, squads: 0, mg: 0, at: 0 }, dead: soldiers.filter(s => !s.alive).length, shells: shells.length };
+  const o = { blue: { men: 0, squads: 0, mg: 0, at: 0 }, red: { men: 0, squads: 0, mg: 0, at: 0 }, dead: soldiers.filter(s => !s.alive).length, shells: shells.length, through: STAT.through };
   for (const s of soldiers) if (s.alive) { o[s.team].men++; if (s.role === 'mg') o[s.team].mg++; if (s.role === 'at') o[s.team].at++; }
   for (const S of squads) if (!S.dead) o[S.team].squads++;
   return o;
