@@ -208,11 +208,15 @@ function startDuel(preset, diffKey) {
 const TH_COLORS = [{ accent: 0x8e4326, glow: 0xff5040 }, { accent: 0x6e2a30, glow: 0xff6080 }, { accent: 0x4e4466, glow: 0xc090ff }, { accent: 0x4a5e34, glow: 0xa0ff70 }, { accent: 0x8a7434, glow: 0xffe060 }, { accent: 0x70405e, glow: 0xff90d8 }];   // 2026-12-05 軍事色：壓暗、降飽和
 let TH = null;   // { R 這一輪, infos 這場擊毀的王牌, grunts 擊毀幾台雜魚, sweep 打完了、下一幀清掉飛行中的東西 }
 onAceDestroyed(i => { if (TH && MODE.name === 'theseus' && i.team === 'enemy') TH.infos.push(i); });
+// 開場機（2026-12-08，測試武器用）：TH_GARAGE_START = true → 用主畫面「整備」組好的機體開局（沒裝主動防禦的話照舊補近迫機砲、自動煙幕）；
+//   false = 原本固定的開場機（theseus.js START）
+const TH_GARAGE_START = true;
+const thStartLo = () => !TH_GARAGE_START ? undefined : BAL.activeDef ? { ...loadout, device: loadout.device ?? 'ciws', device2: loadout.device2 ?? 'autoSmoke' } : loadout;
 // 先選視角（重新開始、再來一輪也要選）：選好才開始這一輪
 function startTheseus() {
   showMenu();
   $('menu').classList.add('hidden');
-  const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
+  const go = (v, auto = false) => { hidePanel(); TH = { R: TR.newRun(thStartLo()), infos: [], grunts: 0, sweep: false, auto }; TH.R.view = v; thBench('pick'); };
   // 2026-12-05 只剩平視追尾：不用選視角
   showPanel('拼裝連戰', '<p>四場作戰，每場同一張地圖連續 2～3 個目標；目標失敗兩次就結束。視角是平視追尾。</p>', [
     { label: '開始', primary: true, run: () => go('ac') },
@@ -585,11 +589,12 @@ function lineSpawn(k, z) {
 }
 function lineAce() {
   const X = LINE_ARENA.W / 2;
-  line.ace = spawnEnemy({ x: -X, z: 0 }, LINE_ACE, { x: X - 8, z: 0 }, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, noDrop: true });
+  line.ace = spawnEnemy({ x: -X, z: 0 }, line.kit, { x: X - 8, z: 0 }, { team: 'red', colors: GRUNT_COLORS, diff: DIFFS.hard, noDrop: true });
   line.aces++; line.aceT = 0;
-  toast(line.aces > 1 ? `第 ${line.aces} 台雜牌王牌進場` : '雜牌王牌進場');
+  toast(line.aces > 1 ? `第 ${line.aces} 台${line.kit.name}進場` : `${line.kit.name}進場`);
 }
-function startInfantryLine() {
+//   kit：王牌的配裝（不給 = 雜牌王牌；__dbg.startInfantryLine(ENEMY_PRESETS[0]) 之類，比較教戰守則用）
+function startInfantryLine(kit = null) {
   resetWorld(LINE_ARENA); applyHeavy(); applySwarm();
   MODE.name = 'watch'; MODE.kind = 'infantry'; MODE.sub = 'line'; MODE.round = 1;
   AI.sandbox = false; AI.passive = false; AI.diff = DIFFS.normal;
@@ -602,7 +607,7 @@ function startInfantryLine() {
   document.querySelector('#watch .whint').textContent = '拖曳 / WASD 移動鏡頭・滾輪縮放・Esc 暫停';
   $('cqCamBar').classList.add('hidden');
   startInfantry(LINE_ARENA, { defend: 'blue', front: 6, rear: 4 });
-  line = { t: LINE.every, rT: LINE.reinf, waves: 1, aces: 0, aceT: 0, ace: null, killed: 0 };
+  line = { t: LINE.every, rT: LINE.reinf, waves: 1, aces: 0, aceT: 0, ace: null, killed: 0, kit: kit ?? LINE_ACE };
   for (let i = 0; i < LINE.first; i++) lineSpawn(LINE.units[i % LINE.units.length], (i / (LINE.first - 1) - 0.5) * (LINE_ARENA.H - 20));
   lineAce();
   infPanel();
@@ -2524,7 +2529,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => { cqCam.drag = null; });
 addEventListener('wheel', e => { if (cqOn() && !cqUi(e)) { cqCam.zoom = Math.max(0.5, Math.min(2.6, cqCam.zoom * Math.exp(e.deltaY * 0.0012))); e.preventDefault(); } }, { passive: false });
-window.__dbg = { startInfantryField, startInfantryLine, startInfantryAssault, get line() { return line; }, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
+window.__dbg = { ENEMY_PRESETS, startInfantryField, startInfantryLine, startInfantryAssault, get line() { return line; }, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
 showMenu();
 { const q = new URLSearchParams(location.search).get('city'); if (q != null) startCity(Math.max(1, Math.floor(+q) || 1)); }   // 都市地圖試作：?city=種子
 camTarget.set(player.x, 0, player.z);
