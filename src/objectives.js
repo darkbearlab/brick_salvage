@@ -193,7 +193,7 @@ const TARGET_TYPES = ['aa', 'radar', 'ammo', 'aa'];
 // ---------- 敵人角色（enemies.md 第 4 節；台數不變，只換位置和醒來的時機）----------
 // 一批照兵種分角色：有迫擊砲 / 骷髏砲手 = 砲兵；有砲車★ / 戰車 = 錨點；有飛彈車 = 伏擊；只有吉普 / 步兵戰車 = 屏障；近戰（衝鋒機、突擊兵）= 側翼；其他照舊（守備 / 搶點）
 const uKey = u => typeof u === 'string' ? u : u?.id ?? u?.name ?? '';
-const DANGER = new Set(['atgm', 'gunship', 'gun*', 'tank']);
+const DANGER = new Set(['atgm', 'gunship', 'gun*', 'tank', 'heli']);
 export const dangerOf = units => units.filter(u => DANGER.has(uKey(u))).length;
 export function roleOf(g) {
   const K = g.units.map(uKey);

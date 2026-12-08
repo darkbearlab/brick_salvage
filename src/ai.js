@@ -10,7 +10,7 @@
 // 特殊雜魚（parts.js GRUNTS_LOW 的 bomber / charger / fly / swarm）：自爆、衝鋒、旋停、蟲群，見下面各自的函式
 import * as THREE from 'three';
 import { G, HEADLESS, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
-import { foliageHides, isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, tileAt, tileC, tileR } from './arena.js';
+import { foliageHides, isBlock, isSolid, randomOpenSpot, rayBlock, rayWalk, roofAt, tileAt, tileC, tileR } from './arena.js';
 import { headStats } from './sensors.js';
 import { reportDestroyed, ENEMY_COLORS, GLIDE, activeSlot, canBoost, glideSpeed, boostDirOf, glideLen, legK, damagePart, facing, hitMech, makeMech, muzzleOf, mechs, removeMech, slotBroken, stagger, wantsLock } from './mech.js';
 import { LOB_G, NAPALM_T, SHOT_TUNE, makeGuns, shots } from './weapons.js';
@@ -106,6 +106,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   if (opts.grunt && !P.bomber) e.spec.vmax *= AI_TUNE.gruntSpeedK;
   if (P.fly) { e.fly = true; e.flyH = 1.3; }
   if (P.quad) setupQuad(e);
+  if (P.heli) { e.over = P.over ?? HELI.over; e.flyH = HELI.low; setupHeli(e); }
   if (P.bomber) e.bomber = { fuse: -1, beep: 0 };
   if (P.charger) e.charger = { state: 'idle', t: 0, cd: 1.5 + Math.random() * 2 };
   if (P.swarm) setupSwarm(e, P.swarm);
@@ -232,6 +233,8 @@ export function updateEnemy(e, dt, player) {
   if (e.swarm) updateSwarmFx(e, dt);
   if (e.bug) updateBug(e, dt);
   if (e.quad) for (const [i, r] of e.quad.rotors.entries()) r.rotation.y += dt * (i % 2 ? 38 : -38);
+  if (e.quad?.tail) e.quad.tail.rotation.x += dt * 60;
+  if (e.over && !e.drop) updateOver(e, dt);
   if (e.drop) { if (updateDrop(e, dt, player)) return; }
   if (e.enter) { if (updateEnter(e, dt)) return; }
   // 待命（遠征模式還沒發現玩家的小隊）：站著不動、偶爾轉頭看看
@@ -358,7 +361,7 @@ export function updateEnemy(e, dt, player) {
       const kx = K.x - e.x, kz = K.z - e.z, kd = Math.hypot(kx, kz) || 1;
       f = (!e.fly && kd > 1.5 && routeDir(`k${Math.round(K.x / 3)},${Math.round(K.z / 3)}`, G.now, e.x, e.z, K.x, K.z)) || { x: kx / kd, z: kz / kd };
       if (K.slow) f = { x: f.x * 0.55, z: f.z * 0.55 };   // 搜索 / 跟丟：慢慢走
-    } else f = !los && player.isPlayer ? (e.fly ? flyDir(e.x, e.z) : flowDir(e.x, e.z)) : !los && tac && !e.fly ? routeDir(player.id, G.now, e.x, e.z, player.x, player.z) : null;
+    } else f = !los && player.isPlayer ? (e.over && overClear(e, player) ? null : e.fly ? flyDir(e.x, e.z) : flowDir(e.x, e.z)) : !los && tac && !e.fly ? routeDir(player.id, G.now, e.x, e.z, player.x, player.z) : null;
     if (f) { mx = f.x; mz = f.z; } else { mx = nx; mz = nz; }
     A.spot = null;
   }
@@ -470,7 +473,7 @@ export function updateEnemy(e, dt, player) {
   const lead = (AI_TUNE.leadReal ? dist / shotSpeedOf(e) : dist / 18 * 0.5) * (e.leadK ?? 1);
   e.aimYaw = !los && W?.emerge ? Math.atan2(W.emerge.x - e.x, W.emerge.z - e.z) : K ? (K.free ? Math.atan2(e.drive?.mx || Math.sin(e.torsoYaw), e.drive?.mz || Math.cos(e.torsoYaw)) : Math.atan2(K.x - e.x, K.z - e.z)) : Math.atan2(player.x + player.vx * lead - e.x, player.z + player.vz * lead - e.z) + Math.sin(G.now * 1.7 + e.seed) * DF.err;   // 看不到：預瞄記憶裡的位置
   if (blindAt) e.aimYaw = Math.atan2(blindAt.x - e.x, blindAt.z - e.z);
-  const canShoot = los && player.alive && !AI.passive;
+  const canShoot = los && player.alive && !AI.passive && !e.overRoof;   // 直升機飛在屋頂上方：轉場中，不開火
   const onTarget = Math.abs(angleDiff(e.torsoYaw, e.aimYaw)) < 0.14 && (canShoot || !!blindAt);   // 盲射也算瞄準了
   // 鎖定玩家（給飛彈用）：在範圍內、看得到就慢慢鎖上
   const H = headStats(e);   // 頭受損鎖定也會變差（sensors.js）
@@ -629,7 +632,7 @@ function updateReadyChoice(e, dt, dist, canShoot, tgt, disc = false) {
 // ---------- 避牆 ----------
 // 三條射線（中間 + 左右肩寬）裡最短的那條：機體整台過不過得去
 function clearAhead(e, ux, uz, len) {
-  const o = e.r * BAL.clearAheadK, ray = e.fly ? rayBlock : rayWalk;   // 走路的空洞也算擋住；會飛的只看岩壁和建築
+  const o = e.r * BAL.clearAheadK, ray = e.over ? (x, z, dx, dz, l) => rayBlock(x, z, dx, dz, l, e.over + 0.1) : e.fly ? rayBlock : rayWalk;   // 走路的空洞也算擋住；會飛的只看岩壁和建築；直升機飛得過矮樓
   return Math.min(ray(e.x, e.z, ux, uz, len), ray(e.x - uz * o, e.z + ux * o, ux, uz, len), ray(e.x + uz * o, e.z - ux * o, ux, uz, len));
 }
 const hoverOf = e => e.spec.legs.type === 'hover';
@@ -1380,6 +1383,61 @@ function approachYaw(a, b, step) {
 // 機體模型藏起來，在上半身那裡換成：扁平機身 + 四支斜臂 + 四個旋翼（半透明圓盤，一直轉）；武器掛在機身下面（槍口也移到那裡）
 const QUAD_BODY = HEADLESS ? null : new THREE.BoxGeometry(0.72, 0.2, 0.8), QUAD_ARM = HEADLESS ? null : new THREE.BoxGeometry(0.1, 0.08, 0.95), QUAD_HUB = HEADLESS ? null : new THREE.BoxGeometry(0.16, 0.14, 0.16);
 const QUAD_ROTOR = HEADLESS ? null : new THREE.CylinderGeometry(0.36, 0.36, 0.02, 18), QUAD_GUN = HEADLESS ? null : new THREE.BoxGeometry(0.1, 0.1, 0.55), QUAD_POD = HEADLESS ? null : new THREE.BoxGeometry(0.22, 0.16, 0.36);
+// ---------- 重型武裝直升機（2026-12-08）----------
+// 規則還是平面的：只有移動能飛越屋頂不高過 over 的建築（arena.js collideBlocks）；高度跟著底下的屋頂爬升、到街道上空降回 low
+//   飛在屋頂上方（e.overRoof）= 轉場中，不開火（ai.js canShoot）→ 躲在建築後面照樣安全，只是它會翻過街區從別的方向出現
+//   看不到玩家時：直線飛得過去就直線（overClear），被高樓 / 岩壁擋住才用飛行流場
+//   low / clear：街道上空的離地高度（flyH）、機腹離屋頂的餘裕；climb / sink：爬升 / 下降速度；look：往前看幾秒的屋頂
+export const HELI = { over: 3.4, low: 1.0, clear: 0.5, climb: 6, sink: 2.5, look: 0.9 };
+function updateOver(e, dt) {
+  const k = e.k ?? 1, bottom = e.model.hipY * k, r = e.r;
+  let top = 0;
+  for (const [ox, oz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [e.vx * HELI.look, e.vz * HELI.look], [e.vx * HELI.look * 0.5, e.vz * HELI.look * 0.5]]) {
+    const h = roofAt(e.x + ox, e.z + oz);
+    if (h > 0 && h <= e.over) top = Math.max(top, h);
+  }
+  const want = Math.max(HELI.low, top + HELI.clear - bottom), d = want - e.flyH;
+  e.flyH += d > 0 ? Math.min(d, HELI.climb * dt) : Math.max(d, -HELI.sink * dt);
+  e.overRoof = roofAt(e.x, e.z) > 0;
+}
+const overClear = (e, t) => { const dx = t.x - e.x, dz = t.z - e.z, d = Math.hypot(dx, dz) || 1; return rayBlock(e.x, e.z, dx / d, dz / d, d, e.over + 0.1) >= d - 0.5; };
+// 外型：機身 + 座艙 + 尾桁 + 主旋翼 / 尾旋翼 + 短翼（左右掛火箭莢艙、飛彈架）+ 機鼻機砲；機體本身藏起來（命中判定照舊用它）
+const heliMuzzles = () => ({ armR: [0, 0.25, 1.1], backL: [0.62, 0.28, 0.55], backR: [-0.62, 0.28, 0.55] });   // 機體模型往上移了 0.45（q.position.y）
+function setupHeli(e) {
+  const M = e.model;
+  for (const k in e.parts) e.parts[k].g.visible = false;
+  if (HEADLESS) { Object.assign(M.muzzles, heliMuzzles()); e.quad = { g: VOID, rotors: [] }; return; }
+  const L = c => new THREE.MeshLambertMaterial({ color: c }), dark = L(0x3d4238), acc = L(e.colors.accent), metal = L(0x8a8e98), black = L(0x1c1e20);
+  const box = (w, h, d, mat, x, y, z, p = q) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(x, y, z); p.add(o); return o; };
+  const q = new THREE.Group();
+  box(0.56, 0.5, 1.3, dark, 0, 0.1, 0);                 // 機身
+  box(0.4, 0.3, 0.5, dark, 0, 0.05, 0.75);              // 機鼻
+  box(0.36, 0.2, 0.44, L(0x24303a), 0, 0.27, 0.55);     // 座艙（深色玻璃）
+  box(0.3, 0.05, 0.04, EYE_MAT, 0, 0.12, 1.0);          // 機鼻的紅色感測燈
+  box(0.58, 0.1, 0.9, acc, 0, 0.36, -0.05);             // 背上的派系色
+  box(0.3, 0.22, 0.5, metal, 0, 0.45, -0.1);            // 引擎
+  box(0.16, 0.16, 1.3, dark, 0, 0.2, -1.2);             // 尾桁
+  box(0.06, 0.5, 0.3, dark, 0, 0.45, -1.8);             // 垂直尾翼
+  box(0.6, 0.04, 0.18, dark, 0, 0.25, -1.55);           // 水平尾翼
+  box(1.3, 0.06, 0.3, dark, 0, -0.05, 0.25);            // 短翼
+  for (const s of [1, -1]) {
+    box(0.22, 0.2, 0.55, s > 0 ? black : metal, s * 0.62, -0.17, 0.25);   // 左：火箭莢艙、右：飛彈架
+    box(0.05, 0.05, 1.1, black, s * 0.3, -0.42, 0.05);                    // 滑橇
+    box(0.05, 0.16, 0.05, black, s * 0.3, -0.32, 0.35); box(0.05, 0.16, 0.05, black, s * 0.3, -0.32, -0.25);
+  }
+  box(0.1, 0.1, 0.4, metal, 0, -0.2, 0.9);              // 機鼻機砲
+  const hub = box(0.1, 0.16, 0.1, metal, 0, 0.6, -0.1);
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.02, 28), addMat(0xd0d6e0, 0.18)); rotor.position.set(0, 0.7, -0.1); q.add(rotor);
+  for (const a of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.02, 0.1), black); b.rotation.y = a; rotor.add(b); }
+  const tail = new THREE.Group(); tail.position.set(0.06, 0.45, -1.8); q.add(tail);
+  const td = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.02, 16), addMat(0xd0d6e0, 0.25)); td.rotation.z = Math.PI / 2; tail.add(td);
+  box(0.02, 0.5, 0.06, black, 0, 0, 0, tail);
+  q.traverse(o => { if (o.isMesh && o.material.type === 'MeshLambertMaterial') o.castShadow = true; });
+  q.position.y = 0.45;
+  M.torsoG.add(q);
+  Object.assign(M.muzzles, heliMuzzles());
+  e.quad = { g: q, rotors: [rotor], tail };
+}
 // 槍口換到機身下面（遊戲規則：無頭也要）
 const quadMuzzles = () => ({ armR: [-0.17, -0.03, 0.5], backL: [0.17, -0.02, 0.27] });
 function setupQuad(e) {

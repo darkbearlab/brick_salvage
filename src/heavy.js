@@ -4,7 +4,7 @@
 // 不套用：無盡、對戰、試玩場（還是舊數值）；無頭模擬預設也是舊的，加 --patch tools/sim/patches/heavy.mjs 才是新的
 // 做法：applyHeavy() 直接改 WEAPONS / HEADS / GRUNTS_LOW / SQUADS / SHOT_TUNE / AI_TUNE 的欄位並記下原值；clearHeavy() 一個一個放回去
 //   任何模式重設場地（resetWorld）都先 clearHeavy() → 離開後完全還原
-import { BAL, ELITES, GENERATORS, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
+import { AIR_GRUNTS, BAL, ELITES, GENERATORS, GRUNTS, GRUNTS_LOW, GRUNT_WEIGHT, HEADS, HEAVY_GRUNTS, SQUADS, VEHICLE_GRUNTS, WEAPONS } from './parts.js';
 import { SHOT_TUNE } from './weapons.js';
 import { AI_TUNE } from './ai.js';
 import { FORCES, SWARM_DENSE, WAVE } from './thwaves.js';
@@ -166,6 +166,10 @@ function applyVehicles() {
   set(SQUADS, 'tanks', { name: '戰車小隊', faction: 'base', units: ['tank', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
   set(SQUADS, 'siege', { name: '攻城小隊', faction: 'base', units: ['skull', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
   for (const [f, add] of [['mixed', 'tanks'], ['fire', 'siege']]) for (const t of [1, 2]) set(FORCES[f].pools, t, [...FORCES[f].pools[t], add]);
+  // 2026-12-08 重型武裝直升機（parts.js AIR_GRUNTS）：只從「武裝直升機」小隊出場，混合 / 火力部隊的第 3 階
+  set(GRUNTS_LOW, 'heli', AIR_GRUNTS.heli); set(GRUNT_WEIGHT, 'heli', 0);
+  set(SQUADS, 'air', { name: '武裝直升機', faction: 'base', units: ['heli', 'jeep', 'ifv'], themes: { city: 2, open: 2, plaza: 1 } });
+  for (const f of ['mixed', 'fire']) set(FORCES[f].pools, 2, [...FORCES[f].pools[2], 'air']);
   // 本來就不是人型的機械（迫擊砲車、偵察無人機、旋停機、自爆機）：跟載具一樣脆、準度差 → 看到人型才需要謹慎
   // 目標戰的據點（指揮所、發電機、砲塔、目標）和運輸車：照舊血量 ×0.35（OBJ tgtHp / carHp / coreHp 是照這個調的）
   set(OBJ, 'hpMul', HEAVY.swarm.hpMul);

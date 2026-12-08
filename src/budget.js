@@ -11,12 +11,12 @@
 // 新增兵種 / 菁英怪之後：theseus.mjs --test 會提醒「沒有權重」→ 跑 node tools/sim/calib.mjs --run --write
 // @calib-begin
 export const THREAT = {
-  jeep: 0.39, ifv: 0.33, atgm: 0.3, tank: 0.75, 'gun*': 2.32, gunship: 2.57, skull: 1.53, mortar: 0.5, spotter: 0.3,
+  jeep: 0.39, ifv: 0.33, atgm: 0.3, tank: 0.75, 'gun*': 2.32, gunship: 2.57, heli: 2.2, skull: 1.53, mortar: 0.5, spotter: 0.3,
   brawler: 0.57, charger: 0.38, bomber: 0.67, stick: 0.6, scout: 0.4, trooper: 0.4, marksman: 0.6, 'rocket*': 1.12,
   'blade*': 1, 'rifle*': 1, turret: 1.39, fortress: 6.7, ace: 10.85,
 };
 export const KIND_K = { capture: 1.89, destroy: 4.03, garrison: 4.09, convoy: 1.15 };
-export const CALIB = { date: '2026-12-07', objectives: 252, guessed: ['mortar', 'spotter', 'stick', 'scout', 'trooper', 'marksman', 'blade*', 'rifle*'] };
+export const CALIB = { date: '2026-12-07', objectives: 252, guessed: ['heli', 'mortar', 'spotter', 'stick', 'scout', 'trooper', 'marksman', 'blade*', 'rifle*'] };
 // @calib-end
 const DEF_W = 0.6;   // 沒有權重的兵種（--test 會擋下來，不會默默用這個）
 export const BUDGET = {

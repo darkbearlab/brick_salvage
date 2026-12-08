@@ -293,12 +293,14 @@ function clearFades() {
 
 // ---------- 碰撞 ----------
 // 圓形 o（x, z, vx, vz）撞方塊：推出來、法向速度反彈 e；回傳撞擊的法向速度（沒撞到 = 0）與法線；pit = 最重的那一下是坑邊（懸空 'v'）
-export function collideBlocks(o, rad, e = 0.25, fly = false) {
+// over：飛越高度（2026-12-08 重型武裝直升機）：屋頂不高過這個的建築不擋（岩壁、地圖邊、更高的樓照擋）
+export function collideBlocks(o, rad, e = 0.25, fly = false, over = 0) {
   let hit = 0, nx = 0, nz = 0, pit = false;
   const c0 = tileC(o.x), r0 = tileR(o.z), n = Math.ceil(rad) + 1;
   for (let r = r0 - n; r <= r0 + n; r++) for (let c = c0 - n; c <= c0 + n; c++) {
     const t = tileAt(c, r);
     if (t !== '#' && (t !== 'v' || fly)) continue;   // 懸空也走不過去（會飛的除外）
+    if (over && t === '#' && topAt) { const h = topAt(c - W / 2 + 0.5, r - H / 2 + 0.5); if (h > 0 && h <= over) continue; }
     const minX = c - W / 2, minZ = r - H / 2;
     const px = Math.max(minX, Math.min(o.x, minX + 1)), pz = Math.max(minZ, Math.min(o.z, minZ + 1));
     let dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz);
@@ -322,6 +324,8 @@ export function collideBlocks(o, rad, e = 0.25, fly = false) {
 export const SIGHT_Y = 1.6;
 let topAt = null;
 export function setTopFn(f) { topAt = f; }
+// 這一點的屋頂高度（沒有建築 = 0；岩壁不算建築也是 0）
+export const roofAt = (x, z) => topAt ? topAt(x, z) : 0;
 export function rayBlock(ox, oz, dx, dz, max, y = SIGHT_Y, dy = 0) {
   const step = 0.1;
   for (let t = 0; t <= max; t += step) {

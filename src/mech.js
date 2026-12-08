@@ -436,7 +436,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   const dashing = m.charge?.phase === 'dash';
   if (dashing) lanceHit(m);
   else if (m.charge?.phase === 'thrust') { const f = facing(m); Object.assign(m.charge, { dx: f.x, dz: f.z, v: Math.max(0, m.vx * f.x + m.vz * f.z) }); lanceHit(m); }
-  const hit = collideBlocks(m, m.r, 0, !!m.fly);
+  const hit = collideBlocks(m, m.r, 0, !!m.fly, m.over ?? 0);
   // 騎槍衝刺撞牆 / 建築：撞敵機會給的那一下，全部吃在拿騎槍的那隻手上
   if (dashing && m.charge && hit.hit > 2) {
     const C2 = m.charge, dmg = Math.min(C2.d.dmgMax, C2.v * C2.d.dmgK) * BAL.lanceWallK * lanceMassK(m);
