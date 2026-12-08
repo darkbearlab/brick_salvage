@@ -9,6 +9,56 @@ import { G, HEADLESS, addTrauma, camera, scene } from './core.js';
 import { lodModel } from './voxbody.js';
 import { RAMP, burnAt, explosion, fire, smolder, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
+import { addCover, removeCover } from './buildings.js';
+
+// ---------- 殘骸當掩體（2026-12-08）----------
+// 載具（吉普、步兵戰車、飛彈車、戰車）和主力機體被打爆後，殘骸蓋住的格子變成打得壞的掩體（buildings.js addCover：蓋住過半的格子擋路、擋比它低的子彈）
+//   畫面照舊是那台焦黑殘骸；掩體被打光 → 殘骸炸散、拿掉。雜魚機（人形、會飛的）照舊炸散、不留
+//   無頭也一樣（會影響戰鬥）；最多 COVER.max 個，超過拿掉最舊的
+export const WRECK_COVER = { on: true, carTop: 0.75, tankTop: 0.95, carHp: 110, tankHp: 220, mechTop: 1.3, mechHp: 280 };
+const vcovers = [];   // 載具的掩體（清場時拿掉）
+function vehicleCover(d) {
+  const m = d.m;
+  if (!WRECK_COVER.on) return;
+  const tank = m.r > 1.05;
+  const C = addCover(m.x, m.z, { hw: m.r * 0.62, hl: m.r * 0.8, yaw: m.legYaw }, {
+    top: tank ? WRECK_COVER.tankTop : WRECK_COVER.carTop, hp: tank ? WRECK_COVER.tankHp : WRECK_COVER.carHp,
+    onDown: all => { if (all) { C.dead = true; if (C.husk) breakHusk(C.husk, d.dx, d.dz); } },
+    onRemove: () => { C.dead = true; if (C.husk) dropHusk(C.husk); },
+  });
+  if (!C) return;
+  d.cover = C; vcovers.push(C);
+  if (vcovers.length > 64) for (let i = vcovers.length - 1; i >= 0; i--) if (vcovers[i].dead || vcovers[i].alive <= 0) vcovers.splice(i, 1);
+}
+function mechCover(w) {
+  if (!WRECK_COVER.on) return;
+  const C = addCover(w.x + w.dx * 0.3, w.z + w.dz * 0.3, { rad: w.r * 0.85 }, {
+    top: WRECK_COVER.mechTop, hp: WRECK_COVER.mechHp,
+    onDown: all => { if (all && wrecks.includes(w)) breakWreck(w); },
+    onRemove: () => { if (wrecks.includes(w)) removeWreck(w, true); },
+  });
+  w.cover = C;
+}
+// 掩體被打光：殘骸炸成焦炭碎塊
+function burstRoot(root, x, z, dx, dz) {
+  if (HEADLESS) return;
+  voxelBurst(root, 60, 6, x, z, dx * 3, dz * 3, { char: 0.9, burn: 0.2 });
+  explosion(x, 0.6, z, 0.6);
+  sfx.explode(); addTrauma(0.2);
+}
+function breakWreck(w) {
+  burstRoot(w.root, w.x, w.z, w.dx, w.dz);
+  removeWreck(w, true);
+}
+function breakHusk(h, dx, dz) {
+  burstRoot(h.root, h.root.position.x, h.root.position.z, dx, dz);
+  dropHusk(h);
+}
+function dropHusk(h) {
+  const i = husks.indexOf(h);
+  if (i >= 0) husks.splice(i, 1);
+  scene.remove(h.root);
+}
 
 export const wrecks = [];
 const MAX_WRECKS = 10;
@@ -42,6 +92,7 @@ export function startWreck(m, dx, dz) {
   w.whiteT = 0.03;
   wrecks.push(w);
   while (wrecks.length > MAX_WRECKS) removeWreck(wrecks[0]);
+  mechCover(w);
 
   if (!G.noKillCam) {   // 據點戰：主力機一直在死、一直在重組 → 不放擊墜特寫（慢動作、鏡頭飛過去）
     G.hitStop = Math.max(G.hitStop, 0.08);
@@ -157,10 +208,11 @@ export function collideWrecks(o) {
 
 export const isWreck = m => wrecks.some(w => w.m === m);
 
-function removeWreck(w) {
+function removeWreck(w, keepCover = false) {
   const i = wrecks.indexOf(w);
   if (i >= 0) wrecks.splice(i, 1);
   scene.remove(w.root);
+  if (!keepCover && w.cover) removeCover(w.cover, true);
 }
 // ---------- 雜魚的擊破演出（startDying） ----------
 // 兩種（隨機，飛的一定是第一種）：
@@ -176,6 +228,7 @@ export function startDying(m, dx, dz, o = {}) {
   const d = { m, root: m.model.root, x: m.x, z: m.z, dx: dx / dl, dz: dz / dl, t: 0, boom: o.boom, y0: m.model.root.position.y,
     fireAcc: 0, smokeAcc: 0, flick: Math.random() * 10, mats: keys.map(k => m.parts[k].mat) };
   m.dying = true;
+  if (m.vehicle) vehicleCover(d);
   const rest = keys.filter(k => k !== 'torso' && !(k === 'legs' && m.vehicle && !HEADLESS));   // 載具的車身不先炸掉：最後留下來當殘骸（vehicleHusk）
   if (!o.burn && (o.chain || rest.length === 0 || Math.random() < DYING_CHAIN)) {
     d.mode = 'chain'; d.queue = [];
@@ -281,7 +334,7 @@ function toHusk(d) {
   const i = dyings.indexOf(d);
   if (i >= 0) dyings.splice(i, 1);
   if (HEADLESS) return;   // 無頭：焦炭殘骸只是外觀，不留
-  pushHusk(d.root, !!d.m.vehicle);
+  pushHusk(d.root, !!d.m.vehicle, d);
   if (d.m.vehicle) smolder(d.x, 0.45, d.z, R(10, 16), 0.6, false);   // 燒完的載具還冒一陣子煙
 }
 // ---------- 載具的殘骸（2026-12-07，畫面打磨）----------
@@ -304,14 +357,18 @@ function vehicleHusk(d) {
   sfx.explode(); addTrauma(0.3);
   const i = dyings.indexOf(d);
   if (i >= 0) dyings.splice(i, 1);
-  pushHusk(d.root, true);
+  pushHusk(d.root, true, d);
 }
 // 載具殘骸最多留 VEH_HUSK_MAX 台（一台好幾個網格 = 好幾次繪圖；一場會死幾十台），超過就拿掉最舊的那台載具
-const VEH_HUSK_MAX = 24;
-function pushHusk(root, car) {
-  husks.push({ root, layer: huskLayer, car });
-  if (car) { const cars = husks.filter(h => h.car); if (cars.length > VEH_HUSK_MAX) { scene.remove(cars[0].root); husks.splice(husks.indexOf(cars[0]), 1); } }
-  while (husks.length > HUSK_MAX) scene.remove(husks.shift().root);
+const VEH_HUSK_MAX = 36;   // 2026-12-08 殘骸掩體最多 32 個（buildings.js COVER.max）→ 比它多一點，當掩體的殘骸不會先被拿掉
+function pushHusk(root, car, d) {
+  const h = { root, layer: huskLayer, car, cover: d?.cover ?? null };
+  if (h.cover?.dead) { breakHusk(h, d.dx, d.dz); return; }   // 還在燒的時候掩體就被打光了
+  husks.push(h);
+  if (h.cover) h.cover.husk = h;
+  // 載具殘骸太多：拿掉最舊的（先挑已經不當掩體的）
+  if (car) { const cars = husks.filter(q => q.car); if (cars.length > VEH_HUSK_MAX) { const q = cars.find(q => !q.cover || q.cover.dead) ?? cars[0]; dropHusk(q); if (q.cover && !q.cover.dead) removeCover(q.cover, true); } }
+  while (husks.length > HUSK_MAX) { const q = husks.shift(); scene.remove(q.root); if (q.cover && !q.cover.dead) removeCover(q.cover, true); }
 }
 // 別的地方做好的殘骸（蟲子的屍體）：直接收進殘骸清單（照層顯示、超過上限拿掉最舊的）
 export function addHusk(root) {
@@ -326,10 +383,12 @@ export function setHuskLayer(k) {
 export function clearHusks() {
   for (const h of husks) scene.remove(h.root);
   husks.length = 0;
+  for (const C of vcovers) removeCover(C, true);
+  vcovers.length = 0;
 }
 
 export function clearWrecks() {
-  while (dyings.length) dyings[0].mode === 'burn' ? toHusk(dyings[0]) : endDying(dyings[0]);   // 正在燒的直接變成焦炭殘骸
+  while (dyings.length) { const d = dyings[0]; if (d.mode === 'burn') toHusk(d); else { if (d.cover) removeCover(d.cover, true); endDying(d); } }   // 正在燒的直接變成焦炭殘骸
   while (wrecks.length) removeWreck(wrecks[0]);
   killCam.t = 0;
   if (!HEADLESS) document.body.classList.remove('killcam');

@@ -57,7 +57,8 @@ import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
 import { aceSpots, clearOp, opFailed, opMarks, opPost, opText, refillMech, startOp, stepOp } from './operation.js';
-import { OBJ_KINDS, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
+import { spawnCivilians, updateCivilians } from './civilians.js';
+import { OBJ_KINDS, entriesOf, clearObjective, objEnemyPost, objMarks, objPost, objText, startObjective, stepObjective } from './objectives.js';
 import { setSky } from './sky.js';
 import { aarBegin, aarEnd, aarTick, hideBrief, menuEnter, veilActive, veilIn } from './frontend.js';   // 前台介面：轉場、戰後報告（只看不改）
 
@@ -153,6 +154,7 @@ function resetWorld(map = null) {
   resetCombatState();   // 戰鬥開始 / 結束的狀態、傷害鎖
   setCombatZone(want.combat ?? null);   // 都市地圖：作戰區域的空氣牆（combatzone.js）；其他地圖沒有
   scatterClutter(isBuilding, want.clutter);   // 路邊可以踩扁的東西、清掉腳印（clutter.js，只有畫面）
+  spawnCivilians(want, want.combat && want.roads ? entriesOf(want) : null, want.start ?? null);   // 逃難的人車（civilians.js，只有畫面）
   $('boss').classList.add('hidden'); $('prompt').classList.add('hidden'); fxHide('warning', true); fxHide('bossIntro', true);
   fxHide('warpFade');   // 傳送進下一關：白畫面在新地圖上淡掉
   clearWarp();
@@ -2042,6 +2044,7 @@ function step(t) {
     updateWrecks(dt, raw);
     updateBuildings(dt);
     updateClutter(dt, mechs, player);
+    updateCivilians(dt, mechs, G.now);
     updateDevices(dt);
     if (!watching) {
       updateSensors(player, enemies, aimPoint, dt);

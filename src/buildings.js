@@ -113,7 +113,7 @@ function disposeSets() {
 function useSet(st) { st.dirtyB ??= new Set(); ({ chunks, live, tiles, burning, parent, mat: curMat, shell: curShell, dirtyB } = st); }
 // 多層：第 k 層的建築（arena.js 已經切到第 k 層）
 export function buildLayerBuildings(k, layout, group, U) {
-  if (k === 0) disposeSets();
+  if (k === 0) { covers.clear(); disposeSets(); }   // 換地圖：舊的地面整張換掉，不用還原
   const st = { chunks: new Map(), live: new Map(), tiles: new Map(), burning: new Set(), parent: group, mat: HEADLESS ? null : bldMat(U), shell: HEADLESS ? null : bldMat(U, true) };
   sets[k] = st; useSet(st);
   LAYOUT = shapeFloors(layout); build();
@@ -461,6 +461,7 @@ setTopFn(buildingTop);
 // 測試用：那格的建築直接建成方塊（不打）；回傳方塊數（含內部）
 export function voxelizeAt(x, z) { const t = tiles.get(key(tileC(x), tileR(z))); if (!t || t.down) return 0; ensureVox(t); return t.vox.length; }   // arena.js rayBlock：子彈、視線飛得比屋頂高就越過去
 export function resetBuildings() {
+  clearCovers();
   disposeSets();
   const st = { chunks: new Map(), live: new Map(), tiles: new Map(), burning: new Set(), parent: scene, mat: MAT, shell: SHELL };
   sets = [st]; useSet(st);
@@ -478,6 +479,7 @@ export function damageBuilding(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
 function damageBuildingRaw(x, y, z, dmg, dx = 0, dz = 0, splash = 0) {
   const t = tiles.get(key(tileC(x + dx * 0.05), tileR(z + dz * 0.05))) ?? tiles.get(key(tileC(x), tileR(z)));
   if (!t || t.down) return false;
+  if (t.cover) return hitCover(t, x, y, z, dmg, dx, dz, splash);
   ensureVox(t);
   const rad = (splash > 0 ? Math.min(1.1, 0.35 + splash * 0.4) : Math.min(0.75, 0.1 + Math.sqrt(dmg) * 0.05)) * (t.rock ? ROCK.radK : 1);
   // 往子彈方向找：表面打光了就往裡面挖
@@ -704,6 +706,80 @@ function drop(list) {
   }
   if (list.length > 20) sfx.blast();
 }
+// ---------- 殘骸掩體（2026-12-08）----------
+// 載具、主力機體的殘骸留在原地當掩體：畫面照舊是那台焦黑的殘骸（真實位置、角度，wreck.js），
+//   碰撞 / 子彈照「格」：殘骸蓋住超過一半的格子變成 '#'（高度 top：比它高的子彈、視線越過去），一格都沒有過半就拿蓋最多的那格
+//   打得壞：每格各自的耐久，打光那格就恢復原本的地面；全部打光 → onDown(true)（wreck.js 把殘骸炸散）
+//   不建方塊、不做支撐 / 倒塌；換地圖 / resetBuildings 全部清掉（地面恢復）
+// 以後一戰模式的彈坑、壕溝邊的殘骸也走這個
+const covers = new Set();
+export const COVER = { max: 32, made: 0, broken: 0 };   // made / broken：統計用
+// shape：{ hw, hl, yaw }（長方形：半寬、半長、朝向）或 { rad }（圓）
+export function addCover(x, z, shape, o = {}) {
+  const ext = shape.rad ?? Math.hypot(shape.hw, shape.hl), sy = Math.sin(shape.yaw ?? 0), cy = Math.cos(shape.yaw ?? 0);
+  const inside = (px, pz) => {
+    const dx = px - x, dz = pz - z;
+    if (shape.rad != null) return dx * dx + dz * dz <= shape.rad * shape.rad;
+    const a = dx * sy + dz * cy, b = dx * cy - dz * sy;   // a：沿著朝向、b：橫的
+    return Math.abs(a) <= shape.hl && Math.abs(b) <= shape.hw;
+  };
+  const cand = [];
+  for (let r = tileR(z - ext); r <= tileR(z + ext); r++) for (let c = tileC(x - ext); c <= tileC(x + ext); c++) {
+    if (c < 1 || r < 1 || c >= W - 1 || r >= H - 1) continue;
+    const g = grid[r][c];
+    if (g === '#' || g === 'v' || tiles.has(key(c, r))) continue;
+    let n = 0;
+    const x0 = toWorldX(c) - 0.5, z0 = toWorldZ(r) - 0.5;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (inside(x0 + (i + 0.5) / 4, z0 + (j + 0.5) / 4)) n++;
+    if (n) cand.push({ c, r, n });
+  }
+  let pick = cand.filter(q => q.n > 8);
+  if (!pick.length && cand.length) { cand.sort((a, b) => b.n - a.n); pick = [cand[0]]; }
+  if (!pick.length) return null;
+  const C = { tiles: [], alive: 0, g: grid, map: tiles, onHit: o.onHit, onDown: o.onDown, onRemove: o.onRemove };
+  for (const q of pick) {
+    const t = { c: q.c, r: q.r, cover: C, prev: grid[q.r][q.c], hp: o.hp ?? 120, max: o.hp ?? 120, top: o.top ?? 0.9, down: false, vox: [], Bs: [], alive: 1, total: 1 };
+    tiles.set(key(q.c, q.r), t);
+    grid[q.r][q.c] = '#';
+    C.tiles.push(t); C.alive++;
+  }
+  covers.add(C); COVER.made++;
+  bumpGrid();
+  // 太多了：最舊的拿掉（跟畫面無關，無頭一樣 → 模擬結果跟有畫面時同一套規則）
+  if (covers.size > COVER.max) removeCover(covers.values().next().value);
+  return C;
+}
+function coverTileGone(t) {
+  t.down = true;
+  const C = t.cover;
+  if (C.map.get(key(t.c, t.r)) === t) C.map.delete(key(t.c, t.r));
+  if (C.g[t.r]?.[t.c] === '#') C.g[t.r][t.c] = t.prev;
+  C.alive--;
+}
+export function removeCover(C, quiet = false) {
+  if (!C || !covers.has(C)) return;
+  covers.delete(C);
+  for (const t of C.tiles) if (!t.down) coverTileGone(t);
+  bumpGrid();
+  if (!quiet) C.onRemove?.();
+}
+function clearCovers() { for (const C of [...covers]) removeCover(C); }
+const CHAR_HEX = [0x2c2622, 0x3a322c, 0x1e1a18];
+function hitCover(t, x, y, z, dmg, dx, dz, splash) {
+  const C = t.cover;
+  t.hp -= dmg * (splash > 0 ? 1.4 : 1);
+  C.onHit?.(x, y, z, dx, dz, dmg);
+  if (!HEADLESS) for (let i = 0; i < Math.min(8, 2 + dmg * 0.05); i++) chipDebris(x - dx * 0.12, y, z - dz * 0.12, CHAR_HEX[i % 3], -dx, -dz, 2 + Math.min(3, dmg * 0.04));
+  if (t.hp > 0) return true;
+  coverTileGone(t);
+  bumpGrid();
+  if (!HEADLESS) { burst(toWorldX(t.c), 0.5, toWorldZ(t.r), CHAR_HEX, 14, 4, dx * 2, dz * 2); sfx.partBreak(); }
+  const all = C.alive <= 0;
+  if (all) { covers.delete(C); COVER.broken++; }
+  C.onDown?.(all, t);
+  return true;
+}
+
 let settleT = 0;
 
 // 受損的格子冒煙、起火

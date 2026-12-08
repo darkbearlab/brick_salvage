@@ -317,9 +317,12 @@ export function smoke(x, y, z, n = 1, size = 1, color) {
     life: R(0.9, 1.5), s: R(0.2, 0.32) * size, c0: color ?? 0x3a3c42, c1: color ?? 0x6a6c72 });
 }
 // 爆炸：閃光 → 往外炸開的火球方塊（很快被空氣擋下來、慢慢上浮）→ 地面一圈塵 → 火星 → 晚一點冒出的黑煙柱
+// 爆炸的掛勾：civilians.js 設 fn（fx 不直接 import 它，免得循環載入）
+export const BLAST = { fn: null };
 export function explosion(x, y, z, scale = 1) {
   if (HEADLESS) { G.tap?.('ex', x, y, z, scale); return; }   // 線上伺服器：記下來送給客戶端畫
   crushAt(x, z, 0.8 * scale);   // 路邊的東西一起倒（clutter.js）
+  BLAST.fn?.(x, z, scale);   // 逃難的人車（civilians.js）
   flashLight(x, y + 0.4, z, 0xffa050, 70 * scale, 5 + 6 * scale, 0.35 + 0.35 * scale);   // 照亮周圍（src/lights.js）
   // 閃光：不是一顆大白方塊（加法疊上火球會糊成一團白光），而是一顆小一點的核心 + 幾顆往外彈的斜方塊，亮度壓在白以下 → 看得出一顆一顆
   spawnGlow({ x, y, z, life: 0.11, s0: 0.8 * scale, s1: 1.25 * scale, ramp: RAMP.flashCore, vr: 0 });
