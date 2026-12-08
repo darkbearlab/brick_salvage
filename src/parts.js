@@ -139,7 +139,8 @@ export const WEAPONS = {
     model: [[-2, -2, 0, 4, 4, 6, 'f'], [-2, -1, 6, 4, 2, 6, 'f'], [-2, -3, 1, 4, 1, 3, 'w']], muzzle: [0, 0, 12] },
   sniper: { name: '狙擊槍', type: 'kinetic', mount: 'arm', weight: 5, kind: 'bullet', interval: 1.3, ammo: 14, dmg: 55, speed: 75, spread: 0.004, kb: 2.5, recoil: 1.5, life: 0.5, size: 0.08, trail: true,
     model: [[-1, -2, -1, 3, 4, 8, 'f'], [0, -1, 7, 1, 1, 13, 'f'], [-1, 2, 1, 3, 2, 4, 'w']], muzzle: [0.5, -0.5, 20] },
-  beam: { name: '光束步槍', type: 'energy', mount: 'arm', weight: 4, kind: 'beam', interval: 0.45, dmg: 26, speed: 48, spread: 0.01, kb: 0.8, recoil: 0.3, life: 0.5, size: 0.11, energy: 12,
+  beam: { name: '光束步槍', type: 'energy', mount: 'arm', weight: 4, kind: 'beam', interval: 0.45, dmg: 26, fall: { near: 8, nearK: 1.5, farK: 0.5 },
+    desc: '能量光束・剋陶瓷・近距離威力高、越遠越弱（8 格內 ×1.5、射程盡頭 ×0.5）・不吃彈藥', info: '傷害 26・約 2 發/秒・能量 12/發', speed: 48, spread: 0.01, kb: 0.8, recoil: 0.3, life: 0.5, size: 0.11, energy: 12,
     model: [[-2, -2, 0, 4, 4, 8, 'f'], [-1, -1, 8, 2, 2, 6, 'w'], [-1, -1, 14, 2, 2, 1, 'g']], muzzle: [0, 0, 15] },
   saber: { name: '光束劍', type: 'energy', mount: 'arm', weight: 2, kind: 'saber', interval: 0.55, dmg: 58, kb: 4, energy: 15, reach: 2.4, arc: 2.2, lunge: 7,
     model: [[-1, -2, -1, 2, 4, 3, 'f'], [-1, -1, 2, 2, 2, 1, 'w']], blade: 22, muzzle: [0, 0, 3] },
@@ -239,9 +240,18 @@ WEAPONS.acidcannon = { ...WEAPONS.autocannon, name: '酸液機砲', type: 'chemi
   desc: '化學連射・剋複合・打中 8% 機率腐蝕那個部位', info: '傷害 10・340 發（連射 61 秒）',
   model: [[-2, -2, 0, 4, 4, 7, 'f'], [-1, -1, 7, 2, 2, 8, 'f'], [-2, 2, 0, 4, 2, 5, 'w'], [-1, -1, 15, 2, 2, 1, 'w']], muzzle: [0, 0, 16] };
 // 電漿連射槍（手臂）：能量的持續火力（剋陶瓷），不吃彈藥、每發吃能量
-WEAPONS.plasma = { ...WEAPONS.autocannon, name: '電漿連射槍', type: 'energy', interval: 0.16, ammo: undefined, energy: 3.2, dmg: 9, shotHex: 0x60e0ff,
-  desc: '能量連射・剋陶瓷・不吃彈藥（每發能量 3.2）', info: '傷害 9・約 6 發/秒',
+// 2026-12-08 能量武器重平衡：耗能 3.2 → 2.2、近距離 ×1.4、衰減比光束陡（射程盡頭 ×0.35；拼裝連戰的射程也比較短，heavy.js reachK）
+WEAPONS.plasma = { ...WEAPONS.autocannon, name: '電漿連射槍', type: 'energy', interval: 0.16, ammo: undefined, energy: 2.2, dmg: 9, shotHex: 0x60e0ff, fall: { near: 5, nearK: 1.4, farK: 0.35 },
+  desc: '能量連射・剋陶瓷・貼身壓制用（5 格內 ×1.4、越遠越弱，射程盡頭 ×0.35）・不吃彈藥', info: '傷害 9・約 6 發/秒・能量 2.2/發',
   model: [[-2, -2, 0, 4, 4, 7, 'f'], [-1, -1, 7, 2, 2, 7, 'w'], [-2, -2, 13, 4, 4, 1, 'g'], [-1, 2, 1, 2, 1, 5, 'g']], muzzle: [0, 0, 15] };
+// 脈衝雷射飛彈（背部，2026-12-08）：直射飛彈的能量版。飛到 laser.range 格內、目標在彈頭正前方 ±cone 弧度內就一直射脈衝雷射（每 interval 秒一發、
+//   一顆帶 shots 發），打完或撞上才停；不會停下來 → 近迫機砲照樣打得掉。轉向比直射飛彈差（turn）→ 飛過頭要繞一大圈，橫移穿過它的正面就閃得掉
+//   脈衝雷射本身是一發很快的光束（lasermsl_beam，照模型命中，從高處打下來打得到頂部）；彈頭撞上的爆炸也是能量
+WEAPONS.lasermsl = { name: '脈衝雷射飛彈', type: 'energy', mount: 'back', weight: 6, kind: 'missile', interval: 1.4, ammo: 32, dmg: 16, salvo: 2, speed: 16, accel: 22, maxSpeed: 26, turn: 0.95, life: 2.2, size: 0.12, splash: 0.9,
+  laser: { range: 10, cone: 0.44, shots: 6, interval: 0.2 },
+  desc: '飛彈・接近到 10 格內、目標在彈頭正前方就連射脈衝雷射（一顆 6 發）・轉彎半徑大、近迫機砲打得掉', info: '雷射 11×6・彈頭 16・32 發（兩發一組）',
+  model: [[-3, -3, -4, 6, 6, 8, 'f'], [-2, -1, 4, 1, 1, 1, 'g'], [1, -1, 4, 1, 1, 1, 'g'], [-2, 1, 4, 4, 1, 1, 'w']], muzzle: [0, 0, 5] };
+WEAPONS.lasermsl_beam = { name: '脈衝雷射', type: 'energy', mount: 'back', weight: 0, model: WEAPONS.lasermsl.model, muzzle: WEAPONS.lasermsl.muzzle, kind: 'beam', low: true, dmg: 11, speed: 80, life: 0.18, size: 0.05, kb: 0.2, spread: 0.004, interval: 0.2, shotHex: 0xff70ff };
 // 修理無人機（背部模組）：每 0.5 秒替 radius 格內的隊友（不含自己）修 rate 比例的耐久、補 ammoRate 的彈藥；那個背部被打壞就失效
 WEAPONS.repairdrone = { name: '修理無人機', type: 'energy', mount: 'back', weight: 5, kind: 'module', module: 'repair', radius: 9, rate: 0.035, ammoRate: 0.02,
   desc: '背部模組・9 格內的隊友：每秒修 3.5% 耐久、補 2% 彈藥（不修自己）', info: '被動・耐久為一般背部的 7 成',
@@ -537,9 +547,9 @@ export const CQ_ACES = [
   { name: '高速打野機', tier: 1, pw: 1.0, role: 'hunt', want: 9, faction: 'base', head: 'std', core: 'std', legs: 'strider', gen: 'light', jet: 'high', armL: 'glauncher', armR: 'mg', backL: 'rocket', backR: 'ammorack',
     device: 'grenade', armor: A4('composite', 'composite', 'ceramic', 'composite'),
     note: '高速雙足、榴彈清營地的蟲，火箭留給落單的主力' },
-  { name: '電漿決鬥機', tier: 2, pw: 1.4, prior: -0.08, role: 'duel', want: 10, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'rapid', jet: 'std', armL: 'plasma', armR: 'beam', backL: 'power', backR: 'missile',
+  { name: '電漿決鬥機', tier: 2, pw: 1.4, prior: -0.08, role: 'duel', want: 10, faction: 'base', head: 'std', core: 'std', legs: 'biped', gen: 'rapid', jet: 'std', armL: 'plasma', armR: 'beam', backL: 'power', backR: 'lasermsl',
     device: 'overload', armor: A4('composite'),
-    note: '剋陶瓷：電漿連射 + 光束步槍都不吃彈藥，供能模組撐住能量' },
+    note: '剋陶瓷：電漿連射 + 光束步槍都不吃彈藥，供能模組撐住能量；背上脈衝雷射飛彈（2026-12-08 從直射飛彈換過來）' },
   { name: '穿甲狙擊機', tier: 2, pw: 1.4, role: 'duel', want: 15, faction: 'base', head: 'hunter', core: 'std', legs: 'biped', gen: 'light', jet: 'eco', armL: 'sniper', armR: 'autocannon', backL: 'ammorack', backR: 'cannon',
     device: 'decoy', device2: 'autoSmoke', chips: ['steady'], armor: A4('ceramic', 'ceramic', 'ceramic', 'composite'),
     note: '剋鏡面：狙擊 + 機砲 + 加農砲，彈藥架撐久；被貼近放誘餌' },

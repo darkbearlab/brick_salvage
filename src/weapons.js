@@ -280,7 +280,7 @@ function spawnShot(m, d, x, y, z, dx, dz, speed, dy = 0) {   // dy：每往前�
   const g = shotMesh(color, d.size ?? 0.1, len, !beam && d !== WEAPONS.sniper);
   g.position.set(x, y, z); g.rotation.set(-Math.atan(dy), Math.atan2(dx, dz), 0, 'YXZ');
   if (G.tap) G.tap('sh', d.id, m.team, x, y, z, dx, dz, speed, d.life * d.speed / speed, m.isPlayer ? 1 : 0);   // 線上伺服器：客戶端畫一顆純外觀的（ghostShot）
-  shots.push({ kind: 'bullet', g, wid: d.id, owner: m, team: m.team, x, y, z, dx, dz, dy, fresh: true, speed, life: d.life * d.speed / speed, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m) * powerDmgK(m, d), power: d.dmg, kb: d.kb, type: d.type, trail: d.trail, heavy: d.heavy, splash: d.splash, corrode: d.corrode });
+  shots.push({ kind: 'bullet', g, wid: d.id, owner: m, team: m.team, x, y, z, x0: x, z0: z, dx, dz, dy, fresh: true, speed, life: d.life * d.speed / speed, dmg: d.dmg * (m.dmgMul ?? 1) * chipDmgK(m) * powerDmgK(m, d), power: d.dmg, kb: d.kb, type: d.type, trail: d.trail, heavy: d.heavy, splash: d.splash, corrode: d.corrode });
 }
 function missileMesh(m, d) {
   if (HEADLESS) return VOID;
@@ -745,6 +745,13 @@ function sweepParts(o, s, dx, dy, dz, t0, t1, pad) {
 const toGround = (y, sl, max) => sl < 0 ? Math.max(0, Math.min(max, (0.03 - y) / sl)) : max;
 // 打到建築的高度：不超過那棟的屋頂（2026-12-06 起子彈飛得比屋頂高就越過去，見 arena.js rayBlock）
 function wallY(x, y, z, dx, dz) { const top = buildingTop(x + dx * 0.05, z + dz * 0.05); return Math.max(0.1, top ? Math.min(y, top - 0.1) : y); }
+// 距離衰減（2026-12-08 光束步槍、電漿連射槍，parts.js fall）：飛了 near 格內 ×nearK，之後線性降到射程盡頭 ×farK
+function fallK(s) {
+  const F = WEAPONS[s.wid]?.fall;
+  if (!F || s.x0 == null) return 1;
+  const W = WEAPONS[s.wid], reach = W.speed * W.life, d = Math.hypot(s.x - s.x0, s.z - s.z0);
+  return d <= F.near ? F.nearK : F.nearK + (F.farK - F.nearK) * Math.min(1, (d - F.near) / Math.max(1, reach - F.near));
+}
 function stepBullet(s, i, dt) {
   const step = s.speed * dt, dy = s.dy ?? 0, t0 = s.fresh ? -FRESH : 0;
   s.life -= dt; s.fresh = false;
@@ -805,6 +812,8 @@ function stepBullet(s, i, dt) {
     kill(i); return;
   }
   if (hit) {
+    const fk = fallK(s);
+    if (fk !== 1) { s.dmg *= fk; s.power = (s.power ?? s.dmg) * fk; }
     impact(s, hit, s.dx, s.dz, s.dmg, undefined, struck);
     if (s.corrode && hit.alive && Math.random() < s.corrode) applyStatus(hit, 'corrode', { part: 'torso', stacks: 1 });   // 酸液機砲
     if (s.splash) blast(s, s.x, s.y, s.z, hit);
@@ -904,6 +913,7 @@ function stepMissile(s, i, dt) {
       }
       kill(i); return;
     }
+    if (d.laser && tgt) laserMissile(s, d.laser, tgt, dir, dt);
     const step = s.speed * dt, dx = s.vx / s.speed, dz = s.vz / s.speed;
     let hit = null;
     for (const m of mechs) {
@@ -919,6 +929,22 @@ function stepMissile(s, i, dt) {
   }
   s.g.position.set(s.x, s.y, s.z);
   s.g.rotation.set(-Math.atan2(s.vy, Math.hypot(s.vx, s.vz)), Math.atan2(s.vx, s.vz), 0, 'YXZ');
+}
+// 脈衝雷射飛彈：目標在 range 格內、在彈頭正前方 ±cone 內、中間沒有牆 → 每 interval 秒射一發脈衝雷射（一顆 shots 發）
+function laserMissile(s, L, tgt, dir, dt) {
+  s.laserN ??= L.shots;
+  if (s.laserN <= 0 || (s.laserT = (s.laserT ?? 0) - dt) > 0) return;
+  const tx = tgt.x - s.x, tz = tgt.z - s.z, td = Math.hypot(tx, tz);
+  if (td > L.range || td < 0.5) return;
+  const off = Math.abs(Math.atan2(Math.sin(Math.atan2(tx, tz) - dir), Math.cos(Math.atan2(tx, tz) - dir)));
+  if (off > L.cone) return;
+  const ux = tx / td, uz = tz / td, dy = (aimHeight(tgt) - s.y) / td;
+  if (rayBlock(s.x, s.z, ux, uz, td, s.y, dy) < td - tgt.r) return;
+  const B = WEAPONS.lasermsl_beam;
+  spawnShot(s.owner, B, s.x + ux * 0.2, s.y, s.z + uz * 0.2, ux, uz, B.speed, dy);
+  muzzleFx(s.x, s.y, s.z, ux, uz, 'beam', B.shotHex, false);
+  sfx.beam(s);
+  s.laserN--; s.laserT = L.interval;
 }
 function trail(s) {
   const l = Math.hypot(s.vx, s.vy, s.vz) || 1;

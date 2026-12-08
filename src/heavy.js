@@ -41,7 +41,7 @@ export const HEAVY = {
   //   霰彈、火焰、近戰維持短距（真的霰彈槍、火焰噴射器也只有 40 公尺上下）
   long: {
     shotK: 1.5,   // 子彈、光束速度（疊在 bulletSpeedK 上）
-    reachK: { mg: 2.3, autocannon: 2.3, acidcannon: 2.3, plasma: 2.3, beam: 2.3, sniper: 2.7, cannon: 2.5, shotgun: 1.4 },   // 直射武器射程倍率（低階 _l 照制式版）；沒列的直射武器 2.3
+    reachK: { mg: 2.3, autocannon: 2.3, acidcannon: 2.3, plasma: 1.5, beam: 2.3, sniper: 2.7, cannon: 2.5, shotgun: 1.4 },   // 直射武器射程倍率（低階 _l 照制式版）；沒列的直射武器 2.3
     flyK: 2,      // 飛彈、火箭、分裂飛彈、垂直飛彈（燃料）：飛行時間 ×2
     rangeK: { vmissile: 2, napalm: 1.6, acid_l: 1.6, glauncher: 1.8, demo: 1.3, mortar: 2, mortar_l: 2, howitzer: 2, pulse: 2.5 },   // 有 range 欄位的（拋射、垂直飛彈、脈衝）
     lockK: 3,     // 頭部鎖定距離（取代 lockRangeK）：16～34 格 → 48～102 格；一樣要看得到（長距鎖定頭照舊）
