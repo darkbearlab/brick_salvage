@@ -5,7 +5,8 @@
 //   3. 殘骸：留在原地一直燒（火勢先大後小、不會熄），冒黑煙柱、斷口發紅；其他機體撞到會卡住
 // 殘骸留到 clearWrecks()（競技場 = 下一局開始；以後的任務 = 任務結束）
 import * as THREE from 'three';
-import { G, HEADLESS, addTrauma, scene } from './core.js';
+import { G, HEADLESS, addTrauma, camera, scene } from './core.js';
+import { lodModel } from './voxbody.js';
 import { RAMP, burnAt, explosion, fire, smolder, spawnGlow, spawnPuff, voxelBurst } from './fx.js';
 import { sfx } from './audio.js';
 
@@ -69,6 +70,7 @@ export function updateWrecks(dt, raw) {
   updateDying(dt);
   for (const w of wrecks) {
     w.t += dt;
+    lodModel(w.root, w.x, w.z, camera);
     if (w.whiteT > 0 && (w.whiteT -= raw) <= 0) for (const k in w.m.parts) w.m.parts[k].mat.emissive.setHex(w.m.parts[k].base);
     const ty = torsoY(w);
     // 1. 火花噴泉（慢動作裡看得到一根根飛出去）

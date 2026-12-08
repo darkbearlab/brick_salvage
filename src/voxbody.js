@@ -84,13 +84,16 @@ export function voxelTemplate(boxes, cell, carve = [], F = FINE, useCache = true
     return T;
   }
   // 顏色：環境光遮蔽（周圍 26 格有幾格）× 雜訊；裡面的層暗一點
-  const col = new Float32Array(n * 3), out = new Uint32Array(n);
+  const col = new Float32Array(n * 3), out = new Uint32Array(n), base = new Uint32Array(n);
+  let kSum = 0, kN = 0;
   for (let v = 0; v < n; v++) {
     let o = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) if ((a || b || c) && has(gx[v] + a, gy[v] + b, gz[v] + c)) o++;
     const ao = Math.max(AO_MIN, Math.min(AO_MAX, 1 + (17 - o) * AO_K));
     const k = ao * (1 + (vhash(gx[v] + x0, gy[v] + y0, gz[v] + z0) - 0.5) * NOISE) * (depth[v] === 1 ? 1 : INNER);
-    tC.setHex(hex[at(gx[v], gy[v], gz[v])]).multiplyScalar(k);
+    base[v] = hex[at(gx[v], gy[v], gz[v])];
+    if (depth[v] === 1) { kSum += k; kN++; }
+    tC.setHex(base[v]).multiplyScalar(k);
     col[v * 3] = tC.r; col[v * 3 + 1] = tC.g; col[v * 3 + 2] = tC.b; out[v] = tC.getHex();
   }
   // 畫得到的那些（深度 1～4）和它們六個方向的鄰居（-1 = 空的）先算好，重建網格只跑這些
@@ -101,7 +104,7 @@ export function voxelTemplate(boxes, cell, carve = [], F = FINE, useCache = true
     const x = gx[v] + f.d[0], y = gy[v] + f.d[1], z = gz[v] + f.d[2];
     nb[j * 6 + k] = x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz ? -1 : grid[at(x, y, z)];
   }));
-  T = { n, nx, ny, nz, x0, y0, z0, gx, gy, gz, grid, depth, col, hex: out, s: cell / F, surf: depth.reduce((a, d) => a + (d === 1), 0), list, nb, geo: null };
+  T = { n, nx, ny, nz, x0, y0, z0, gx, gy, gz, grid, depth, col, hex: out, base, kMean: kN ? kSum / kN : 1, s: cell / F, surf: depth.reduce((a, d) => a + (d === 1), 0), list, nb, geo: null, lod: null };
   T.geo = buildGeo(T, null, null);
   if (key) cache.set(key, T);
   return T;
@@ -169,6 +172,80 @@ function buildGeo(T, gone, scar, geo = null, view = T) {
   return geo;
 }
 
+// ---------- 遠處的簡化網格（2026-12-08 引擎最佳化）----------
+// 離鏡頭 LOD.dist 以外：一顆細方塊不到一個像素 → 同顏色的相鄰面合併成一大片（greedy meshing），不做環境光遮蔽、雜訊、稜角高光，
+//   顏色乘這個外型表面的平均明暗（整體亮度跟近看差不多）。打掉的、焦痕、關節切面照樣算（顏色分開，不會併在一起）
+export const LOD = { on: true, dist: 24, hyst: 2 };
+let LG = new Int32Array(0), LM = new Int32Array(0), LH = new Uint8Array(0);
+const LP = [0, 0, 0], HEXK = new Map(), HEXL = new Map();
+// 顏色 × 明暗 → 16 進位（同一組只算一次）；16 進位 → 線性顏色
+function shadeHex(hex, k) { const key = hex * 4096 + Math.round(k * 1000); let r = HEXK.get(key); if (r === undefined) { r = tC.setHex(hex).multiplyScalar(k).getHex(); if (HEXK.size < 20000) HEXK.set(key, r); } return r; }
+function linHex(hex) { let L = HEXL.get(hex); if (!L) { tC.setHex(hex); L = [tC.r, tC.g, tC.b]; if (HEXL.size < 20000) HEXL.set(hex, L); } return L; }
+function buildLod(T, gone, scar, view = T) {
+  const { gx, gy, gz, nx, ny, nz, x0, y0, z0, s, base, depth } = T, { list, nb } = view, L = list.length, N = nx * ny * nz;
+  if (LG.length < N * 6) LG = new Int32Array(N * 6);
+  const D = Math.max(nx, ny, nz);
+  if (LH.length < 6 * D) LH = new Uint8Array(6 * D);
+  LH.fill(0, 0, 6 * D);
+  const at = (x, y, z) => (x * ny + y) * nz + z, G = LG;
+  // 每個方向一份「這一格這一面的顏色 + 1」（0 = 沒有面）
+  const touched = [];
+  for (let j = 0; j < L; j++) {
+    const v = list[j];
+    if (gone && gone[v]) continue;
+    const a = at(gx[v], gy[v], gz[v]);
+    for (let k = 0; k < 6; k++) {
+      const g = nb[j * 6 + k];
+      if (g >= 0 && !(gone && gone[g])) continue;
+      const kk = (g === -2 ? (depth[v] === 1 ? CUT_OUT : CUT_IN) : depth[v] === 1 ? 1 : INNER) * (scar && scar[v] ? 0.55 : 1);
+      G[k * N + a] = shadeHex(base[v], T.kMean * kk) + 1; touched.push(k * N + a);
+      const d = FACES[k].d, ax = d[0] ? 0 : d[1] ? 1 : 2, c = ax === 0 ? gx[v] : ax === 1 ? gy[v] : gz[v];
+      LH[k * D + c] = 1;
+    }
+  }
+  let q = 0;   // 幾個面（輸出到共用的暫存陣列 P / Nn / C，最後複製剛好的長度）
+  const dims = [nx, ny, nz], step = [ny * nz, nz, 1];
+  if (LM.length < D * D) LM = new Int32Array(D * D);
+  const M = LM, G0 = [0, 0, 0];
+  for (let k = 0; k < 6; k++) {
+    const d = FACES[k].d, ax = d[0] ? 0 : d[1] ? 1 : 2, sg = d[ax], u = (ax + 1) % 3, w = (ax + 2) % 3, W2 = dims[u], H2 = dims[w];
+    for (let c = 0; c < dims[ax]; c++) {
+      if (!LH[k * D + c]) continue;
+      for (let j = 0; j < H2; j++) { let idx = k * N + c * step[ax] + j * step[w]; for (let i = 0; i < W2; i++, idx += step[u]) M[j * W2 + i] = G[idx]; }
+      for (let j = 0; j < H2; j++) for (let i = 0; i < W2;) {
+        const m = M[j * W2 + i];
+        if (!m) { i++; continue; }
+        let ww = 1; while (i + ww < W2 && M[j * W2 + i + ww] === m) ww++;
+        let hh = 1;
+        grow: for (; j + hh < H2; hh++) for (let q = 0; q < ww; q++) if (M[(j + hh) * W2 + i + q] !== m) break grow;
+        for (let jj = 0; jj < hh; jj++) M.fill(0, (j + jj) * W2 + i, (j + jj) * W2 + i + ww);
+        G0[ax] = c + (sg > 0 ? 1 : 0); G0[u] = i; G0[w] = j;
+        if (P.length < (q + 1) * 12) { const grow = A => { const B = new A.constructor(Math.max(4096, A.length * 2)); B.set(A); return B; }; P = grow(P); Nn = grow(Nn); C = grow(C); I = grow(I); }
+        const L = linHex(m - 1);
+        for (let c4 = 0; c4 < 4; c4++) {
+          const a = c4 === 1 || c4 === 2 ? 1 : 0, b = c4 >= 2 ? 1 : 0, o = (q * 4 + c4) * 3;
+          LP[0] = G0[0]; LP[1] = G0[1]; LP[2] = G0[2]; LP[u] += ww * a; LP[w] += hh * b;
+          P[o] = (LP[0] + x0) * s; P[o + 1] = (LP[1] + y0) * s; P[o + 2] = (LP[2] + z0) * s;
+          Nn[o] = d[0]; Nn[o + 1] = d[1]; Nn[o + 2] = d[2]; C[o] = L[0]; C[o + 1] = L[1]; C[o + 2] = L[2];
+        }
+        const ii = q * 6, vi = q * 4;
+        if (sg > 0) { I[ii] = vi; I[ii + 1] = vi + 1; I[ii + 2] = vi + 2; I[ii + 3] = vi; I[ii + 4] = vi + 2; I[ii + 5] = vi + 3; }
+        else { I[ii] = vi; I[ii + 1] = vi + 2; I[ii + 2] = vi + 1; I[ii + 3] = vi; I[ii + 4] = vi + 3; I[ii + 5] = vi + 2; }
+        q++;
+        i += ww;
+      }
+    }
+  }
+  for (const t of touched) G[t] = 0;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(P.slice(0, q * 12), 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(Nn.slice(0, q * 12), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(C.slice(0, q * 12), 3));
+  geo.setIndex(new THREE.BufferAttribute(I.slice(0, q * 6), 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 // ---------- 一個部位的方塊身體（Mesh） ----------
 // mesh.userData.vb = 這個物件：n 顆、pos(i) 本地座標、hex[i] 顏色、gone[i]、hide / show / scar / unscar / exposed
 export class VoxBody {
@@ -176,6 +253,7 @@ export class VoxBody {
     this.T = T; this.n = T.n; this.hex = T.hex; this.depth = T.depth;
     this.gone = new Uint8Array(T.n); this.scarred = new Uint8Array(T.n);
     this.dirty = false; this.own = false;
+    this.full = T.geo; this.lod = false; this.lodGeo = null; this.lodStale = false;   // full：近看的網格；lod：現在是不是用遠處的簡化網格
     // 無頭：沒有網格，只有一個掛位置的節點（磨損照它的座標算）
     const mesh = this.mesh = HEADLESS ? new THREE.Object3D() : new THREE.Mesh(T.geo, material);
     mesh.userData.vb = this;
@@ -202,13 +280,33 @@ export class VoxBody {
     this.dirty = false;
     if (this.segs) {
       // 第一次改動：各段換成自己的網格。沒分段時這裡只建立一個 BufferGeometry → 第一段照常建立，其他段不吃亂數（offStream）
-      if (!this.own) this.segs.forEach((S, k) => { S.mesh.geometry = k ? offStream(() => new THREE.BufferGeometry()) : new THREE.BufferGeometry(); });
-      for (const S of this.segs) buildGeo(this.T, this.gone, this.scarred, S.mesh.geometry, S.view);
+      if (!this.own) this.segs.forEach((S, k) => { S.full = k ? offStream(() => new THREE.BufferGeometry()) : new THREE.BufferGeometry(); });
+      for (const S of this.segs) buildGeo(this.T, this.gone, this.scarred, S.full, S.view);
       this.own = true;
-      return;
+    } else {
+      if (!this.own) { this.own = true; this.full = new THREE.BufferGeometry(); }
+      buildGeo(this.T, this.gone, this.scarred, this.full);
     }
-    if (!this.own) { this.own = true; this.mesh.geometry = new THREE.BufferGeometry(); }
-    buildGeo(this.T, this.gone, this.scarred, this.mesh.geometry);
+    this.lodStale = true;
+    this.applyLod();
+  }
+  // 遠近切換（mech.js / wreck.js 每幀照離鏡頭的距離呼叫）
+  setLod(on) { if (on !== this.lod) { this.lod = on; this.applyLod(); } }
+  // ready = false：簡化網格還沒建好（排隊，flushVoxBodies 有空的時候建；先畫近看的網格）
+  applyLod(build = false) {
+    if (HEADLESS) return;
+    const on = this.lod, Ss = this.segs ?? [this];
+    if (on) {
+      const need = this.own ? this.lodStale : Ss.some(S => !(S.view ?? this.T).lod);
+      if (need && !build) { if (!this.queued) { this.queued = true; lodQueue.push(this); } }
+      else if (need) {
+        // 被打過：自己的簡化網格照現在的樣子重建（舊的釋放）；沒被打過的跟同外型的共用一份
+        if (this.own) { for (const S of Ss) { S.lodGeo?.dispose(); S.lodGeo = offStream(() => buildLod(this.T, this.gone, this.scarred, S.view ?? this.T)); } this.lodStale = false; this.lodAt = performance.now(); }
+        else for (const S of Ss) { const V = S.view ?? this.T; V.lod ??= offStream(() => buildLod(this.T, null, null, V)); }
+      }
+    }
+    const ready = on && (this.own ? !!Ss[0].lodGeo : Ss.every(S => (S.view ?? this.T).lod));
+    for (const S of Ss) S.mesh.geometry = ready ? (this.own ? S.lodGeo : (S.view ?? this.T).lod) : (S === this ? this.full : S.full ?? S.view.geo);
   }
   // 分段（關節）：方塊資料還是這一份（磨損、傳送、爆開看到的都不變，順序和位置跟沒分段時一樣），只是畫的時候照 segOf 分成 n 個網格
   // segOf(x, y, z)：這顆（細格座標，最小角）屬於第幾段；key = 這種切法的名字（同外型 + 同切法共用網格）
@@ -250,7 +348,7 @@ function segViews(T, key, n, segOf) {
   T.segs.set(key, views);
   return views;
 }
-const dirtyList = [];
+const dirtyList = [], lodQueue = [], LOD_REBUILD = 1000;   // 遠處被打過的：簡化網格最多每 1 秒重建一次（中間先畫舊的；一直被打的遠方單位不會每幀重建）
 // 每幀畫之前呼叫一次：重建這一幀被改過的部位
 // 每幀最多花 FLUSH_MS 毫秒，剩下的留到下一幀（一顆爆炸同時打到一群雜魚時不會卡一下）
 const FLUSH_MS = 4;
@@ -259,5 +357,25 @@ export function flushVoxBodies() {
   let k = 0;
   while (k < dirtyList.length) { dirtyList[k++].flush(); if (performance.now() - t0 > FLUSH_MS) break; }
   dirtyList.splice(0, k);
+  // 遠處的簡化網格：排隊的在剩下的時間裡建（新一波敵人第一次出現在遠處時，不要一幀建十幾種）
+  let j = 0;
+  const keep = [];
+  while (j < lodQueue.length && performance.now() - t0 < FLUSH_MS) {
+    const b = lodQueue[j++];
+    if (b.lod && b.own && b.lodStale && (b.segs ?? [b])[0].lodGeo && performance.now() - (b.lodAt ?? 0) < LOD_REBUILD) { keep.push(b); continue; }   // 太快又要重建：等一下
+    b.queued = false; b.applyLod(true);
+  }
+  lodQueue.splice(0, j, ...keep);
+}
+// 一台機體（或殘骸）的遠近：root 底下所有方塊身體一起切換（距離有一點遲滯，不要在邊界來回閃）
+export function lodModel(root, x, z, cam) {
+  if (HEADLESS) return;
+  const U = root.userData, cur = !!U.lodOn;
+  const d = Math.hypot(x - cam.position.x, z - cam.position.z);
+  const on = LOD.on && (cur ? d > LOD.dist - LOD.hyst : d > LOD.dist + LOD.hyst);
+  if (on === cur) return;
+  U.lodOn = on;
+  if (!U.vbs) { const set = new Set(); root.traverse(o => { if (o.userData.vb) set.add(o.userData.vb); }); U.vbs = [...set]; }
+  for (const vb of U.vbs) vb.setLod(on);
 }
 export function voxelBody(boxes, cell, material, carve = [], F = FINE, useCache = true) { return new VoxBody(voxelTemplate(boxes, cell, carve, F, useCache), material).mesh; }

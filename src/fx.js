@@ -449,7 +449,8 @@ const DECAL_MAX = 140;
 let decalMesh = null, decalNext = 0;
 function burnTex() {
   const N = 128, d = new Uint8Array(N * N * 4);
-  const rays = Array.from({ length: 22 }, () => [Math.random() * Math.PI * 2, R(0.45, 1), R(0.03, 0.09)]);
+  let sd = 0x5eed; const rr = (a, b) => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return a + sd / 0x7fffffff * (b - a); };   // 固定的亂數（2026-12-08：載入時先建好，不吃遊戲的亂數）
+  const rays = Array.from({ length: 22 }, () => [rr(0, Math.PI * 2), rr(0.45, 1), rr(0.03, 0.09)]);
   const h = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1, r = Math.hypot(u, v), a = Math.atan2(v, u);
@@ -468,10 +469,12 @@ function burnTex() {
   t.needsUpdate = true; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
   return t;
 }
+// 焦痕貼圖在載入時就建好（第一次爆炸才算要 20～30 毫秒，那一幀會卡）
+const BURN_TEX = HEADLESS ? null : burnTex();
 function burnDecal(x, z, r) {
   if (!decalMesh) {
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: burnTex(), transparent: true, depthWrite: false, blending: THREE.SubtractiveBlending, premultipliedAlpha: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: BURN_TEX ?? burnTex(), transparent: true, depthWrite: false, blending: THREE.SubtractiveBlending, premultipliedAlpha: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     decalMesh = new THREE.InstancedMesh(geo, mat, DECAL_MAX);
     decalMesh.frustumCulled = false; decalMesh.renderOrder = 1; decalMesh.count = 0;
     decalMesh.setColorAt(0, shC.set(0));

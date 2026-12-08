@@ -11,6 +11,7 @@ const INF = 0x7fffffff;
 const S = 2 * R + 1;
 const NBC = new Int8Array(8), NBR = new Int8Array(8);   // narrow() 的暫存：周圍是牆的那幾格方向
 const DIRS = [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
+const DC = Int8Array.from(DIRS, d => d[0]), DR = Int8Array.from(DIRS, d => d[1]), DW = Int8Array.from(DIRS, d => d[2]);   // 同一份，給內圈用（不要每步解構陣列）
 let heap = new Int32Array(S * S * 4), hk = new Int32Array(S * S * 4), hn = 0;
 
 function push(i, k) {
@@ -52,7 +53,7 @@ function makeField(isBlock, RR = R, tag = null) {
     const C = tag ? (FLAGS.get(tag) ?? FLAGS.set(tag, {}).get(tag)) : F;
     if (C.fG === grid && C.fVer === gridVer && C.fW === W && C.fH === H) return C.fl;
     const fl = C.fl = new Uint8Array(W * H);
-    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) fl[r * W + c] = (blocked(c, r) || narrow(c, r) ? 1 : 0) | (nearWall(c, r) ? 2 : 0);
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) { const b = blocked(c, r); fl[r * W + c] = (b || narrow(c, r) ? 1 : 0) | (nearWall(c, r) ? 2 : 0) | (b ? 4 : 0); }   // 4 = 真的牆（切牆角的判斷用）
     C.fG = grid; C.fVer = gridVer; C.fW = W; C.fH = H;
     return fl;
   };
@@ -63,19 +64,21 @@ function makeField(isBlock, RR = R, tag = null) {
     if (blocked(pc, pr)) return;
     const i0 = RR * S + RR;
     dist[i0] = 0; push(i0, 0);
+    // 牆（含地圖外）：旗標的 4；地圖外一律算牆
+    const wall = (x, y) => x < 0 || y < 0 || x >= W || y >= H || (fl[y * W + x] & 4) !== 0;
     while (hn) {
       const k = hk[0], i = pop();
       if (k > dist[i]) continue;
       const lc = i % S, lr = (i - lc) / S, c = lc + F.ox, r = lr + F.oy;
-      for (const [dc, dr, w] of DIRS) {
-        const nc = lc + dc, nr = lr + dr;
+      for (let d = 0; d < 8; d++) {
+        const dc = DC[d], dr = DR[d], nc = lc + dc, nr = lr + dr;
         if (nc < 0 || nr < 0 || nc >= S || nr >= S) continue;
         const x = c + dc, y = r + dr;
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         const f = fl[y * W + x];
         if (f & 1) continue;
-        if (dc && dr && (blocked(c + dc, r) || blocked(c, r + dr))) continue;   // 不切牆角
-        const nd = k + w + (f & 2 ? 12 : 0), j = nr * S + nc;
+        if (dc && dr && (wall(c + dc, r) || wall(c, r + dr))) continue;   // 不切牆角
+        const nd = k + DW[d] + (f & 2 ? 12 : 0), j = nr * S + nc;
         if (nd < dist[j]) { dist[j] = nd; push(j, nd); }
       }
     }
@@ -128,6 +131,8 @@ export function updateFlow(dt, x, z) {
 // 往任意目標的路（新數值的王牌戰術：觀戰 / 模擬裡打的不是玩家，流場用不上）
 // key = 目標（機體 id）；目標換格子且過了 0.3 秒、或每 0.6 秒重算；now = 遊戲時間（G.now）
 const routes = new Map();
+// 效能統計（tools/sim/massbench.mjs）：路線場重算花了多少毫秒、幾次
+export const PATH_STAT = { ms: 0, n: 0 };
 export function routeDir(key, now, fx, fz, tx, tz) {
   let F = routes.get(key);
   if (!F) {
@@ -135,13 +140,16 @@ export function routeDir(key, now, fx, fz, tx, tz) {
     // 滿了丟最久沒用的那份（陣列拿來重用）；used 比現在還晚 = 上一場留下的（遊戲時間歸零了）→ 最先丟
     //   2026-11-29：原本沒處理這個 → 伺服器開下一場後，舊的 24 份永遠丟不掉，新的一直互相擠掉、幾乎每次都重算整張圖（第二場慢 10 倍、線上卡頓斷線）
     if (routes.size >= 24) { let ok = null, ot = Infinity; for (const [k, R] of routes) { const u = R.used > now ? -Infinity : R.used; if (u < ot) { ot = u; ok = k; } } old = routes.get(ok); routes.delete(ok); }
-    F = old ?? spare.pop() ?? makeField(t => t === '#' || t === 'v', 160, 'route'); F.t = -99; F.srcC = F.srcR = -99; routes.set(key, F);   // 2026-11-28：方框 80 → 160（目標在 80 格外時算不到路線，機體只好走直線撞牆）
+    F = old ?? spare.pop() ?? makeField(t => t === '#' || t === 'v', 160, 'route'); F.t = -99; F.jit = undefined; F.srcC = F.srcR = -99; routes.set(key, F);   // 2026-11-28：方框 80 → 160（目標在 80 格外時算不到路線，機體只好走直線撞牆）
   }
   F.used = now;
   const c = Math.floor(tx + W / 2), r = Math.floor(tz + H / 2);
   // 重算：地形變了（gridVer）、目標換格子（最多每 0.3 秒）、保險最久 3 秒
-  if (F.mapG !== grid || F.mapW !== W || F.mapH !== H || F.ver !== gridVer || now < F.t || ((c !== F.srcC || r !== F.srcR) && now - F.t > 0.3) || now - F.t > 3) {
-    F.mapG = grid; F.mapW = W; F.mapH = H; F.ver = gridVer; F.srcC = c; F.srcR = r; F.t = now; F.compute(c, r);
+  // 保險的那 3 秒每份錯開一點（2026-12-08：同一波出生的單位原本會在同一幀一起重算，大混戰卡一下）
+  F.jit ??= [...String(key)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 1000 / 1000;
+  if (F.mapG !== grid || F.mapW !== W || F.mapH !== H || F.ver !== gridVer || now < F.t || ((c !== F.srcC || r !== F.srcR) && now - F.t > 0.3) || now - F.t > 3 + F.jit) {
+    F.mapG = grid; F.mapW = W; F.mapH = H; F.ver = gridVer; F.srcC = c; F.srcR = r; F.t = now;
+    const t0 = performance.now(); F.compute(c, r); PATH_STAT.ms += performance.now() - t0; PATH_STAT.n++;
   }
   return F.dirAt(fx, fz);
 }

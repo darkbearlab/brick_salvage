@@ -9,7 +9,8 @@
 // 部位：頭、軀幹、左臂、右臂、左背、右背、腳，各自有血量和裝甲種類
 import * as THREE from 'three';
 import { backPoint, backPose, hasBoxes, samplePart } from './hitbox.js';
-import { G, HEADLESS, UNIT_BOX, addMat, addTrauma, angleDiff, approachAngle, scene } from './core.js';
+import { G, HEADLESS, UNIT_BOX, addMat, addTrauma, angleDiff, approachAngle, camera, scene } from './core.js';
+import { lodModel } from './voxbody.js';
 import { collideBlocks, rayBlock, surfaceAt } from './arena.js';
 import { armPivot, armState, armTurn } from './armaim.js';
 import { OLD_BOOST } from './legacy.js';
@@ -1043,6 +1044,7 @@ export function poseMech(m, dt) {
   if (!m.alive) return;
   if (m.drop) { animMech(m, dt, true); return; }   // 空投中：位置由 ai.js 管，這裡只擺下墜的姿勢（落地的衝擊接在後面）
   const M = m.model, L = m.spec.legs;
+  lodModel(M.root, m.x, m.z, camera);   // 離鏡頭遠：換成簡化網格（voxbody.js LOD）
   const hover = L.type === 'hover' ? Math.sin(m.bob * 3) * 0.04 + 0.06 : 0;
   M.root.position.set(m.x, hover + (m.flyH ?? 0) + (m.fly ? Math.sin(m.bob * 2.2 + m.x) * 0.12 : 0), m.z);
   // 失衡：整台往被打的方向歪、快速晃
