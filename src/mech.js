@@ -66,6 +66,8 @@ export function makeMech({ team, colors, loadout, x = 0, z = 0, yaw = Math.PI, h
   if (E) {
     for (const p in spec.hp) spec.hp[p] *= E.hpMul ?? 1;
     if (E.vmax) spec.vmax = E.vmax; if (E.acc) { spec.acc = E.acc; spec.brake = E.acc * (spec.legs.type === 'hover' ? 1.3 : 2.2); } if (E.boost != null) { spec.boost = E.boost; spec.glide = { ...spec.glide, speed: spec.glide.speed * Math.sqrt(E.boost), acc: spec.glide.acc * E.boost }; }   // boost 0 = 不能推進
+    // hop 短噴射（2026-12-08 骷髏砲手）：推力很強、耗電很快、一次只噴 t 秒；小兵身分也能用（canBoost）
+    if (E.hop) { const H = E.hop; spec.hop = H; spec.boost = Math.max(spec.boost || 0, 1); spec.drain *= H.drain; spec.glide = { ...spec.glide, speed: spec.glide.speed * H.thrust, acc: spec.glide.acc * H.thrust * 4, slide: Math.max(spec.glide.slide, H.slide ?? 30) }; }
     if (E.turn) spec.turn = E.turn; if (E.legTurn) spec.legTurn = E.legTurn;
     if (E.stagger) spec.legs = { ...spec.legs, stagger: E.stagger };
     spec.regen = 1; spec.backOver = false;   // 肩炮很重但不拖慢能量回復（推進要常用）
@@ -227,8 +229,11 @@ const oldBoostCost = m => OLD_BOOST.cost * (hasModule(m, 'power') ? WEAPONS.powe
 export const glideDrain = (m, va, top) => m.spec.drain * energyK(m) * GLIDE.drainK * (1 - GLIDE.cruise * Math.max(0, Math.min(1, (va / top - GLIDE.from) / (1 - GLIDE.from))));
 const startCost = m => hasChip(m, 'doubleBoost') ? 0 : GLIDE.start * energyK(m);
 // 現在推不推得動（不改狀態；控制器插槽的預判用）
-export const canBoost = m => !(!m.alive || m.grunt || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < (m.legacy ? oldBoostCost(m) : GLIDE.need) || m.charge || m.glide);
+export const canBoost = m => !(!m.alive || m.grunt && !m.spec.hop || !m.spec.boost || m.staggerT > 0 || m.boostCd > 0 || m.energy < (m.legacy ? oldBoostCost(m) : GLIDE.need) || m.charge || m.glide);
 const autoT = (m, t) => (t ?? GLIDE.auto) * Math.max(1, m.spec.boost);   // 推進特別強的菁英推得久
+//   短噴射（spec.hop）：最多噴 hop.t 秒；起動的瞬間加速 ×hop.kick
+const autoTq = (m, t) => m.spec.hop ? Math.min(t ?? m.spec.hop.t, m.spec.hop.t) : autoT(m, t);
+const kickOf = m => GLIDE.kick * (m.spec.hop?.kick ?? 1);
 // hold：按住才繼續、可以轉彎（玩家，看 m.boostHold）；不然鎖定方向推 t 秒
 export function tryBoost(m, mx, mz, { hold = false, t = null } = {}) {
   if (!canBoost(m)) return false;
@@ -244,9 +249,9 @@ export function tryBoost(m, mx, mz, { hold = false, t = null } = {}) {
     return true;
   }
   const d = boostDirOf(m, mx, mz), cost = startCost(m);
-  m.glide = { hold, t: hold ? GLIDE.min : autoT(m, t), age: 0, dx: d.x, dz: d.z, sfx: 0,
+  m.glide = { hold, t: hold ? GLIDE.min : autoTq(m, t), age: 0, dx: d.x, dz: d.z, sfx: 0,
     rev: m.spec.legs.type === 'tread' && d.x * Math.sin(m.legYaw) + d.z * Math.cos(m.legYaw) < 0 };   // rev：履帶倒車推進
-  const add = Math.max(0, Math.min(GLIDE.kick, glideSpeed(m) - (m.vx * d.x + m.vz * d.z)));
+  const add = Math.max(0, Math.min(kickOf(m), glideSpeed(m) - (m.vx * d.x + m.vz * d.z)));
   m.vx += d.x * add; m.vz += d.z * add;
   m.stuckT = 0; m.sliding = false;
   m.energy -= cost; m.energyT = ENERGY_DELAY;
@@ -280,11 +285,11 @@ export function glideLen(m, ux, uz, t = null) {
     const decel = (m.spec.legs.type === 'hover' ? 7 : 26) * legK(m);
     return v0 * OLD_BOOST.time + Math.max(0, v0 * v0 - vmax * vmax) / (2 * decel);
   }
-  const g = m.spec.glide, top = glideSpeed(m), L = m.spec.legs, va = m.vx * ux + m.vz * uz, v = { x: va + Math.max(0, Math.min(GLIDE.kick, top - va)), z: 0 }, dt = 1 / 30;
+  const g = m.spec.glide, top = glideSpeed(m), L = m.spec.legs, va = m.vx * ux + m.vz * uz, v = { x: va + Math.max(0, Math.min(kickOf(m), top - va)), z: 0 }, dt = 1 / 30;
   const slide = Math.min(g.slide, (m.surf?.mu ?? 1) * (L.slide ?? 1) * (L.grip ?? 1) * GRIP);
   const drag = Math.exp(-(AIR_DRAG + (L.noMud ? 0 : m.surf?.drag ?? 0)) * dt);
   let d = 0, en = m.energy;
-  for (let T = autoT(m, t); T > 0 && en > 0; T -= dt) { en -= glideDrain(m, v.x, top) * dt; glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
+  for (let T = autoTq(m, t); T > 0 && en > 0; T -= dt) { en -= glideDrain(m, v.x, top) * dt; glideStep(v, 1, 0, g, top, dt); v.x *= drag; d += v.x * dt; }
   for (const end = m.spec.vmax * 1.05; v.x > end; ) { v.x = (v.x - slide * dt) * drag; d += v.x * dt; }   // 滑到 m.sliding 結束的速度
   return d;
 }

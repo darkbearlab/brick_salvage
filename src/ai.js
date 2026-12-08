@@ -426,12 +426,14 @@ export function updateEnemy(e, dt, player) {
     const f = PC.phase === 'dash' ? { x: PC.dx, z: PC.dz } : facing(player), ox = e.x - player.x, oz = e.z - player.z, t = ox * f.x + oz * f.z;
     if (t > 0 && t < 10 && Math.abs(ox * f.z - oz * f.x) < 1.6 && Math.random() < dt * 5) { boost = true; const side = ox * f.z - oz * f.x > 0 ? 1 : -1; bx = f.z * side; bz = -f.x * side; }
   }
+  let repo = false;   // 這一幀是不是換位置的推進
   if (A.reposition <= 0 && player.alive) {
+    repo = true;
     A.reposition = e.preset?.elite?.jumpy ? 1.8 + Math.random() * 2 : 4 + Math.random() * 4;
     if (disc && ranged) {
       // 紀律：換位置的推進要有理由（被包圍 / 撤退、正在挨打、站的地方被兩台以上盯著）；
       //   方向去掉往目標的分量（遠程機不往前噴），剩下太小就往橫的噴
-      const why = A.urgent || A.painK > 0.04 || (W ? W.here : exposure(e, player)) >= 2;
+      const why = A.urgent || A.painK > 0.04 || e.preset?.elite?.jumpy || (W ? W.here : exposure(e, player)) >= 2;   // jumpy（骷髏砲手）：不用理由，常常橫跳換位置
       if (why) {
         boost = long = true;
         const fw = bx * nx + bz * nz;
@@ -442,7 +444,7 @@ export function updateEnemy(e, dt, player) {
   }
   A.urgent = false;
   if (A.dodgeDir) { bx = A.dodgeDir.x; bz = A.dodgeDir.z; boost = true; long = false; A.dodgeDir = null; }   // 反近戰：往側面閃開突進
-  if (boost && !DF.dodge && !(A.reposition > 3.9)) boost = false;
+  if (boost && !DF.dodge && !repo) boost = false;   // 不會閃的難度：只有換位置才推（以前看 reposition > 3.9，jumpy 的間隔比較短就永遠不推）
   if (e.fixed || Hd || dodged) boost = false;
   if (boost && e.energy > 0.55 * e.spec.energyMax) {   // 看比例：小容量發電機的機體也會推進
     // 噴出去的方向要夠空，不然換反方向 / 斜的，都不行就不噴（推進撞牆是以前的頭號死因）

@@ -554,12 +554,13 @@ export const CQ_ACES = [
 // ---------- 菁英機 ----------
 // 介於雜魚和王牌之間：完整的部位破壞、體型比較大、武器少而專一；elite 欄位蓋掉零件算出來的數值
 //   scale 體型、hpMul 耐久倍率、vmax / acc 走路、boost 推進倍率（越大噴越遠）、stagger 失衡門檻、jumpy = 電腦比較常推進換位置
+//   hop：短噴射 { thrust 滑行極速倍率, drain 耗能倍率, t 一次噴幾秒, kick 起動瞬間加速倍率 }，小兵身分也能噴（mech.js）
 //   body：自訂外型（torso / head / arm / leg / hip 的方塊，取代零件原本的模型；掛點位置還是照 core 的零件）
 //   cores：有核心的部位 { box: [x, y, z, w, h, d] 核心本體（外面自動包一層 1 格厚的殼）, crit: 打爆 = 整台擊毀, gate: 耐久掉到多少以下才可能露出（預設 0.3） }
 //   turn / legTurn：上半身 / 腳的轉速
 export const ELITES = [
-  { name: '骷髏砲手', faction: 'base', elite: { scale: 1.4, hpMul: 1.5, vmax: 3.0, acc: 7, boost: 2.5, stagger: 95, jumpy: true },
-    note: '走得很慢、推進噴很遠；兩門肩上榴彈砲（看地上的紅圈躲）。胸腔有核心：從同一面一直打，殼剝開後一擊斃命',
+  { name: '骷髏砲手', faction: 'base', elite: { scale: 1.4, hpMul: 1.5, vmax: 3.0, acc: 7, hop: { thrust: 2, drain: 5, t: 0.3, kick: 3 }, stagger: 95, jumpy: true },
+    note: '走得很慢、靠短噴射跳來跳去（推力很強、一次就耗掉大半能量）；兩門肩上榴彈砲（看地上的紅圈躲）。胸腔有核心：從同一面一直打，殼剝開後一擊斃命',
     head: 'std', core: 'light', legs: 'biped', armL: null, armR: null, backL: 'howitzer', backR: 'howitzer',
     armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' },
     body: {

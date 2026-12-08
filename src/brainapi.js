@@ -49,7 +49,7 @@ function view(m, self) {
     id: m.id, x: m.x, z: m.z, vx: m.vx, vz: m.vz, r: m.r, yaw: m.torsoYaw, legYaw: m.legYaw, alive: m.alive,
     energy: m.energy * eK, staggered: m.staggerT > 0, staggerT: m.staggerT, boosting: m.boostT > 0 || !!m.glide, boostCd: Math.max(0, m.boostCd),
     charge: m.charge?.phase ?? null, swinging: !!m.swing, punching: !!m.punch, beaming: !!(m.pulses && Object.keys(m.pulses).length),
-    legs: m.spec.legs.type, vmax: m.spec.vmax, turn: m.spec.turn, canBoost: !!m.spec.boost && !m.grunt, staggerAt: m.spec.legs.stagger,
+    legs: m.spec.legs.type, vmax: m.spec.vmax, turn: m.spec.turn, canBoost: !!m.spec.boost && (!m.grunt || !!m.spec.hop), staggerAt: m.spec.legs.stagger,
     hp, hpFrac: r2(tot), weapons, ready: { ...m.ready }, deploying: { L: m.deployT.L > 0, R: m.deployT.R > 0 },
     shield: m.shield ? { hp: Math.round(m.shield.hp), slot: m.shield.slot } : null,
   };
