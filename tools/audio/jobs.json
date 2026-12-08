@@ -26,10 +26,11 @@
  "shotgun": {
   "desc": "霰彈槍（玩家）、打樁拳",
   "opt": {
-   "maxLen": 1.0,
-   "tailDb": -40,
+   "maxLen": 1.6,
+   "tailDb": -52,
    "take": 3,
-   "minGap": 0.6
+   "minGap": 0.6,
+   "fade": 0.45
   },
   "src": [
    {
@@ -38,23 +39,27 @@
    },
    {
     "file": "Dramatic Cat - Saiga-12/GUNShotg_Saiga 12 Cal.12 SOURCE Single Shots 1m Side MKH8040_DRCA_SG12_MONO.wav",
-    "note": "Saiga-12 1 m"
+    "note": "Saiga-12 1 m",
+    "minLen": 0.7
    },
    {
     "file": "Pole Position - Beretta 1201 F/Beretta 1201F - FIRING - Close - DPA4062.wav",
-    "note": "Beretta 1201F 近"
+    "note": "Beretta 1201F 近",
+    "minLen": 0.7
    }
-  ]
+  ],
+  "tag": "r"
  },
  "autocannon": {
   "desc": "機砲（玩家；11 傷害、每秒 6 發）",
   "opt": {
-   "maxLen": 0.5,
-   "tailDb": -34,
-   "fade": 0.5,
+   "maxLen": 0.9,
+   "tailDb": -46,
+   "fade": 0.45,
    "take": 3,
    "pitch": 0.8,
-   "minGap": 0.5
+   "minGap": 0.5,
+   "minLen": 0.6
   },
   "src": [
    {
@@ -70,29 +75,35 @@
     "note": ".50 從 65 m 後方聽，原速",
     "pitch": 1.0
    }
-  ]
+  ],
+  "tag": "r"
  },
  "mg": {
   "desc": "機槍（玩家；每秒 14 發，一發一聲）",
   "opt": {
-   "maxLen": 0.22,
+   "maxLen": 0.5,
    "minGap": 0.05,
    "thrDb": -16,
-   "tailDb": -24,
-   "fade": 0.6,
+   "tailDb": -40,
+   "fade": 0.5,
    "take": 4,
-   "keepDb": -6
+   "keepDb": -12,
+   "burstEnd": 0.3
   },
   "src": [
    {
     "file": "Pole Position - The Indoor Gun Acoustics 2 Library/AK5 7,62mm - FIRING - Large Hall - Long Bursts - 3m Behind Left - MS Decoded - MKH418S.wav",
-    "note": "AK5 連發拆單發（大廳殘響會被切掉）"
+    "note": "AK5 連發拆單發（大廳殘響會被切掉）",
+    "burstEnd": 0.15,
+    "thrDb": -26,
+    "keepDb": -20
    },
    {
     "file": "Pole Position - The Indoor Gun Acoustics 2 Library/MP5 9mm - FIRING - Large Hall - Bursts - 1m Side - MKH8060.wav",
     "note": "MP5 連發拆單發"
    }
-  ]
+  ],
+  "tag": "r"
  },
  "enemyShot": {
   "desc": "敵人的槍（很常響，要輕一點）",
@@ -146,7 +157,10 @@
     "take": 4,
     "minGap": 0.3,
     "thrDb": -30,
-    "keepDb": -25
+    "keepDb": -25,
+    "maxLen": 2.0,
+    "tailDb": -50,
+    "minLen": 0.9
    },
    {
     "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
@@ -155,9 +169,13 @@
    {
     "file": "BluezoneCorp - Detonation - Explosion/Bluezone_BC0277_weapon_smoke_grenade_launcher_003.wav",
     "note": "煙霧彈發射器（當曲射彈）",
-    "clipOk": true
+    "clipOk": true,
+    "maxLen": 2.0,
+    "tailDb": -50,
+    "minLen": 0.9
    }
-  ]
+  ],
+  "tag": "r"
  },
  "blast": {
   "desc": "砲彈 / 飛彈爆炸",
@@ -306,6 +324,20 @@
     "file": "Pole Position - The Metal Hit Sweeteners Library/Iron - Thick - HIT - Hammer.wav",
     "note": "厚鐵錘擊",
     "pitch": 0.7
+   },
+   {
+    "file": "Pole Position Production - Bumper Cars/Bumper Car - t4 - EXT - IMPACTS - Start Maneuvers Hit Stop Various - ORTF - MKH8040.wav",
+    "note": "碰碰車撞擊（壓悶版）",
+    "thrDb": -12,
+    "minGap": 1.5,
+    "minLen": 0.8,
+    "lp": 1500
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Oil Barrel - HIT - Hammer - Take 2.wav",
+    "note": "油桶錘擊（壓悶版）",
+    "pitch": 0.75,
+    "lp": 1500
    }
   ],
   "tag": "r"
@@ -335,32 +367,36 @@
   ]
  },
  "crunch": {
-  "desc": "踩扁路邊物（車、路燈、欄杆）",
+  "desc": "踩扁路邊物（2026-12-08 第三版：壓悶的那組全部不要，換素材）",
+  "tag": "n",
   "opt": {
-   "maxLen": 0.8,
-   "tailDb": -34,
-   "take": 3,
-   "minGap": 0.5
+   "maxLen": 1.0,
+   "tailDb": -46,
+   "take": 2,
+   "minGap": 0.5,
+   "minLen": 0.4,
+   "fade": 0.45,
+   "lp": 3500
   },
   "src": [
    {
-    "file": "BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_small_014.wav",
-    "note": "小玻璃碎",
-    "lp": 2200
+    "file": "Justsoundeffects - Stones and Debris/CERMBrk_Ceramic Roof Tile Cracking_JSE_SD.wav",
+    "note": "屋瓦裂開"
    },
    {
-    "file": "Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
-    "note": "金屬碎片",
-    "pitch": 1.1,
-    "lp": 2200
+    "file": "Mechanical Wave - Cardboard and Paper/OBJPack_Big Cardboard Box Impact_ 02_MWSFX_CDAP.wav",
+    "note": "大紙箱壓下去，降速",
+    "pitch": 0.8
    },
    {
-    "file": "Pole Position - The Metal Hit Sweeteners Library/Toolbox - DROP.wav",
-    "note": "工具箱掉落",
-    "lp": 2200
+    "file": "BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_falling_debris_004.wav",
+    "note": "玻璃碎加碎片"
+   },
+   {
+    "file": "Justsoundeffects - Stones and Debris/CERMCrsh_Debris Falling On Ceramic Roof Tile With Metal Trash_JSE_SD.wav",
+    "note": "碎片砸在屋瓦和鐵皮上"
    }
-  ],
-  "tag": "r"
+  ]
  },
  "step": {
   "desc": "腳步（硬地：柏油 / 水泥；其他地面先照舊合成）",
@@ -416,12 +452,16 @@
    {
     "file": "Mechanical Wave - Excavator Sounds/VEHCnst_Excavator Bucket Shake_MWSFX_EXS 03.wav",
     "note": "挖土機鏟斗",
-    "pitch": 0.8
+    "pitch": 0.8,
+    "minLen": 1.0,
+    "tailDb": -56
    },
    {
     "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_debris_rubble_texture_004.wav",
     "note": "拆除機器人碎石",
-    "pitch": 0.8
+    "pitch": 0.8,
+    "minLen": 1.0,
+    "tailDb": -56
    }
   ]
  },
@@ -451,13 +491,13 @@
  "deploy": {
   "desc": "背部武器 / 裝置展開",
   "opt": {
-   "maxLen": 1.0,
-   "tailDb": -50,
+   "maxLen": 1.4,
+   "tailDb": -56,
    "take": 3,
    "minGap": 0.4,
-   "minLen": 0.65,
+   "minLen": 0.9,
    "fade": 0.45,
-   "lp": 2200
+   "lp": 1400
   },
   "src": [
    {
@@ -476,7 +516,7 @@
     ]
    }
   ],
-  "tag": "r"
+  "tag": "n"
  },
  "stow": {
   "desc": "收起武器",
@@ -553,7 +593,7 @@
  },
  "glide": {
   "desc": "推進滑行（按住推進，循環）",
-  "tag": "r",
+  "tag": "n",
   "loop": true,
   "opt": {
    "xfade": 0.3
@@ -565,7 +605,7 @@
     "pitch": 0.6,
     "from": 0.15,
     "to": 2.4,
-    "lp": 4000
+    "lp": 1800
    },
    {
     "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
@@ -573,7 +613,7 @@
     "pitch": 0.45,
     "from": 0.15,
     "to": 2.8,
-    "lp": 2500
+    "lp": 1100
    }
   ]
  },

@@ -51,6 +51,7 @@ def segments(x, o):
     segs = []
     for k, i in enumerate(on):
         nxt = on[k + 1] if k + 1 < len(on) else len(env)
+        if o.get('burstEnd') and nxt - i < o['burstEnd'] / 0.005: continue   # 只要連發的最後一發（後面有完整的尾音）
         hi = min(nxt - 2, i + int(o.get('maxLen', 1.5) / 0.005))
         lp = env[i:i + 40].max() if i + 40 <= len(env) else env[i:].max()
         tail = max(lp + o.get('tailDb', -40), floor + 4)

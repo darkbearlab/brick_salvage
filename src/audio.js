@@ -264,7 +264,7 @@ function surfaceUnder(p) {
 }
 
 export const sfx = {
-  autocannon(p) { at(p, () => { if (play('autocannon')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
+  autocannon(p) { if (p && !p.isPlayer && !voice('eshot', 6, 60)) return; at(p, () => { if (play('autocannon')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
   cannon(p) { at(p, () => { if (play('cannon')) return; tone('sawtooth', 160, 35, 0.35, 0.28); noise(0.3, 0.6, 450, 0.5); sub(70, 32, 0.45, 0.16); }, 2); },
   enemyShot(p) { at(p, () => { if (play('enemyShot')) return; tone('sawtooth', 420, 110, 0.1, 0.08); noise(0.06, 0.18, 1400); }); },
   hit(p) { if (!voice('hit', 3, 50)) return; at(p, () => { if (play('hit')) return; tone('square', 320, 90, 0.06, 0.12); noise(0.04, 0.2, 3200); }); },
@@ -322,7 +322,6 @@ export const sfx = {
   step(w = 0.5, p = null) {
     if (!ctx) return;
     const s = surfaceUnder(p);
-    if (s === HARD && play('step', 0.6 + w * 0.6, 1.12 - w * 0.25)) return;   // 硬地有錄音：越重越低越響（沙、碎石、草、水邊還是合成）
     tone('sine', 62 - w * 22, 26, 0.16 + w * 0.12, (0.1 + w * 0.09) * (s === SAND || s === SOFT ? 0.8 : 1));
     if (s === HARD) { noise(0.09 + w * 0.06, 0.1 + w * 0.08, 340 - w * 120, 0.9); tone('square', 1500 - w * 500, 900, 0.025, 0.012); noise(0.03, 0.03, 4200, 2, 0.01); }
     else if (s === SAND) { noise(0.2 + w * 0.08, 0.09 + w * 0.05, 2600, 0.5, 0, 'highpass'); noise(0.12, 0.08, 500, 0.8); tone('square', 1300 - w * 400, 900, 0.02, 0.006); }
@@ -356,11 +355,11 @@ export const sfx = {
   reloadDone() { if (play('reloadDone')) return; tone('square', 300, 800, 0.07, 0.1); noise(0.05, 0.2, 2200, 2); },
   beam(p) { at(p, () => { tone('sine', 1800, 300, 0.18, 0.12); tone('square', 900, 200, 0.12, 0.05); }); },
   // 機槍（玩家）：一發一聲；沒有取樣就用以前的機砲合成音
-  mg(p) { at(p, () => { if (play('mg')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
+  mg(p) { if (p && !p.isPlayer && !voice('eshot', 6, 60)) return; at(p, () => { if (play('mg')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
   // 曲射彈發射（榴彈、迫擊砲、燒夷彈）：沒有取樣就用飛彈的
   lob(p) { at(p, () => { if (play('lob')) return; noise(0.35, 0.3, 1600, 0.7); tone('sawtooth', 200, 600, 0.25, 0.05); }); },
-  sniper(p) { at(p, () => { if (play('sniper')) return; tone('sawtooth', 900, 60, 0.3, 0.22); noise(0.25, 0.6, 1800, 0.6); sub(90, 40, 0.25, 0.12); }, 2); },
-  shotgun(p) { at(p, () => { if (play('shotgun')) return; tone('square', 300, 60, 0.15, 0.2); noise(0.18, 0.7, 1200, 0.5); }); },
+  sniper(p) { if (p && !p.isPlayer && !voice('eshot', 6, 60)) return; at(p, () => { if (play('sniper')) return; tone('sawtooth', 900, 60, 0.3, 0.22); noise(0.25, 0.6, 1800, 0.6); sub(90, 40, 0.25, 0.12); }, 2); },
+  shotgun(p) { if (p && !p.isPlayer && !voice('eshot', 6, 60)) return; at(p, () => { if (play('shotgun')) return; tone('square', 300, 60, 0.15, 0.2); noise(0.18, 0.7, 1200, 0.5); }); },
   missile(p) { at(p, () => { if (play('missile')) return; noise(0.35, 0.3, 1600, 0.7); tone('sawtooth', 200, 600, 0.25, 0.05); }); },
   saber() { tone('sine', 300, 900, 0.18, 0.12); noise(0.16, 0.25, 3000, 2); },
   saberHit() { tone('square', 1200, 200, 0.12, 0.14); noise(0.1, 0.4, 2500, 1); },

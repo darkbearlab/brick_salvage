@@ -14,24 +14,27 @@
      "ev": "shotgun",
      "zh": "霰彈槍",
      "use": "霰彈槍、打樁拳",
-     "status": "b1"
+     "status": "b1",
+     "batch": 4
     },
     {
      "ev": "mg",
      "zh": "機槍",
      "use": "玩家機槍（每秒 14 發，一發一聲）",
-     "status": "b1"
+     "status": "b1",
+     "batch": 4
     },
     {
      "ev": "autocannon",
      "zh": "機砲",
      "use": "玩家機砲（每秒 6 發）",
-     "status": "b1"
+     "status": "b1",
+     "batch": 4
     },
     {
      "ev": "enemyShot",
      "zh": "敵人的槍",
-     "use": "所有敵人的實彈武器",
+     "use": "步兵的小口徑槍（敵方機體改成跟我方同一把武器的聲音）",
      "status": "b1"
     },
     {
@@ -44,13 +47,15 @@
      "ev": "missile",
      "zh": "飛彈 / 火箭發射",
      "use": "直射飛彈、垂直飛彈、火箭莢艙",
-     "status": "b1"
+     "status": "b1",
+     "batch": 4
     },
     {
      "ev": "lob",
      "zh": "曲射彈發射",
      "use": "榴彈、迫擊砲、榴彈砲、燒夷彈",
-     "status": "b1"
+     "status": "b1",
+     "batch": 4
     },
     {
      "ev": "ciws",
@@ -118,14 +123,14 @@
      "zh": "部位被打壞",
      "use": "手臂 / 頭 / 武器被打掉",
      "status": "b1",
-     "batch": 3
+     "batch": 2.5
     },
     {
      "ev": "crash",
      "zh": "撞擊",
      "use": "撞牆、機體互撞、打樁拳打牆",
      "status": "b1",
-     "batch": 3
+     "batch": 4
     },
     {
      "ev": "collapse",
@@ -137,16 +142,16 @@
     {
      "ev": "crumble",
      "zh": "建築局部碎裂",
-     "use": "一塊樓、岩塊被打碎（整棟倒是建築倒塌）",
+     "use": "一塊樓、岩塊被打碎：暫時借建築倒塌前兩段（鋼條砸石那段不要）",
      "status": "b1",
-     "batch": 3
+     "batch": 2.5
     },
     {
      "ev": "crunch",
      "zh": "踩扁路邊物",
      "use": "踩車、踩路燈、踩欄杆",
      "status": "b1",
-     "batch": 3
+     "batch": 4
     }
    ]
   },
@@ -156,9 +161,8 @@
     {
      "ev": "step",
      "zh": "腳步",
-     "use": "腳步（只有硬地：柏油 / 水泥換成錄音；沙、碎石、草、水邊還是合成）",
-     "status": "b1",
-     "batch": 3
+     "use": "玩家腳步回到合成；錄音只適合當背景音（遠處的機體），之後再做",
+     "status": "todo"
     },
     {
      "ev": "servo",
@@ -179,28 +183,28 @@
      "zh": "推進滑行",
      "use": "按住推進（持續）",
      "status": "b1",
-     "batch": 3
+     "batch": 4
     },
     {
      "ev": "land",
      "zh": "落地",
      "use": "跳躍 / 空投落地",
      "status": "b1",
-     "batch": 3
+     "batch": 4
     },
     {
      "ev": "deploy",
      "zh": "展開",
      "use": "背部武器 / 裝置展開",
      "status": "b1",
-     "batch": 3
+     "batch": 4
     },
     {
      "ev": "stow",
      "zh": "收起",
      "use": "收武器、酸液彈發射",
      "status": "b1",
-     "batch": 3
+     "batch": 2.5
     },
     {
      "ev": "reload",

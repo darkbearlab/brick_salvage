@@ -230,11 +230,14 @@ function fire(m, slot, d, locks, aim, salvoN = d.salvo ?? 1) {
       casing(mz.x - f.x * back, mz.y + 0.05, mz.z - f.z * back, f.x, f.z, st, slot.endsWith('L') ? -1 : 1, m.vx, m.vz);
     }
     const rk = d.recoil * impulseK(m); m.vx -= f.x * rk; m.vz -= f.z * rk;   // 後座照自己的重量（BAL.massImpulse）
+    // 敵人的槍跟我方同一把聲音（2026-12-08 使用者：敵我聲音要相同）；低階 _l、載具 _v 版本照原本那把
+    const base = WEAPONS[(d.id ?? '').replace(/_(l|v)$/, '')] ?? d;
     if (d.heavy) { sfx.cannon(m); if (!enemy) { addTrauma(0.4); feelKick(0.4); } }
     else if (d.kind === 'beam') sfx.beam(m);
-    else if (d === WEAPONS.sniper) { sfx.sniper(m); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
-    else if (d === WEAPONS.shotgun) { sfx.shotgun(m); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
-    else enemy ? sfx.enemyShot(m) : d === WEAPONS.mg ? sfx.mg(m) : sfx.autocannon(m);
+    else if (base === WEAPONS.sniper) { sfx.sniper(m); if (!enemy) { addTrauma(0.15); feelKick(0.22); } }
+    else if (base === WEAPONS.shotgun) { sfx.shotgun(m); if (!enemy) { addTrauma(0.12); feelKick(0.15); } }
+    else if (base === WEAPONS.mg) sfx.mg(m);
+    else sfx.autocannon(m);
     return;
   }
   // 飛彈：一發一發錯開射出，每發分配一個鎖定目標
