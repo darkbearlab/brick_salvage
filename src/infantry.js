@@ -331,7 +331,7 @@ function mgFire(s, m, dt) {
   while (s.cd <= 0) {
     s.cd += 1 / INF.mgRate;
     const y0 = topOf(s) - 0.05;
-    if (m.squad === undefined && m.parts) {
+    if (!m.sq && m.parts) {   // 打機體（小隊代理點有 .sq）
       STAT.mgShots++;
       const d = Math.hypot(m.x - s.x, m.z - s.z), p = Math.max(0.15, 0.85 - d / 40) * (Math.hypot(m.vx, m.vz) > 4 ? 0.7 : 1);
       const hy = (m.model?.hipY ?? 1) * (m.k ?? 1) + 0.9;

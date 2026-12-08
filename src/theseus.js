@@ -76,7 +76,7 @@ const START = { head: 'std', core: 'std', limbL: 'std', limbR: 'std', legs: 'bip
   armor: { head: 'composite', torso: 'composite', arms: 'composite', legs: 'composite' } };
 const idIn = (lo, slot) => slot === 'gen' ? genOf(lo) : slot === 'jet' ? jetOf(lo) : slot === 'torso' ? lo.core : slot === 'head' || slot === 'legs' ? lo[slot] : slot.startsWith('arm') ? limbOf(lo, slot[3]) : slot.startsWith('chip') ? lo.chips?.[+slot[4]] ?? null : slot === 'device' ? lo.device ?? null : slot === 'device2' ? lo.device2 ?? null : lo[gunSlot(slot)] ?? null;
 // 主動防禦（2026-12-07 轉正）：開局兩欄裝近迫機砲（R）和自動煙幕（F）；BAL.activeDef 只有模擬 --nodef 會關
-const startLo = () => BAL.activeDef ? { ...START, device: 'ciws', device2: 'autoSmoke' } : START;
+export const startLo = () => BAL.activeDef ? { ...START, device: 'ciws', device2: 'autoSmoke' } : START;
 export function newRun(lo = startLo()) {
   const R = { view: null, fails: 0, stage: 1, scrap: 0, cap: RULES.cap, stock: [], pool: [], offer: [], open: false, slots: {}, used: [], swaps: 0, backups: 0, kills: 0, cleared: 0, route: [], first: null };
   for (const s of ALL_SLOTS) { const id = idIn(lo, s); R.slots[s] = id ? makeItem(kindOf(s), id, { armor: PART_SLOTS.includes(s) ? armorOf(lo, s) : null }) : null; }

@@ -1,7 +1,7 @@
 // ---------- 拼裝連戰模擬（無頭）：電腦開玩家機體，用簡單的策略打完整輪 ----------
 // 用真的規則（src/theseus.js）和真的戰鬥；看每一場的勝率、出擊時的狀態、廢料、換了幾個零件、原裝剩幾個
 // 只是參考：電腦不會為了想要的零件改變打法，也沒有自動鎖定
-// 用法：node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless [--runs 40] [--seed 1] [--keep 0.15] [--revive 2] [--junk 0.04] [--grunt 8] [--mapver 2] [--test]
+// 用法：node --import ./tools/sim/register.mjs tools/sim/theseus.mjs --headless [--runs 40] [--seed 1] [--keep 0.15] [--revive 2] [--junk 0.04] [--grunt 8] [--mapver 2] [--test] [--vm only：玩家雙垂直飛彈，印每發落點]
 //   --test：只跑規則測試（換裝、庫存、廢料、修理、備用零件…），不打
 const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, all) => { if (v.startsWith('--')) a.push([v.slice(2), all[i + 1]?.startsWith('--') || all[i + 1] == null ? true : all[i + 1]]); return a; }, []));
 const RUNS = +(args.runs ?? 40), SEED = +(args.seed ?? 1), DT = 1 / 60, MAX_T = 180;
@@ -10,7 +10,9 @@ const { G } = await import('../../src/core.js');
 const { arenaMap, loadMap } = await import('../../src/arena.js');
 const { ARENA_LAYOUT, resetBuildings, setLayout, updateBuildings } = await import('../../src/buildings.js');
 const { hitMech, collideMechs, damagePart, lifeK, makeMech, mechs, onAceDestroyed, removeMech, setHalfBase } = await import('../../src/mech.js');
-const { clearShots, makeGuns, updateShots } = await import('../../src/weapons.js');
+const { clearShots, makeGuns, updateShots, VMSTAT } = await import('../../src/weapons.js');
+if (args.vm) VMSTAT.on = true;
+const FIRE = {}; if (args.vm) { const { shots } = await import('../../src/weapons.js'); const _p = shots.push.bind(shots); shots.push = (...a) => { for (const s of a) if (s.owner?.team === 'player') FIRE[s.kind ?? '?'] = (FIRE[s.kind ?? '?'] ?? 0) + 1; return _p(...a); }; }
 const { AI, AI_TUNE, DIFFS, enemies, spawnEnemy, stepMech } = await import('../../src/ai.js');
 const { BAL, BOOSTERS, CQ_ACES, GENERATORS, WEAPONS, computeSpec, gruntOf } = await import('../../src/parts.js');
 const { updateStatus } = await import('../../src/status.js');
@@ -557,7 +559,7 @@ const BYL = {};   // --bylayout：每種市區骨架 × 王牌 / 小兵（目標
 const bylAdd = (c, a, b, f) => { const D = thMapDef(c.map); if (!D?.city) return; const k = `${LAYOUT_NAMES[layoutOf(D.seed)]}・${c.kind === 'ace' ? '王牌' : c.obj ?? '分波'}`, o = BYL[k] ??= { n: 0, win: 0, lost: 0, dead: 0, t: 0 }; o.n++; o.t += f.t; if (f.win) { o.win++; o.lost += a - b; } else if (!f.timeout) o.dead++; };
 for (let run = 0; run < RUNS; run++) {
   Math.random = mulberry(SEED * 1000 + run);
-  const R = T.newRun();
+  const R = T.newRun(args.vm ? { ...T.startLo(), backL: "vmissile", backR: "vmissile", ...(args.vm === "only" ? { armL: null, armR: null } : {}) } : undefined);
   for (R.stage = 1; R.stage <= RULES.stages; R.stage++) {
     const s = S[R.stage - 1], c = T.choices(R)[0];
     if (LAYS) { const D = thMapDef(c.map); if (D?.city && !LAYS.includes(layoutOf(D.seed))) { let sd = D.seed + 1; while (!LAYS.includes(layoutOf(sd))) sd++; c.map = thMapId('city', sd); } }   // --layouts canyon,forest：只打這幾種骨架
@@ -598,5 +600,12 @@ S.forEach((s, i) => {
   const w = Math.max(1, s.win);
   console.log(`第 ${i + 1} 場（${{ ace: '王牌', op: '作戰' }[T.STAGES[i].kind] ?? '小兵'}）　${s.win}/${s.n} 勝（${p(s.win / s.n)}${s.timeout ? `，時間到 ${s.timeout}` : ''}）　${(s.t / s.n).toFixed(0)} 秒　總耐久：出擊 ${p(s.start / s.n)} → 打完 ${p(s.end / w)} → 整備後 ${p(s.after / w)}　壞 ${(s.broke / w).toFixed(1)} 個　可拿 ${(s.loot / w).toFixed(1)} 個　廢料 +${(s.gain / w).toFixed(0)}　換 ${(s.swaps / w).toFixed(1)} 個　原裝剩 ${(s.orig / w).toFixed(1)}　擊毀 ${JSON.stringify(s.kills)}　拿得到軀幹 ${p(s.torso / Math.max(1, s.aces))}　整備前廢料 ${(s.have / w).toFixed(0)} / 修滿要 ${(s.need / w).toFixed(0)}${s.salvN ? `　王牌部位剩 ${p(s.salvK / s.salvN)}（兩成以下 ${p(s.salvLow / s.salvN)}）` : ''}`);
 });
+if (args.vm) {   // --vm：玩家雙垂直飛彈，看每發落在哪（weapons.js VMSTAT）
+  const R = VMSTAT.rows.filter(r => r.owner === 'player'), by = {}; console.log('玩家發射', JSON.stringify(FIRE));
+  for (const r of R) { const k = r.grunt ? r.tgt : '王牌'; const o = by[k] ??= { n: 0, direct: 0, other: 0, wall: 0, ground: 0, spent: 0, dead: 0, miss: [], sp: [] }; o.n++; o[r.out]++; if (!r.alive) o.dead++; if (r.out === 'ground') { o.miss.push(r.miss); o.sp.push(r.sp); } }
+  const P = (a, n) => `${Math.round(100 * a / Math.max(1, n))}%`.padStart(4), med = a => a.length ? a.sort((x, y) => x - y)[a.length >> 1].toFixed(1) : '-';
+  console.log('\n垂直飛彈落點（玩家）');
+  for (const [k, o] of Object.entries(by).sort((a, b) => b[1].n - a[1].n)) console.log(`  ${k.padEnd(8)} ${String(o.n).padStart(5)} 發　直擊 ${P(o.direct, o.n)}　打到別台 ${P(o.other, o.n)}　撞建築 ${P(o.wall, o.n)}　落地 ${P(o.ground, o.n)}（離目標中位 ${med(o.miss)} 格、目標速度中位 ${med(o.sp)}）　燃料用完 ${P(o.spent, o.n)}　目標落地前已死 ${P(o.dead, o.n)}`);
+}
 if (full) console.log(`打完的 ${full} 輪：原裝平均剩 ${(origEnd / full).toFixed(1)} 個，完全沒有原裝的 ${zero} 輪`);
 process.exit(0);

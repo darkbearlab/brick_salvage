@@ -481,7 +481,7 @@ export function updateEnemy(e, dt, player) {
   if (e.lockBreak) { A.lockT = 0; e.lockBreak = false; }   // 失衡：鎖定被打斷
   updateReadyChoice(e, dt, dist, canShoot, player, disc);
   // 要看得到才鎖得到（2026-11-28 起長距鎖定頭也一樣）；頭被打掉還是能鎖（距離短、慢）
-  const lockable = player.alive && !AI.passive && los && !player.squad;   // 2026-12-08：飛彈不鎖步兵小隊   // 2026-11-28：只鎖得到看得見的目標（長距鎖定頭也不能隔牆鎖）
+  const lockable = player.alive && !AI.passive && los && !player.sq;   // 2026-12-08：飛彈不鎖步兵小隊（小隊代理點有 .sq；雜魚小隊的 e.squad 不算）   // 2026-11-28：只鎖得到看得見的目標（長距鎖定頭也不能隔牆鎖）
   const lockNeed = H.lockTime * DF.lock * burnLockK(e);
   // 新火控（被動追蹤、鎖定保持、鎖定熱度）：王牌級（不是雜魚）照 BAL.fcsAI 決定用不用（fcsOn）；雜魚照舊
   if (e.lockFire) { e.lockFire = false; if (A.lockT >= lockNeed) A.lockT = lockNeed * (1 - BAL.lockHeat); }   // 鎖定熱度（BAL.relock 'heat'）

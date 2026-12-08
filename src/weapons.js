@@ -146,6 +146,8 @@ function leadPoint(a, m, d) {
 // 正前方那條線上的目標和距離（上面說的挑法）
 // extraTargets：不是機體但可以當目標的（步兵小隊的代理點，infantry.js）：有 x / z / r / team / alive、aimY（瞄的高度）
 export const extraTargets = [];
+// 垂直飛彈落點統計（只給 tools/sim 用；on = false 時不做事）：直擊鎖定目標 / 打到別台 / 撞建築 / 落地，加上離鎖定目標多遠
+export const VMSTAT = { on: false, rows: [] };
 function frontTarget(m, f, aim) {
   let o = null, best = Infinity, D = 0, near = false;
   for (const e of extraTargets.length ? [...mechs, ...extraTargets] : mechs) {
@@ -847,6 +849,7 @@ function stepMissile(s, i, dt) {
   if (s.kind === 'vmissile') {
     // 先往上飛，到頂後轉向目標（或目標點）砸下來
     const tp = tgt ?? s.point;
+    if (VMSTAT.on && tgt) s.t0 ??= tgt;
     // 三段：爬升（往上衝、很快慢下來，頂點約 5～6 格高）→ 平飛（水平方向每秒最多轉 d.turn，轉彎半徑大）→ 接近目標俯衝
     const v = Math.hypot(s.vx, s.vy, s.vz) || 1, sp = Math.min(d.maxSpeed * (s.vk ?? 1), v + d.accel * (s.vk ?? 1) * dt);
     // 燃料燒完（life 到了、還沒開始俯衝）：引擎熄火、不再追蹤，翻著往下掉，落地才爆（實際射程約 35 格，parts.js vmissile.range）
@@ -882,16 +885,27 @@ function stepMissile(s, i, dt) {
     }
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     trail(s);
-    let direct = null;
-    for (const m of mechs) if (m.alive && !m.drop && !m.swarm && m.team !== s.team && inHeight(m, s.y) && Math.hypot(m.x - s.x, m.z - s.z) < m.r + 0.2) direct = m;   // 高度照模型（以前一律 2.2：打矮的砲塔會提早在半空爆）
+    let direct = null, topPart = null;
+    // 高度照模型（以前一律 2.2：打矮的砲塔會提早在半空爆）
+    // 2026-12-08：碰撞圓以外、但正下方就是模型（戰車的車頭車尾比碰撞圓長很多）也算直接命中，打到的就是正下方那個部位
+    for (const m of mechs) {
+      if (!m.alive || m.drop || m.swarm || m.team === s.team || !inHeight(m, s.y)) continue;
+      const h = Math.hypot(m.x - s.x, m.z - s.z);
+      if (h < m.r + 0.2) { direct = m; topPart = null; continue; }
+      if (m.ship || !hasBoxes(m) || h > hitR(m) + 0.15) continue;
+      const r = rayParts(m, s.x, s.y + 0.45, s.z, 0, -1, 0, 0, 0.9);
+      if (r) { direct = m; topPart = r.part; }
+    }
     // 飛得比建築低（俯衝進建築）→ 撞上那棟，在牆外 / 屋頂上爆開（BAL.lobHitsBuildings）
     let wall = false;
     if (BAL.lobHitsBuildings && !direct && s.y < buildingTop(s.x, s.z)) { s.x -= s.vx * dt; s.z -= s.vz * dt; wall = true; }
     if (direct || wall || s.y <= 0.15 || s.life < -4) {
+      if (VMSTAT.on && !s.t0) VMSTAT.rows.push({ owner: s.owner?.team, tgt: 'nolock', out: direct ? 'direct' : wall ? 'wall' : 'ground' });
+      if (VMSTAT.on && s.t0) { const T0 = s.t0; VMSTAT.rows.push({ owner: s.owner?.team, tgt: T0.preset?.id ?? T0.loadout?.name ?? '?', grunt: !!T0.grunt, alive: T0.alive, out: direct ? (direct === T0 ? 'direct' : 'other') : wall ? 'wall' : s.spent ? 'spent' : 'ground', miss: Math.hypot(T0.x - s.x, T0.z - s.z) - (T0.r ?? 1), lx: s.x - T0.x, lz: s.z - T0.z, yaw: T0.legYaw, hy: T0.torsoYaw, sp: Math.hypot(T0.vx ?? 0, T0.vz ?? 0), y: s.y }); }
       if (direct) {
         // 從上面砸下來：容易打到頭和背部武器
         const roll = Math.random(), P = direct.parts;
-        const part = geo(direct) ? samplePartTop(direct) : roll < 0.3 && !P.head.broken ? 'head' : roll < 0.55 && P.backL && !P.backL.broken ? 'backL' : roll < 0.8 && P.backR && !P.backR.broken ? 'backR' : 'torso';
+        const part = topPart ?? (geo(direct) ? samplePartTop(direct) : roll < 0.3 && !P.head.broken ? 'head' : roll < 0.55 && P.backL && !P.backL.broken ? 'backL' : roll < 0.8 && P.backR && !P.backR.broken ? 'backR' : 'torso');
         HIT.top = true; impact(s, direct, 0, 1, s.dmg, part); HIT.top = false;   // 載具：打在頂部裝甲（mech.js HIT）
       }
       blast(s, s.x, Math.max(0.3, s.y), s.z, direct);
