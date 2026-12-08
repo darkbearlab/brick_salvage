@@ -23,7 +23,7 @@ import { ARM_AIM, armFacing, armState, stepArm } from './armaim.js';
 import { isBlock, rayBlock, tileAt, tileC, tileR, wallFace } from './arena.js';
 import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './buildings.js';
 import { HIT, activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
-import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
+import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx, SHOT } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
 import { aimHeight, boxesOf, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop, shipPartAt, shipRay } from './hitbox.js';
 import { sfx } from './audio.js';
@@ -794,6 +794,7 @@ function stepBullet(s, i, dt) {
     return;
   }
   if (s.trail) for (let k = 0; k < 3; k++) spawnPuff({ x: s.x + s.dx * ht * k / 3, y: s.y, z: s.z + s.dz * ht * k / 3, life: 0.35, s: 0.07, c0: 0xc8c8c8, c1: 0x6a6a6a, drag: 0 });
+  if (SHOT.fn && !HEADLESS && Math.min(s.y, s.y + dy * Math.min(wall, ht)) < 0.6) SHOT.fn(s.x, s.y, s.z, s.dx, dy, s.dz, Math.min(wall, ht));   // 流彈打到路人（civilians.js）
   if (wall < ht) {
     s.x += s.dx * wall; s.z += s.dz * wall; s.y = wallY(s.x, s.y + dy * wall, s.z, s.dx, s.dz);
     hitSparks(s.x, s.y, s.z, -s.dx, -s.dz, s.heavy ? 1.6 : 0.6);

@@ -53,9 +53,9 @@ const save = () => { try { const { dio, ...rest } = S; localStorage.setItem(KEY,
 
 // 戰鬥規則（存在 bricksalvage.rules）：直接改 parts.js 的 BAL，馬上生效；線上模式的規則是伺服器的，不受影響
 const RULES_KEY = 'bricksalvage.rules';
-try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; if (r.mapVerSet && Number.isInteger(r.mapVer) && r.mapVer >= 1 && r.mapVer <= MAPGEN.max) MAPGEN.ver = r.mapVer; } catch { /* 用預設 */ }   // 2026-12-07：地圖版本只認自己選過的（以前改任何規則都會順便存下當時的預設 3 → 看不到新版）
+try { const r = JSON.parse(localStorage.getItem(RULES_KEY)) ?? {}; for (const k of ['geoHit', 'halfKill', 'longRange', 'threatMarks', 'gore']) if (typeof r[k] === 'boolean') BAL[k] = r[k]; if (r.mapVerSet && Number.isInteger(r.mapVer) && r.mapVer >= 1 && r.mapVer <= MAPGEN.max) MAPGEN.ver = r.mapVer; } catch { /* 用預設 */ }   // 2026-12-07：地圖版本只認自己選過的（以前改任何規則都會順便存下當時的預設 3 → 看不到新版）
 let mapVerSet = false; try { mapVerSet = !!JSON.parse(localStorage.getItem(RULES_KEY))?.mapVerSet; } catch { /* 沒有 */ }
-function setRule(k, v) { if (k === 'mapVer') { MAPGEN.ver = v; mapVerSet = true; } else BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks, mapVer: MAPGEN.ver, mapVerSet })); } catch { /* 存不了就算了 */ } }
+function setRule(k, v) { if (k === 'mapVer') { MAPGEN.ver = v; mapVerSet = true; } else BAL[k] = v; try { localStorage.setItem(RULES_KEY, JSON.stringify({ geoHit: BAL.geoHit, halfKill: BAL.halfKill, longRange: BAL.longRange, threatMarks: BAL.threatMarks, gore: BAL.gore, mapVer: MAPGEN.ver, mapVerSet })); } catch { /* 存不了就算了 */ } }
 
 let shadowNow = -1;
 function apply(k) {
@@ -131,6 +131,7 @@ function render() {
   row('交戰距離（試玩）', BAL.longRange ? '只有拼裝連戰：照真實武器的算法拉長：子彈快 1.5 倍、射程約 2.3 倍（機槍 50 格、狙擊 100 格）、頭部鎖定 3 倍（一樣要看得到）。下一場開始生效' : '只有拼裝連戰：原本的距離（機槍 22 格、頭部鎖定 24～51 格）。下一場開始生效', [[true, '拉長'], [false, '原本']], BAL.longRange, v => setRule('longRange', v));
   row('地圖版本', '只有拼裝連戰的市區 / 野外地圖：1 = 第一版、2 = 第一輪評審後改的、3 = 第二輪評審後改的、4 = 峽谷改成辮狀河谷（其他地圖跟 3 一樣）（同一個種子、不同版本可以比較）。下一場開始生效', Array.from({ length: MAPGEN.max }, (_, i) => [i + 1, `v${i + 1}`]), MAPGEN.ver, v => setRule('mapVer', v));
   row('來襲標記', BAL.threatMarks ? '只有拼裝連戰：追你的飛彈、會打到你的火箭和加農砲彈跟著畫記號 + 幾秒會到；砲擊標落點和倒數；火箭 / 加農砲響一聲、砲擊有來襲警報' : '只有拼裝連戰：不畫（飛彈還是有方向箭頭和警示條）', [[true, '開'], [false, '關']], BAL.threatMarks, v => setRule('threatMarks', v));
+  row('血腥效果', BAL.gore ? '市區的路人被打死、踩死、炸死時有血霧、肉塊、殘肢和地上的血跡（都是方塊）' : '路人只會倒下（沒有血和肉塊）', [[true, '開'], [false, '關']], BAL.gore, v => setRule('gore', v));
   const sep5 = document.createElement('div'); sep5.className = 'ssep'; body.appendChild(sep5);
   // 聲音（存在 bricksalvage.audio，audio.js）：主音量乘在全部上面；音效 = 武器、爆炸、腳步、警示；環境音 = 每種地圖的背景聲；音樂 = 選單音樂和勝利 / 敗北的短樂句
   const VOLS = [[0, '關'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']];

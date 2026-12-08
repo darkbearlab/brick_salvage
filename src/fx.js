@@ -319,6 +319,8 @@ export function smoke(x, y, z, n = 1, size = 1, color) {
 // 爆炸：閃光 → 往外炸開的火球方塊（很快被空氣擋下來、慢慢上浮）→ 地面一圈塵 → 火星 → 晚一點冒出的黑煙柱
 // 爆炸的掛勾：civilians.js 設 fn（fx 不直接 import 它，免得循環載入）
 export const BLAST = { fn: null };
+// 子彈的掛勾（weapons.js 每顆子彈每一步，有畫面才呼叫）：civilians.js 的流彈
+export const SHOT = { fn: null };
 export function explosion(x, y, z, scale = 1) {
   if (HEADLESS) { G.tap?.('ex', x, y, z, scale); return; }   // 線上伺服器：記下來送給客戶端畫
   crushAt(x, z, 0.8 * scale);   // 路邊的東西一起倒（clutter.js）

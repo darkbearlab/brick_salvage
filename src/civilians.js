@@ -1,13 +1,21 @@
 // ---------- 逃難的人車（2026-12-08，只有畫面）----------
 // 有作戰區域、有馬路的地圖（市區 / 野外）：開打的時候區域裡散著一些路人和民用車，照「出口流場」（flowfield.js）往地圖的出口（增援開進來的那幾個路口，objectives.js entriesOf）逃
 //   人：兩格方塊高（腳 + 身體，加一顆小頭），跑步；車：照另一份只走馬路的流場開，看到前面有機體會減速
-//   機體靠近、附近爆炸 → 馬上跑（其他人一開始愣幾秒才跑）；被機體踩到、被炸到、殘骸 / 建築壓到那格 → 沒了（只有一小團灰塵，不血腥）；車被踩扁、炸到變成焦黑的車殼
+//   機體靠近、附近爆炸 → 馬上跑（其他人一開始愣幾秒才跑）；車被踩扁、炸到變成焦黑的車殼
+//   死法（2026-12-08，照死因；血腥效果 BAL.gore 關掉 = 只倒下、沒有血和肉塊）：
+//     流彈打到（子彈飛得夠低才打得到，fx.js SHOT）：往子彈的方向倒下，噴一點血霧、地上一攤血
+//     被機體踩到：壓扁貼在地上，血和肉塊往兩邊噴；屍體再被踩到不會再噴
+//     爆炸中心：整個人炸開：頭、身體、兩條腿各自飛出去翻滾（gore.js），一把肉塊 + 血霧，落地的地方流血；外圈被震倒
+//     殘骸壓到那格：只看得到一攤血從底下滲出來
+//   屍體留在原地（跟其他人一起最多 220 個，換場清掉）
 //   到出口之後順著路往外走一小段就消失
 // 無頭模擬不跑這個（不影響戰鬥、不吃亂數）；以後一戰模式的步兵、小型載具從壕溝往前推，用同一套流場 + 分散 + 閃避
 import * as THREE from 'three';
 import { HEADLESS, scene } from './core.js';
 import { H, W, grid, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
-import { BLAST, smoke, spawnPuff } from './fx.js';
+import { BLAST, SHOT, smoke, spawnPuff } from './fx.js';
+import { BAL } from './parts.js';
+import { bloodMist, bloodPool, clearGore, gib, meatSpray, updateGore } from './gore.js';
 import { combatZone } from './combatzone.js';
 import { makeExitField } from './flowfield.js';
 import { sfx } from './audio.js';
@@ -44,6 +52,7 @@ function makeMeshes() {
 
 export function clearCivilians() {
   people.length = 0; cars.length = 0;
+  clearGore();
   peopleF.setup([], { c0: 0, r0: 0, c1: 0, r1: 0 }, () => -1);
   carF.setup([], { c0: 0, r0: 0, c1: 0, r1: 0 }, () => -1);
   if (meshes) for (const k in meshes) meshes[k].count = 0;
@@ -108,9 +117,10 @@ function exitNear(x, z) {
 function blast(x, z, s) {
   const kr = 0.7 + 0.9 * s, fr = 6 + 6 * s;
   for (const p of people) {
-    if (p.dead) continue;
-    const d = Math.hypot(p.x - x, p.z - z);
-    if (d < kr) killP(p, p.x - x, p.z - z);
+    const d = Math.hypot(p.x - x, p.z - z), ux = (p.x - x) / (d || 1), uz = (p.z - z) / (d || 1);
+    if (p.dead) { if (p.corpse && d < kr && BAL.gore && !p.gone) blowApart(p, ux, uz, s, d / kr); continue; }
+    if (d < kr) blowApart(p, ux, uz, s, d / kr);
+    else if (d < kr * 1.7) die(p, 'knock', ux * (2 + 2 * s), uz * (2 + 2 * s));
     else if (d < fr) p.wait = Math.min(p.wait, 0.15);
   }
   for (const q of cars) {
@@ -121,10 +131,57 @@ function blast(x, z, s) {
   }
 }
 BLAST.fn = blast;
-function killP(p, dx = 0, dz = 0) {
+// 死掉：留下屍體（corpse：fy = 倒的方向、f = 倒下的進度、flat = 壓扁、vx / vz = 被推著滑）
+function die(p, cause, dx = 0, dz = 0) {
+  const g = BAL.gore, l = Math.hypot(dx, dz);
   p.dead = true;
-  spawnPuff({ x: p.x, y: 0.2, z: p.z, vx: dx * 0.5, vy: 0.4, vz: dz * 0.5, life: 0.9, s: 0.22, c0: 0x8a847a, c1: 0x5a5650, drag: 2 });
+  p.corpse = { fy: l > 0.01 ? Math.atan2(dx, dz) : rnd() * 6.28, f: 0, flat: 1, vx: cause === 'knock' ? dx : 0, vz: cause === 'knock' ? dz : 0 };
+  const ux = l > 0.01 ? dx / l : 0, uz = l > 0.01 ? dz / l : 0;
+  if (cause === 'crush') {
+    p.corpse.f = 1; p.corpse.flat = 0.25; p.corpse.squashed = true;
+    if (g) { bloodPool(p.x, p.z, R2(0.5, 0.75)); meatSpray(p.x, 0.08, p.z, 7, 1.4, ux * 1.2, uz * 1.2); bloodMist(p.x, 0.12, p.z, 4, 1.3, ux, uz); }
+    else dust(p);
+  } else if (cause === 'shot') {
+    if (g) { bloodMist(p.x, 0.32, p.z, 3, 0.9, ux * 1.5, uz * 1.5); bloodPool(p.x + ux * 0.3, p.z + uz * 0.3, R2(0.4, 0.55)); meatSpray(p.x, 0.3, p.z, 2, 0.8, ux * 1.5, uz * 1.5); }
+  } else if (cause === 'knock') {
+    if (g) { bloodMist(p.x, 0.25, p.z, 2, 0.8, ux, uz); bloodPool(p.x + ux * 0.6, p.z + uz * 0.6, R2(0.3, 0.45)); }
+    else dust(p);
+  } else if (cause === 'buried') {   // 殘骸 / 建築壓到：看不到人，只有血滲出來
+    p.gone = true;
+    if (g) bloodPool(p.x, p.z, R2(0.5, 0.8)); else dust(p);
+  }
 }
+const R2 = (a, b) => a + Math.random() * (b - a);
+function dust(p) { spawnPuff({ x: p.x, y: 0.2, z: p.z, vy: 0.4, life: 0.9, s: 0.22, c0: 0x8a847a, c1: 0x5a5650, drag: 2 }); }
+// 炸開：k = 離爆炸中心多遠（0 = 正中間：只剩肉塊和血霧）
+function blowApart(p, ux, uz, s, k) {
+  if (!BAL.gore) { if (!p.dead) die(p, 'knock', ux * (3 + 3 * s), uz * (3 + 3 * s)); return; }
+  p.dead = true; p.gone = true;
+  const pw = 3 + 4 * s, up = 3 + 3 * s, y = 0.25;
+  const thr = (oy, sx, sy, sz, c, bleed) => gib({ x: p.x, y: oy, z: p.z, vx: ux * pw * R2(0.5, 1.2) + R2(-1.5, 1.5), vy: up * R2(0.6, 1.3), vz: uz * pw * R2(0.5, 1.2) + R2(-1.5, 1.5), sx, sy, sz, c, bleed, spin: 12 });
+  if (k > 0.35) {   // 殘肢：頭、身體、兩條腿
+    thr(0.47, 0.11, 0.11, 0.11, p.skin, 0.2);
+    thr(0.32, 0.2, 0.2, 0.13, p.shirt, 0.3);
+    thr(0.11, 0.07, 0.22, 0.1, p.pants, 0.22);
+    if (rnd() < 0.7) thr(0.11, 0.07, 0.22, 0.1, p.pants, 0.22);
+  }
+  meatSpray(p.x, y, p.z, 9 + Math.round(6 * s), 2 + 2 * s, ux * pw * 0.4, uz * pw * 0.4);
+  bloodMist(p.x, y, p.z, 8, 1.6 + s, ux * 1.5, uz * 1.5);
+  bloodPool(p.x, p.z, R2(0.5, 0.8));
+}
+// 流彈（weapons.js 每顆子彈每一步）：飛得夠低（人只有 0.55 高）、從人旁邊 0.15 格內經過 = 打到
+function shot(x, y, z, dx, dy, dz, len) {
+  if (!people.length) return;
+  for (const p of people) {
+    if (p.dead) continue;
+    const ox = p.x - x, oz = p.z - z, t = ox * dx + oz * dz;
+    if (t < 0 || t > len) continue;
+    if ((ox - dx * t) ** 2 + (oz - dz * t) ** 2 > 0.0225) continue;
+    if (y + dy * t > 0.6) continue;
+    die(p, 'shot', dx, dz);
+  }
+}
+SHOT.fn = shot;
 function burnCar(q, crushed) {
   q.dead = 1; q.v = 0;
   if (crushed) q.flat = 0.45;
@@ -132,10 +189,31 @@ function burnCar(q, crushed) {
   smoke(q.x, 0.4, q.z, 2, 0.8, 0x2c2c30);
 }
 
+// 屍體：倒下、被震飛的往外滑；被機體踩到壓扁（再噴一次）、被殘骸蓋住就不畫
+function corpseStep(p, dt, ms) {
+  const C = p.corpse;
+  if (C.f < 1) C.f = Math.min(1, C.f + dt * 3.2);
+  if (C.vx || C.vz) {
+    const nx = p.x + C.vx * dt, nz = p.z + C.vz * dt;
+    if (free(nx, nz)) { p.x = nx; p.z = nz; } else C.vx = C.vz = 0;
+    const k = Math.max(0, 1 - dt * 5); C.vx *= k; C.vz *= k;
+    if (Math.abs(C.vx) + Math.abs(C.vz) < 0.05) C.vx = C.vz = 0;
+  }
+  if (!free(p.x, p.z)) { p.gone = true; return; }
+  if (C.squashed) return;
+  for (const m of ms) if (Math.hypot(p.x - m.x, p.z - m.z) < m.r * CIV.mechR) {
+    C.squashed = true; C.flat = 0.25; C.f = 1;
+    if (BAL.gore) { bloodPool(p.x, p.z, R2(0.45, 0.6)); meatSpray(p.x, 0.06, p.z, 4, 1.1); }
+    break;
+  }
+}
+
 let lastT = 0;
 // 每幀（main.js）
 export function updateCivilians(dt, mechs, now) {
-  if (HEADLESS || !meshes || (!people.length && !cars.length)) return;
+  if (HEADLESS || !meshes) return;
+  updateGore(dt);
+  if (!people.length && !cars.length) return;
   peopleF.step(1.2, now); carF.step(0.8, now);
   // 機體：太靠近 = 踩到；附近的開始跑
   const ms = mechs.filter(m => m.alive && !m.drop && !m.fly && (m.flyH ?? 0) < 0.3);
@@ -143,12 +221,12 @@ export function updateCivilians(dt, mechs, now) {
   const buckets = new Map();
   for (const p of people) if (!p.dead && !p.out) { const k = tileR(p.z) * W + tileC(p.x); (buckets.get(k) ?? buckets.set(k, []).get(k)).push(p); }
   for (const p of people) {
-    if (p.dead) continue;
-    if (!free(p.x, p.z)) { killP(p); continue; }   // 殘骸 / 建築壓到那格
+    if (p.dead) { if (p.corpse && !p.gone) corpseStep(p, dt, ms); continue; }
+    if (!free(p.x, p.z)) { die(p, 'buried'); continue; }   // 殘骸 / 建築壓到那格
     let fx = 0, fz = 0, scared = 0;
     for (const m of ms) {
       const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
-      if (d < m.r * CIV.mechR) { killP(p, m.vx * 0.2, m.vz * 0.2); sfx.crunch?.({ x: p.x, z: p.z }); break; }
+      if (d < m.r * CIV.mechR) { die(p, 'crush', m.vx + dx, m.vz + dz); sfx.crunch?.({ x: p.x, z: p.z }); break; }
       if (d < CIV.fear) { scared = 1; const k = (CIV.fear - d) / CIV.fear * 1.6 / (d || 1); fx += dx * k; fz += dz * k; }
     }
     if (p.dead) continue;
@@ -156,7 +234,7 @@ export function updateCivilians(dt, mechs, now) {
     if ((p.wait -= dt) > 0) { p.vx *= 0.8; p.vz *= 0.8; continue; }
     if (p.out) {   // 出了出口：順著路往外走，時間到就消失
       p.out += dt; fx = p.ex; fz = p.ez;
-      if (p.out > CIV.leaveT) { p.dead = true; continue; }
+      if (p.out > CIV.leaveT) { p.dead = true; p.gone = true; continue; }
     } else {
       const e = exitNear(p.x, p.z);
       if (e) { p.out = 0.001; p.ex = e.dx; p.ez = e.dz; }
@@ -223,7 +301,7 @@ export function updateCivilians(dt, mechs, now) {
   // 整理：消失的人拿掉（死掉的車留著當焦黑車殼，出了出口的車拿掉）
   if (now - lastT > 2) {
     lastT = now;
-    for (let i = people.length - 1; i >= 0; i--) if (people[i].dead) people.splice(i, 1);
+    for (let i = people.length - 1; i >= 0; i--) if (people[i].gone) people.splice(i, 1);
     for (let i = cars.length - 1; i >= 0; i--) if (cars[i].dead === 2) cars.splice(i, 1);
   }
   draw();
@@ -235,11 +313,29 @@ function setI(mesh, i, x, y, z, yaw, pitch, sy, hex) {
   mesh.setMatrixAt(i, M4);
   col.setHex(hex); mesh.instanceColor.setXYZ(i, col.r, col.g, col.b);
 }
+// 屍體：整個人繞著腳底往 fy 倒下（f：0 站著 → 1 躺平），壓扁 = 世界座標的 y 縮小
+const QF = new THREE.Quaternion(), QY = new THREE.Quaternion(), AXF = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0), OFF = new THREE.Vector3(), FLAT = new THREE.Matrix4();
+function drawCorpse(p, n) {
+  const C = p.corpse, f = C.f * C.f * (3 - 2 * C.f), sx = Math.sin(C.fy), sz = Math.cos(C.fy);
+  QF.setFromAxisAngle(AXF.set(sz, 0, -sx), f * Math.PI / 2 * 0.97);
+  QY.setFromAxisAngle(UPV, p.yaw);
+  Q.copy(QF).multiply(QY);
+  FLAT.makeScale(1, C.flat, 1);
+  const lift = 0.065 * f;
+  const put = (mesh, oy, hex) => {
+    OFF.set(0, oy, 0).applyQuaternion(QF);
+    M4.compose(P3.set(p.x + OFF.x, OFF.y + lift, p.z + OFF.z), Q, S3.set(1, 1, 1)).premultiply(FLAT);
+    mesh.setMatrixAt(n, M4);
+    col.setHex(hex); mesh.instanceColor.setXYZ(n, col.r, col.g, col.b);
+  };
+  put(meshes.legs, 0, p.pants); put(meshes.body, 0.21, p.shirt); put(meshes.head, 0.43, p.skin);
+}
 function draw() {
   const { legs, body, head, car, cab } = meshes;
   let n = 0;
   for (const p of people) {
-    if (p.dead) continue;
+    if (p.gone) continue;
+    if (p.dead) { if (p.corpse) { drawCorpse(p, n); n++; } continue; }
     const v = Math.hypot(p.vx, p.vz), run = Math.min(1, v / 1.2), bob = Math.abs(Math.sin(p.ph)) * 0.05 * run, lean = 0.3 * run;
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
     setI(legs, n, p.x, bob * 0.5, p.z, p.yaw, 0, 1 - 0.15 * run * Math.abs(Math.cos(p.ph)), p.pants);
@@ -259,5 +355,5 @@ function draw() {
   for (const m of [car, cab]) { m.count = k; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
 }
 
-export const civInfo = () => ({ people: people.filter(p => !p.dead).length, out: people.filter(p => p.out && !p.dead).length, cars: cars.filter(q => !q.dead).length, carsDead: cars.filter(q => q.dead === 1).length, fieldBuilds: peopleF.builds + carF.builds, ready: !!peopleF.ready && !!carF.ready });
+export const civInfo = () => ({ corpses: people.filter(p => p.dead && !p.gone).length, people: people.filter(p => !p.dead).length, out: people.filter(p => p.out && !p.dead).length, cars: cars.filter(q => !q.dead).length, carsDead: cars.filter(q => q.dead === 1).length, fieldBuilds: peopleF.builds + carF.builds, ready: !!peopleF.ready && !!carF.ready });
 export const civDebug = () => ({ people, cars, peopleF, carF });   // 測試用
