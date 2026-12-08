@@ -23,7 +23,7 @@ import { ARMS, armorOf, gunSlot, limbOf, skinOf, wpnPart, BAL, CORES, EFFECT, HE
 import { buildMechModel } from './model.js';
 import { CHIPS, DEVICES, hasChip } from './tech.js';
 import { isWreck, startDying, startWreck } from './wreck.js';
-import { damageBuilding } from './buildings.js';
+import { coverTilesNear, damageBuilding, hitCoverTile } from './buildings.js';
 import { burnLegK, clearStatus, corrodeK, hasStatus, reduceStatus, setStatusHooks } from './status.js';
 import { CL, att, log, srcOf } from './combatlog.js';
 
@@ -437,6 +437,7 @@ export function driveMech(m, dt, mx, mz, aimYaw) {
   const dashing = m.charge?.phase === 'dash';
   if (dashing) lanceHit(m);
   else if (m.charge?.phase === 'thrust') { const f = facing(m); Object.assign(m.charge, { dx: f.x, dz: f.z, v: Math.max(0, m.vx * f.x + m.vz * f.z) }); lanceHit(m); }
+  if (!m.grunt && !m.fly) plowWrecks(m, dt);
   const hit = collideBlocks(m, m.r, 0, !!m.fly, m.over ?? 0);
   // 騎槍衝刺撞牆 / 建築：撞敵機會給的那一下，全部吃在拿騎槍的那隻手上
   if (dashing && m.charge && hit.hit > 2) {
@@ -505,6 +506,20 @@ function lanceHit(m) {
   }
 }
 
+// 殘骸掩體擋不住王牌機（2026-12-08，非雜魚、不會飛的）：往殘骸格推過去 → 噴射 / 滑行 / 跑得比 STICK_SPEED 快就直接撞掉那格、稍微減速；
+//   慢慢走過去就每秒磨掉 WRECK_PUSH 耐久（一台車的殘骸一秒內推開）；雜魚機照舊被擋（殘骸還是它們的掩體）
+const WRECK_PUSH = 220;
+function plowWrecks(m, dt) {
+  const v = Math.hypot(m.vx, m.vz);
+  if (v < 0.4) return;
+  for (const q of coverTilesNear(m.x, m.z, m.r + 0.15)) {
+    const ox = q.cx - m.x, oz = q.cz - m.z, ol = Math.hypot(ox, oz) || 1, vin = (m.vx * ox + m.vz * oz) / ol;
+    if (vin < 0.3) continue;   // 沒有往那格走
+    const fast = m.boostT > 0 || m.glide || m.sliding || vin > STICK_SPEED;
+    if (fast) { hitCoverTile(q.t, 1e4, ox / ol, oz / ol); m.vx *= 0.88; m.vz *= 0.88; sfx.crash(); if (m.isPlayer) addTrauma(0.2); }
+    else hitCoverTile(q.t, WRECK_PUSH * dt, ox / ol, oz / ol);
+  }
+}
 // 卡住：撞得越重卡越久；畫面上機體陷進去一點、震一下
 export function stick(m, speed, nx, nz) {
   const t = Math.min(0.7, 0.08 + (speed - STICK_SPEED) * 0.035);

@@ -765,6 +765,19 @@ export function removeCover(C, quiet = false) {
 }
 function clearCovers() { for (const C of [...covers]) removeCover(C); }
 const CHAR_HEX = [0x2c2622, 0x3a322c, 0x1e1a18];
+// 殘骸掩體：(x, z) 半徑 rad 內還在的殘骸格（機體推過去、光束劍劈；2026-12-08）
+export function coverTilesNear(x, z, rad) {
+  const out = [], c0 = tileC(x), r0 = tileR(z), n = Math.ceil(rad) + 1;
+  for (let r = r0 - n; r <= r0 + n; r++) for (let c = c0 - n; c <= c0 + n; c++) {
+    const t = tiles.get(key(c, r));
+    if (!t || !t.cover || t.down) continue;
+    const cx = toWorldX(c), cz = toWorldZ(r), px = Math.max(cx - 0.5, Math.min(x, cx + 0.5)), pz = Math.max(cz - 0.5, Math.min(z, cz + 0.5));
+    const d = Math.hypot(px - x, pz - z);
+    if (d <= rad) out.push({ t, cx, cz, d });
+  }
+  return out;
+}
+export const hitCoverTile = (t, dmg, dx, dz) => !t.down && hitCover(t, toWorldX(t.c), t.top * 0.6, toWorldZ(t.r), dmg, dx, dz, 0);
 function hitCover(t, x, y, z, dmg, dx, dz, splash) {
   const C = t.cover;
   t.hp -= dmg * (splash > 0 ? 1.4 : 1);

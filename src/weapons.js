@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { G, GFX, HEADLESS, UNIT_BOX, VOID, addMat, addTrauma, angleDiff, scene } from './core.js';
 import { ARM_AIM, armFacing, armState, stepArm } from './armaim.js';
 import { isBlock, rayBlock, tileAt, tileC, tileR, wallFace } from './arena.js';
-import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './buildings.js';
+import { blastBuildings, buildingTop, coverTilesNear, damageBuilding, hitCoverTile, isBuilding } from './buildings.js';
 import { HIT, activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
 import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx, SHOT } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
@@ -545,6 +545,14 @@ function updateSwing(m, dt) {
       sparks(o.x - nx * o.r, 1.2, o.z - nz * o.r, 0x60e0ff, 14, nx, nz);
       sfx.saberHit();
       addTrauma(0.3);
+    }
+    // 劈開扇形內的殘骸掩體（每一刀每格一次）
+    for (const q of coverTilesNear(m.x, m.z, d.reach)) {
+      if (s.done.has(q.t)) continue;
+      const ox = q.cx - m.x, oz = q.cz - m.z, dist = Math.hypot(ox, oz) || 1;
+      if (Math.abs(Math.atan2(Math.sin(Math.atan2(ox, oz) - base), Math.cos(Math.atan2(ox, oz) - base))) > d.arc / 2 + 0.3) continue;
+      s.done.add(q.t);
+      hitCoverTile(q.t, d.dmg * 2, ox / dist, oz / dist);
     }
     // 劈掉扇形內的子彈
     for (let i = shots.length - 1; i >= 0; i--) {
