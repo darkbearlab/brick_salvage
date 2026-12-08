@@ -25,6 +25,44 @@ const PAD = 0.05;                    // 子彈有粗細：每個方塊往外多�
 const MID_S = 0.45;                  // 上下散布的標準差 = 軀幹高度 × 0.45（標準雙足：腳 15%、軀幹 / 手臂 73%、頭 11%）
 
 export const hasBoxes = m => !m.bug && !m.swarm && !m.quad;
+// ---------- 反重力砲艦（2026-12-08，ai.js setupShip）----------
+// m.ship.boxes：[{ p: 'torso' | 'pod0'…, a: [x, y, z], b: [x, y, z] }]，上半身（torsoG）的本地座標、還沒乘體型、y 從髖關節算
+// 世界 → 本地：照 mech.js toWorld 反過來（上半身跟著 torsoYaw）
+function shipLocal(m, x, y, z) {
+  const s = Math.sin(m.torsoYaw), c = Math.cos(m.torsoYaw), k = m.k ?? 1, X = (x - m.x) / k, Z = (z - m.z) / k;
+  return [X * c - Z * s, (y - (m.flyH ?? 0)) / k - m.model.hipY, X * s + Z * c];
+}
+const shipBoxes = m => m.ship.boxes.filter(B => B.p === 'torso' || !m.ship.pods[+B.p.slice(3)].dead);
+// 子彈：(ox, oy, oz) 出發，水平方向 (dx, dz)、每水平一格升 dy，t 在 [t0, t1] 之間打到哪一塊（最近的）
+export function shipRay(m, ox, oy, oz, dx, dy, dz, t0, t1, pad = 0.04) {
+  const s = Math.sin(m.torsoYaw), c = Math.cos(m.torsoYaw), k = m.k ?? 1;
+  const o = shipLocal(m, ox, oy, oz), d = [(dx * c - dz * s) / k, dy / k, (dx * s + dz * c) / k];
+  let best = null;
+  for (const B of shipBoxes(m)) {
+    let lo = t0, hi = t1;
+    for (let i = 0; i < 3 && lo <= hi; i++) {
+      const a = B.a[i] - pad, b = B.b[i] + pad;
+      if (Math.abs(d[i]) < 1e-9) { if (o[i] < a || o[i] > b) hi = -Infinity; continue; }
+      let u = (a - o[i]) / d[i], v = (b - o[i]) / d[i];
+      if (u > v) [u, v] = [v, u];
+      lo = Math.max(lo, u); hi = Math.min(hi, v);
+    }
+    if (lo <= hi && (!best || lo < best.t)) best = { t: lo, part: B.p };
+  }
+  return best;
+}
+// 打在 (x, y, z) 附近（飛彈、爆風）：最近的那一塊；離單元比離船身近才算單元
+export function shipPartAt(m, x, y, z, reach = 0.6) {
+  const q = shipLocal(m, x, y, z), k = m.k ?? 1;
+  let best = 'torso', bd = Infinity;
+  for (const B of shipBoxes(m)) {
+    let d2 = 0;
+    for (let i = 0; i < 3; i++) { const e = Math.max(B.a[i] - q[i], 0, q[i] - B.b[i]); d2 += e * e; }
+    const d = Math.sqrt(d2) - (B.p === 'torso' ? 0 : 0.05);
+    if (d < bd) { bd = d; best = B.p; }
+  }
+  return bd * k <= reach ? best : 'torso';
+}
 export const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(Math.PI * 2 * Math.random());
 
 // 一台機體的方塊：{ legs: [...], torso: [...] }，每塊 { p: 部位, a: 最小角, b: 最大角 }（公尺、還沒乘體型；y 從腳底算）
@@ -163,6 +201,7 @@ export function rayParts(m, x, y, z, dx, dy, dz, t0, t1, pad = PAD) {
 const DEF = { at: 'mid', s: 1 };
 export function aimHeight(m, prof = DEF, g = 0) {
   const k = m.k ?? 1, base = m.flyH ?? 0;
+  if (m.ship) return base + (m.model.hipY + m.ship.aimY) * k;   // 反重力砲艦：瞄船身和下排單元之間
   if (!hasBoxes(m)) return base + (m.quad ? m.model.hipY * k + 0.15 : m.swarm || m.bug ? 0.4 * k : 1);
   const B = boxesOf(m), at = prof.at ?? 'mid', H = B.hi - B.lo;
   const [c, s] = at === 'low' ? [B.lo * 0.5, B.lo * 0.4] : at === 'high' ? [(B.hi + B.top) / 2, H * 0.3] : [(B.lo + B.hi) / 2, H * MID_S];

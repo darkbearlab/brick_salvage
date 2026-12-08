@@ -558,6 +558,21 @@ function pickPart(m, dir, right) {
 export const impulseK = m => !BAL.massImpulse || !m.spec?.total ? 1 : Math.max(0.6, Math.min(1.4, 30 / (m.spec.mass ?? m.spec.total) * (m.spec.legs.type === 'hover' ? 1.3 : 1)));
 const lanceMassK = m => BAL.massImpulse ? Math.max(0.7, Math.min(1.4, (m.spec.mass ?? m.spec.total) / 30)) : 1;   // 騎槍：重的撞起來痛，撞牆也痛
 // struck：照模型判定打中的部位（BAL.geoHit）；跟 forced 不一樣，軀幹的方向倍率、弱點標定、核心都照算。沒給就從攻擊方向抽一條射線
+function podHit(m, i, dmg, dx, dz, kb, type) {
+  const S = m.ship, P = S.pods[i];
+  if (!P || P.dead) return null;
+  const eff = EFFECT[type][S.podArmor] ?? 1, take = dmg * eff;
+  P.hp -= take; P.flash = 0.07;
+  m.vx += dx * kb * 0.5; m.vz += dz * kb * 0.5;
+  if (CL.on) log('hit', { tgt: m.id, ...srcOf(), part: 'pod' + i, raw: Math.round(dmg), eff, amt: Math.round(take) });
+  if (P.hp <= 0) {
+    P.dead = true; S.lost++;
+    if (CL.on) log('break', { tgt: m.id, part: 'pod' + i, ...srcOf() });
+    S.onPodDown?.(m, i);
+    if (S.lost >= S.sinkAt) { S.sunk = true; hitMech(m, 1e9, dx, dz, 0, 'kinetic', 'torso'); }   // 撐不住了：整艘墜毀（擊殺算打掉最後一個單元的人）
+  }
+  return { part: 'pod' + i, eff };
+}
 export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null, power = dmg, splash = false, struck = null) {
   kb *= impulseK(m);
   if (!m.alive || m.hpLock || G.combatLock) return null;   // combatLock：戰鬥結束（main.js），誰都不再受傷
@@ -567,6 +582,8 @@ export function hitMech(m, dmg, dx, dz, kb = 0, type = 'kinetic', forced = null,
   if (dmg > 0 && !m.fly && !m.flyH && !m.swarm && G.now - (m.dustHitT ?? -9) > 0.12) { m.dustHitT = G.now; const l = Math.hypot(dx, dz) || 1, k = m.k ?? 1; groundDust(m.x, m.z, splash ? 6 : 3, (splash ? 1.2 : 0.8) * k, dx / l, dz / l); }   // 被打中：腳邊的土被震起來、往被推的方向吹（只有畫面）
   // 蟲群：單發攻擊一次最多打掉一隻；爆風打到一大片
   if (m.swarm) dmg = splash ? dmg * 1.8 : Math.min(dmg, m.swarm.per);
+  // 反重力砲艦：打在反重力單元上（struck = 'pod3'…，weapons.js 照命中點算）→ 單元自己的耐久；壞掉 sinkAt 個以上整艘墜毀
+  if (m.ship && struck && struck.startsWith('pod')) return podHit(m, +struck.slice(3), dmg, dx, dz, kb, type);
   // 護盾發生器：正面 ±70° 的子彈 / 光束整個擋下（爆風擋不住）
   if (m.eshield && G.now < m.eshield.until && !splash) {
     const f = facing(m);

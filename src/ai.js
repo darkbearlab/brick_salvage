@@ -106,7 +106,7 @@ export function spawnEnemy(player, preset, at = null, opts = {}) {
   if (opts.grunt && !P.bomber) e.spec.vmax *= AI_TUNE.gruntSpeedK;
   if (P.fly) { e.fly = true; e.flyH = 1.3; }
   if (P.quad) setupQuad(e);
-  if (P.heli) { e.over = P.over ?? HELI.over; e.flyH = HELI.low; setupHeli(e); }
+  if (P.ship) { e.over = P.over ?? HELI.over; e.flyH = HELI.low; setupShip(e); }
   if (P.bomber) e.bomber = { fuse: -1, beep: 0 };
   if (P.charger) e.charger = { state: 'idle', t: 0, cd: 1.5 + Math.random() * 2 };
   if (P.swarm) setupSwarm(e, P.swarm);
@@ -233,7 +233,6 @@ export function updateEnemy(e, dt, player) {
   if (e.swarm) updateSwarmFx(e, dt);
   if (e.bug) updateBug(e, dt);
   if (e.quad) for (const [i, r] of e.quad.rotors.entries()) r.rotation.y += dt * (i % 2 ? 38 : -38);
-  if (e.quad?.tail) e.quad.tail.rotation.x += dt * 60;
   if (e.over && !e.drop) updateOver(e, dt);
   if (e.drop) { if (updateDrop(e, dt, player)) return; }
   if (e.enter) { if (updateEnter(e, dt)) return; }
@@ -1383,7 +1382,7 @@ function approachYaw(a, b, step) {
 // 機體模型藏起來，在上半身那裡換成：扁平機身 + 四支斜臂 + 四個旋翼（半透明圓盤，一直轉）；武器掛在機身下面（槍口也移到那裡）
 const QUAD_BODY = HEADLESS ? null : new THREE.BoxGeometry(0.72, 0.2, 0.8), QUAD_ARM = HEADLESS ? null : new THREE.BoxGeometry(0.1, 0.08, 0.95), QUAD_HUB = HEADLESS ? null : new THREE.BoxGeometry(0.16, 0.14, 0.16);
 const QUAD_ROTOR = HEADLESS ? null : new THREE.CylinderGeometry(0.36, 0.36, 0.02, 18), QUAD_GUN = HEADLESS ? null : new THREE.BoxGeometry(0.1, 0.1, 0.55), QUAD_POD = HEADLESS ? null : new THREE.BoxGeometry(0.22, 0.16, 0.36);
-// ---------- 重型武裝直升機（2026-12-08）----------
+// ---------- 反重力砲艦（2026-12-08，原本是重型武裝直升機）----------
 // 規則還是平面的：只有移動能飛越屋頂不高過 over 的建築（arena.js collideBlocks）；高度跟著底下的屋頂爬升、到街道上空降回 low
 //   飛在屋頂上方（e.overRoof）= 轉場中，不開火（ai.js canShoot）→ 躲在建築後面照樣安全，只是它會翻過街區從別的方向出現
 //   看不到玩家時：直線飛得過去就直線（overClear），被高樓 / 岩壁擋住才用飛行流場
@@ -1396,47 +1395,79 @@ function updateOver(e, dt) {
     const h = roofAt(e.x + ox, e.z + oz);
     if (h > 0 && h <= e.over) top = Math.max(top, h);
   }
-  const want = Math.max(HELI.low, top + HELI.clear - bottom), d = want - e.flyH;
+  const sag = (e.ship?.lost ?? 0) * SHIP.sag, want = Math.max(HELI.low - sag, top + HELI.clear - bottom), d = want - e.flyH;
   e.flyH += d > 0 ? Math.min(d, HELI.climb * dt) : Math.max(d, -HELI.sink * dt);
   e.overRoof = roofAt(e.x, e.z) > 0;
+  if (e.ship) updateShipFx(e, dt);
 }
 const overClear = (e, t) => { const dx = t.x - e.x, dz = t.z - e.z, d = Math.hypot(dx, dz) || 1; return rayBlock(e.x, e.z, dx / d, dz / d, d, e.over + 0.1) >= d - 0.5; };
-// 外型：機身 + 座艙 + 尾桁 + 主旋翼 / 尾旋翼 + 短翼（左右掛火箭莢艙、飛彈架）+ 機鼻機砲；機體本身藏起來（命中判定照舊用它）
-const heliMuzzles = () => ({ armR: [0, 0.25, 1.1], backL: [0.62, 0.28, 0.55], backR: [-0.62, 0.28, 0.55] });   // 機體模型往上移了 0.45（q.position.y）
-function setupHeli(e) {
+// 反重力單元：船身下面四個（四角）、上面兩個（船尾兩側的支架上）；hp 每個的耐久、sinkAt 壞幾個就墜毀、podArmor 單元的裝甲
+//   aimY：電腦 / 自動瞄準瞄的高度（上半身本地座標）—— 船身和下排單元之間 → 直射武器從側面常常先打到靠近的下排單元
+//   sag：每壞一個單元，飛行高度掉多少；slow：每壞一個走路極速 ×；tilt：往壞掉那一邊傾斜多少（弧度）
+export const SHIP = { hp: 70, sinkAt: 3, podArmor: 'composite', aimY: 0.7, sag: 0.18, slow: 0.85, tilt: 0.12 };
+const SHIP_Y = 0.55;   // 整艘船在上半身裡往上移多少（下排單元的底 ≈ 上半身原點）
+const POD = [0.34, 0.26, 0.34];
+const POD_AT = [[0.6, 0.06, 0.8], [-0.6, 0.06, 0.8], [0.6, 0.06, -0.8], [-0.6, 0.06, -0.8], [0.62, 0.95, -0.7], [-0.62, 0.95, -0.7]];
+// 命中用的方塊（跟下面畫的一樣，上半身本地座標、還沒乘體型）：[中心 x, y, z, 寬, 高, 深]
+const SHIP_BOXES = [[0, 0.45, 0, 0.9, 0.4, 2.2], [0, 0.42, 1.25, 0.6, 0.3, 0.4], [0, 0.82, -0.35, 0.4, 0.35, 0.5], [0, 0.74, 0.55, 0.36, 0.18, 0.36]];
+const boxOf = (p, [x, y, z, w, h, d]) => ({ p, a: [x - w / 2, y - h / 2 + SHIP_Y, z - d / 2], b: [x + w / 2, y + h / 2 + SHIP_Y, z + d / 2] });
+const shipMuzzles = () => ({ armR: [0, 0.74 + SHIP_Y, 1.0], backL: [0.58, 0.45 + SHIP_Y, 0.65], backR: [-0.58, 0.45 + SHIP_Y, 0.65] });
+function setupShip(e) {
   const M = e.model;
   for (const k in e.parts) e.parts[k].g.visible = false;
-  if (HEADLESS) { Object.assign(M.muzzles, heliMuzzles()); e.quad = { g: VOID, rotors: [] }; return; }
-  const L = c => new THREE.MeshLambertMaterial({ color: c }), dark = L(0x3d4238), acc = L(e.colors.accent), metal = L(0x8a8e98), black = L(0x1c1e20);
-  const box = (w, h, d, mat, x, y, z, p = q) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(x, y, z); p.add(o); return o; };
+  e.ship = { boxes: [...SHIP_BOXES.map(b => boxOf('torso', b)), ...POD_AT.map((p, i) => boxOf('pod' + i, [...p, ...POD]))],
+    pods: POD_AT.map(at => ({ at, hp: SHIP.hp, max: SHIP.hp, dead: false, flash: 0, g: null, glow: null, smokeT: 0 })),
+    lost: 0, sinkAt: SHIP.sinkAt, podArmor: SHIP.podArmor, aimY: SHIP.aimY, onPodDown: podDown, tilt: { x: 0, z: 0 }, vmax0: e.spec.vmax };
+  Object.assign(M.muzzles, shipMuzzles());
+  if (HEADLESS) { e.quad = { g: VOID, rotors: [] }; return; }
+  const L = c => new THREE.MeshLambertMaterial({ color: c }), dark = L(0x40443e), acc = L(e.colors.accent), metal = L(0x8a8e98), black = L(0x1c1e20);
   const q = new THREE.Group();
-  box(0.56, 0.5, 1.3, dark, 0, 0.1, 0);                 // 機身
-  box(0.4, 0.3, 0.5, dark, 0, 0.05, 0.75);              // 機鼻
-  box(0.36, 0.2, 0.44, L(0x24303a), 0, 0.27, 0.55);     // 座艙（深色玻璃）
-  box(0.3, 0.05, 0.04, EYE_MAT, 0, 0.12, 1.0);          // 機鼻的紅色感測燈
-  box(0.58, 0.1, 0.9, acc, 0, 0.36, -0.05);             // 背上的派系色
-  box(0.3, 0.22, 0.5, metal, 0, 0.45, -0.1);            // 引擎
-  box(0.16, 0.16, 1.3, dark, 0, 0.2, -1.2);             // 尾桁
-  box(0.06, 0.5, 0.3, dark, 0, 0.45, -1.8);             // 垂直尾翼
-  box(0.6, 0.04, 0.18, dark, 0, 0.25, -1.55);           // 水平尾翼
-  box(1.3, 0.06, 0.3, dark, 0, -0.05, 0.25);            // 短翼
-  for (const s of [1, -1]) {
-    box(0.22, 0.2, 0.55, s > 0 ? black : metal, s * 0.62, -0.17, 0.25);   // 左：火箭莢艙、右：飛彈架
-    box(0.05, 0.05, 1.1, black, s * 0.3, -0.42, 0.05);                    // 滑橇
-    box(0.05, 0.16, 0.05, black, s * 0.3, -0.32, 0.35); box(0.05, 0.16, 0.05, black, s * 0.3, -0.32, -0.25);
+  const box = (w, h, d, mat, x, y, z, p = q) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); o.position.set(x, y, z); p.add(o); return o; };
+  box(0.9, 0.4, 2.2, dark, 0, 0.45, 0);                 // 船身
+  box(0.6, 0.3, 0.4, dark, 0, 0.42, 1.25);              // 船首
+  box(0.92, 0.08, 1.6, acc, 0, 0.66, -0.1);             // 甲板的派系色
+  box(0.4, 0.35, 0.5, dark, 0, 0.82, -0.35);            // 艦橋
+  box(0.3, 0.05, 0.04, EYE_MAT, 0, 0.9, -0.09);         // 艦橋的紅色窗
+  box(0.06, 0.3, 0.06, metal, 0, 1.12, -0.45);          // 天線
+  box(0.36, 0.18, 0.36, metal, 0, 0.74, 0.55);          // 砲塔
+  box(0.08, 0.08, 0.5, black, 0, 0.74, 0.85);           // 砲管
+  box(0.2, 0.22, 0.6, black, 0.58, 0.45, 0.35);         // 左舷火箭莢艙
+  box(0.2, 0.22, 0.6, metal, -0.58, 0.45, 0.35);        // 右舷飛彈架
+  for (const s of [1, -1]) box(0.5, 0.06, 0.12, dark, s * 0.45, 0.95, -0.7);   // 上排單元的支架
+  const glowMat = () => addMat(0xff6040, 0.85);
+  for (const P of e.ship.pods) {
+    const [x, y, z] = P.at, up = y > 0.5;
+    const g = new THREE.Group(); g.position.set(x, y, z); q.add(g);
+    box(POD[0], POD[1], POD[2], dark, 0, 0, 0, g);
+    box(POD[0] + 0.06, 0.06, POD[2] + 0.06, metal, 0, up ? -0.1 : 0.1, 0, g);
+    const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.03, 16), glowMat()); glow.position.y = up ? 0.15 : -0.15; g.add(glow);
+    P.g = g; P.glow = glow;
   }
-  box(0.1, 0.1, 0.4, metal, 0, -0.2, 0.9);              // 機鼻機砲
-  const hub = box(0.1, 0.16, 0.1, metal, 0, 0.6, -0.1);
-  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.02, 28), addMat(0xd0d6e0, 0.18)); rotor.position.set(0, 0.7, -0.1); q.add(rotor);
-  for (const a of [0, Math.PI / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.02, 0.1), black); b.rotation.y = a; rotor.add(b); }
-  const tail = new THREE.Group(); tail.position.set(0.06, 0.45, -1.8); q.add(tail);
-  const td = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.02, 16), addMat(0xd0d6e0, 0.25)); td.rotation.z = Math.PI / 2; tail.add(td);
-  box(0.02, 0.5, 0.06, black, 0, 0, 0, tail);
   q.traverse(o => { if (o.isMesh && o.material.type === 'MeshLambertMaterial') o.castShadow = true; });
-  q.position.y = 0.45;
+  q.position.y = SHIP_Y;
   M.torsoG.add(q);
-  Object.assign(M.muzzles, heliMuzzles());
-  e.quad = { g: q, rotors: [rotor], tail };
+  e.quad = { g: q, rotors: [] };
+}
+// 單元被打掉：炸開、往下掉；船往那一邊歪、變慢、飛低一點
+function podDown(e, i) {
+  const S = e.ship, P = S.pods[i];
+  const w = toWorldPod(e, P.at);
+  explosion(w.x, w.y, w.z, 0.5); sparks(w.x, w.y, w.z, 0xffa040, 14, 0, 0); smoke(w.x, w.y, w.z, 6, 1.2, 0x55585f);
+  if (P.g) P.g.visible = false;
+  S.tilt.x += -P.at[2] / 0.8 * SHIP.tilt; S.tilt.z += P.at[0] / 0.6 * SHIP.tilt;
+  e.spec.vmax = S.vmax0 * SHIP.slow ** S.lost;
+}
+const toWorldPod = (e, [x, y, z]) => { const s = Math.sin(e.torsoYaw), c = Math.cos(e.torsoYaw), k = e.k ?? 1; return { x: e.x + (x * c + z * s) * k, y: (e.model.hipY + y + SHIP_Y) * k + (e.flyH ?? 0), z: e.z + (-x * s + z * c) * k }; };
+function updateShipFx(e, dt) {
+  const S = e.ship, T = G.now;
+  for (const P of S.pods) {
+    if (P.dead || !P.glow) continue;
+    const hurt = 1 - P.hp / P.max;
+    P.glow.material.opacity = 0.55 + 0.3 * Math.sin(T * (6 + hurt * 20) + P.at[0] * 3 + P.at[2]) * (hurt > 0.5 ? 1.6 : 1);
+    if (P.flash > 0) { P.flash -= dt; P.g.scale.setScalar(1.08); } else P.g.scale.setScalar(1);
+    if (hurt > 0.5 && (P.smokeT -= dt) <= 0) { P.smokeT = 0.25; const w = toWorldPod(e, P.at); smoke(w.x, w.y, w.z, 1, 0.5, 0x4a4c52); }
+  }
+  if (S.lost && e.quad?.g) { const g = e.quad.g; g.rotation.x += (S.tilt.x - g.rotation.x) * Math.min(1, dt * 2); g.rotation.z += (S.tilt.z - g.rotation.z) * Math.min(1, dt * 2); }
 }
 // 槍口換到機身下面（遊戲規則：無頭也要）
 const quadMuzzles = () => ({ armR: [-0.17, -0.03, 0.5], backL: [0.17, -0.02, 0.27] });

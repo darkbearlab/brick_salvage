@@ -25,7 +25,7 @@ import { blastBuildings, buildingTop, damageBuilding, isBuilding } from './build
 import { HIT, activeSlot, facing, hasModule, hitMech, impulseK, mechs, muzzleOf, slotBroken, slotLive, syncWear, updateReady, useEnergy } from './mech.js';
 import { RAMP, burnAt, casing, explosion, flame, groundDust, hitSparks, makeLaser, muzzleFlash, muzzleFx, rampOf, scorch, setLaser, smoke, wallMark, sparks, spawnGlow, spawnPuff, repairFx } from './fx.js';
 import { BAL, DMG_TYPES, SLOTS, WEAPONS, fcsOn } from './parts.js';
-import { aimHeight, boxesOf, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop } from './hitbox.js';
+import { aimHeight, boxesOf, gauss, hasBoxes, hitR, rayParts, samplePart, samplePartTop, shipPartAt, shipRay } from './hitbox.js';
 import { sfx } from './audio.js';
 import { feelKick } from './feel.js';
 import { chipDmgK, chipRateK, chipSpreadK, empOff } from './tech.js';
@@ -673,6 +673,7 @@ function updatePunch(m, dt) {
 // ---------- 命中 ----------
 // 火花依剋制關係：被裝甲擋下 = 藍白、剋制 = 更多更大
 function impact(s, o, nx, nz, dmg, forced, struck = null) {
+  if (o.ship && !struck && !forced) struck = shipPartAt(o, s.x, s.y, s.z);   // 飛彈打在砲艦上：看命中點離哪一塊最近
   const W = WEAPONS[s.wid]; HIT.pen = W?.pen ?? 0; HIT.veh = W?.vsVeh ?? 1;   // 只有直接命中帶穿甲 / 反戰車（parts.js ROLE_OF）
   const r = att(s.owner, s.wid, () => hitMech(o, dmg, nx, nz, s.kb, s.type, forced, s.power ?? dmg, false, struck));
   HIT.pen = 0; HIT.veh = 1;
@@ -700,7 +701,7 @@ function blast(s, x, y, z, direct) {
     if (dist > s.splash + o.r) continue;
     const fall = shell ? 1 - 0.5 * Math.max(0, dist - o.r) / s.splash : 1;   // 砲彈爆風越外圈越弱；飛彈維持原樣
     HIT.top = top && dist <= o.r + 0.3;   // 曲射彈 / 垂直飛彈落在車身上 → 載具吃頂部裝甲（mech.js HIT）；旁邊落地的照舊
-    att(s.owner, s.wid, () => hitMech(o, s.dmg * 0.4 * fall, dx / (dist || 1), dz / (dist || 1), shell ? 3 : 0.6, s.type, blastPart(s, o), (s.power ?? s.dmg) * 0.4 * fall, true));
+    att(s.owner, s.wid, () => hitMech(o, s.dmg * 0.4 * fall, dx / (dist || 1), dz / (dist || 1), shell ? 3 : 0.6, s.type, blastPart(s, o), (s.power ?? s.dmg) * 0.4 * fall, true, o.ship ? shipPartAt(o, x, y, z, s.splash) : null));   // 砲艦：爆風打在離爆心最近的那一塊
     HIT.top = false;
   }
 }
@@ -753,6 +754,13 @@ function stepBullet(s, i, dt) {
     if (!s.ghost && geo(m)) {
       const q = sweepParts(m, s, s.dx, dy, s.dz, t0, ht);
       if (q) { ht = q.t; hit = m; struck = q.part; }
+      continue;
+    }
+    if (m.ship) {   // 反重力砲艦：照船身和每個反重力單元的方塊（hitbox.js shipRay）
+      const ox = m.x - s.x, oz = m.z - s.z, t = ox * s.dx + oz * s.dz, R0 = m.r * 2.2;
+      if (t < t0 - R0 || t > ht + R0 || (ox - s.dx * t) ** 2 + (oz - s.dz * t) ** 2 > R0 * R0) continue;
+      const q = shipRay(m, s.x, s.y, s.z, s.dx, dy, s.dz, t0, ht);
+      if (q && q.t < ht) { ht = q.t; hit = m; struck = q.part; }
       continue;
     }
     const ox = m.x - s.x, oz = m.z - s.z, t = ox * s.dx + oz * s.dz;

@@ -166,9 +166,9 @@ function applyVehicles() {
   set(SQUADS, 'tanks', { name: '戰車小隊', faction: 'base', units: ['tank', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
   set(SQUADS, 'siege', { name: '攻城小隊', faction: 'base', units: ['skull', 'ifv', 'jeep'], themes: { city: 2, open: 2, plaza: 1 } });
   for (const [f, add] of [['mixed', 'tanks'], ['fire', 'siege']]) for (const t of [1, 2]) set(FORCES[f].pools, t, [...FORCES[f].pools[t], add]);
-  // 2026-12-08 重型武裝直升機（parts.js AIR_GRUNTS）：只從「武裝直升機」小隊出場，混合 / 火力部隊的第 3 階
-  set(GRUNTS_LOW, 'heli', AIR_GRUNTS.heli); set(GRUNT_WEIGHT, 'heli', 0);
-  set(SQUADS, 'air', { name: '武裝直升機', faction: 'base', units: ['heli', 'jeep', 'ifv'], themes: { city: 2, open: 2, plaza: 1 } });
+  // 2026-12-08 反重力砲艦（parts.js AIR_GRUNTS）：只從「反重力砲艦」小隊出場，混合 / 火力部隊的第 3 階
+  set(GRUNTS_LOW, 'grav', AIR_GRUNTS.grav); set(GRUNT_WEIGHT, 'grav', 0);
+  set(SQUADS, 'air', { name: '反重力砲艦', faction: 'base', units: ['grav', 'jeep', 'ifv'], themes: { city: 2, open: 2, plaza: 1 } });
   for (const f of ['mixed', 'fire']) set(FORCES[f].pools, 2, [...FORCES[f].pools[2], 'air']);
   // 本來就不是人型的機械（迫擊砲車、偵察無人機、旋停機、自爆機）：跟載具一樣脆、準度差 → 看到人型才需要謹慎
   // 目標戰的據點（指揮所、發電機、砲塔、目標）和運輸車：照舊血量 ×0.35（OBJ tgtHp / carHp / coreHp 是照這個調的）

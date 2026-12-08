@@ -356,10 +356,12 @@ export const HEAVY_GRUNTS = {
   tank: { name: '戰車', faction: 'base', head: 'dome', core: 'heavy', legs: 'tread', armL: null, armR: null, backL: null, backR: 'cannon', hp: 300, vehicle: true, gscale: 1.15, speedMul: 0.85, leadK: 0.5, turretTurn: 1.0, body: GRUNT_BODIES.tank },
   spotter: { name: '偵察無人機', faction: 'base', head: 'hunter', core: 'light', legs: 'hover', armL: null, armR: null, backL: null, backR: null, hp: 45, fly: true, quad: true, scout: true },
 };
-// 重型武裝直升機（2026-12-08，拼裝連戰：heavy.js applyVehicles 放進 GRUNTS_LOW 和「武裝直升機」小隊，只從小隊出場）
-//   heli：直升機外型 + 飛越矮樓（ai.js HELI：屋頂 over 以下的建築不擋移動，飛在屋頂上方不開火）；機鼻機砲、火箭莢艙、飛彈
+// 反重力砲艦（2026-12-08，拼裝連戰：heavy.js applyVehicles 放進 GRUNTS_LOW 和「反重力砲艦」小隊，只從小隊出場）
+//   ship：砲艦外型 + 飛越矮樓（ai.js HELI：屋頂 over 以下的建築不擋移動，飛在屋頂上方不開火）；砲塔機砲、火箭莢艙、飛彈
+//   上下六個反重力單元（ai.js SHIP）：各自有耐久，打掉 3 個就墜毀；也可以直接打爆船身（hp）
+//   turretTurn：整艘船跟著上半身轉，轉得慢（繞到側面打得到另一邊的單元）
 export const AIR_GRUNTS = {
-  heli: { name: '重型武裝直升機', faction: 'base', head: 'hunter', core: 'heavy', legs: 'hover', armL: null, armR: 'autocannon_v', backL: 'rocket_l', backR: 'missile_v', hp: 500, fly: true, heli: true, gscale: 1.6, speedMul: 0.9, want: 12 },
+  grav: { name: '反重力砲艦', faction: 'base', head: 'hunter', core: 'heavy', legs: 'hover', armL: null, armR: 'autocannon_v', backL: 'rocket_l', backR: 'missile_v', hp: 500, fly: true, ship: true, gscale: 1.6, speedMul: 0.9, want: 12, turretTurn: 0.9 },
 };
 // 戰鬥載具（2026-12-06，拼裝連戰：heavy.js applySwarm → applyVehicles 放進 GRUNTS_LOW、小隊裡的巡邏兵 / 機砲兵 / 射手換成這些）
 //   跟戰車一樣是 vehicle（裝甲照車身方向、側背打得斷履帶 / 輪子）；只有一把武器（heavy.js 換成射得比較慢的 _v 版）、準度差一點
