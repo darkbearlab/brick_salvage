@@ -200,6 +200,7 @@ export function rayParts(m, x, y, z, dx, dy, dz, t0, t1, pad = PAD) {
 // 武器打在這台身上的高度（世界座標）：g = 常態亂數（0 = 正中間）
 const DEF = { at: 'mid', s: 1 };
 export function aimHeight(m, prof = DEF, g = 0) {
+  if (m.aimY != null) return m.aimY + g * 0.08;   // 步兵小隊的代理點（infantry.js）：瞄地上
   const k = m.k ?? 1, base = m.flyH ?? 0;
   if (m.ship) return base + (m.model.hipY + m.ship.aimY) * k;   // 反重力砲艦：瞄船身和下排單元之間
   if (!hasBoxes(m)) return base + (m.quad ? m.model.hipY * k + 0.15 : m.swarm || m.bug ? 0.4 * k : 1);

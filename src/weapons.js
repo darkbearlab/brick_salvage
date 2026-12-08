@@ -144,9 +144,11 @@ function leadPoint(a, m, d) {
   return P;
 }
 // 正前方那條線上的目標和距離（上面說的挑法）
+// extraTargets：不是機體但可以當目標的（步兵小隊的代理點，infantry.js）：有 x / z / r / team / alive、aimY（瞄的高度）
+export const extraTargets = [];
 function frontTarget(m, f, aim) {
   let o = null, best = Infinity, D = 0, near = false;
-  for (const e of mechs) {
+  for (const e of extraTargets.length ? [...mechs, ...extraTargets] : mechs) {
     if (e === m || !e.alive || e.drop || e.team === m.team || e.team === 'none') continue;
     const ox = e.x - m.x, oz = e.z - m.z, t = ox * f.x + oz * f.z, lat = Math.abs(ox * f.z - oz * f.x);
     if (t < 0.5 || t > 45) continue;
@@ -794,7 +796,7 @@ function stepBullet(s, i, dt) {
     return;
   }
   if (s.trail) for (let k = 0; k < 3; k++) spawnPuff({ x: s.x + s.dx * ht * k / 3, y: s.y, z: s.z + s.dz * ht * k / 3, life: 0.35, s: 0.07, c0: 0xc8c8c8, c1: 0x6a6a6a, drag: 0 });
-  if (SHOT.fn && !HEADLESS && Math.min(s.y, s.y + dy * Math.min(wall, ht)) < 0.6) SHOT.fn(s.x, s.y, s.z, s.dx, dy, s.dz, Math.min(wall, ht));   // 流彈打到路人（civilians.js）
+  if (SHOT.list.length && !HEADLESS && Math.min(s.y, s.y + dy * Math.min(wall, ht)) < 0.6) for (const f of SHOT.list) f(s.x, s.y, s.z, s.dx, dy, s.dz, Math.min(wall, ht));   // 流彈打到路人（civilians.js）、步兵（infantry.js）
   if (wall < ht) {
     s.x += s.dx * wall; s.z += s.dz * wall; s.y = wallY(s.x, s.y + dy * wall, s.z, s.dx, s.dz);
     hitSparks(s.x, s.y, s.z, -s.dx, -s.dz, s.heavy ? 1.6 : 0.6);

@@ -15,7 +15,7 @@ import { HEADLESS, scene } from './core.js';
 import { H, W, grid, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
 import { BLAST, SHOT, smoke, spawnPuff } from './fx.js';
 import { BAL } from './parts.js';
-import { bloodMist, bloodPool, clearGore, gib, meatSpray, updateGore } from './gore.js';
+import { bloodMist, bloodPool, clearGore, gib, meatSpray } from './gore.js';
 import { combatZone } from './combatzone.js';
 import { makeExitField } from './flowfield.js';
 import { sfx } from './audio.js';
@@ -130,7 +130,7 @@ function blast(x, z, s) {
     else if (d < fr) q.wait = 0;
   }
 }
-BLAST.fn = blast;
+BLAST.list.push(blast);
 // 死掉：留下屍體（corpse：fy = 倒的方向、f = 倒下的進度、flat = 壓扁、vx / vz = 被推著滑）
 function die(p, cause, dx = 0, dz = 0) {
   const g = BAL.gore, l = Math.hypot(dx, dz);
@@ -181,7 +181,7 @@ function shot(x, y, z, dx, dy, dz, len) {
     die(p, 'shot', dx, dz);
   }
 }
-SHOT.fn = shot;
+SHOT.list.push(shot);
 function burnCar(q, crushed) {
   q.dead = 1; q.v = 0;
   if (crushed) q.flat = 0.45;
@@ -212,7 +212,6 @@ let lastT = 0;
 // 每幀（main.js）
 export function updateCivilians(dt, mechs, now) {
   if (HEADLESS || !meshes) return;
-  updateGore(dt);
   if (!people.length && !cars.length) return;
   peopleF.step(1.2, now); carF.step(0.8, now);
   // 機體：太靠近 = 踩到；附近的開始跑

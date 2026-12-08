@@ -1,0 +1,521 @@
+// ---------- 步兵（2026-12-08，步兵測試場：純觀戰，雙方只有雜魚機和步兵；只有畫面這邊跑，無頭模擬沒有）----------
+// 十人小隊：機槍組 2 人（射手 + 副射手）、無後座力砲組 2 人（射手 + 裝填手）、步槍兵 6 人
+//   機槍：架好（停 1.2 秒）才打，一陣一陣；打機體優先打頭（感測頭壞了才打軀幹），數值照機體的機槍（每發 4）；沒有機體可打就掃敵方步兵
+//   無後座力砲：架好才打，裝填 INF.atReload 秒；砲彈看得到、飛得慢、躲得掉；打中照武器和四肢挑一個還在的部位（手臂、手上 / 背上的武器、腳），威力照加農砲（85）
+//     近迫機砲不攔它（不在 shots 清單裡）；開火時後面噴一道火光和煙（等於暴露位置）
+//   步槍：只打敵方步兵（打機體沒用）
+//   射手死了：副射手 / 裝填手過去撿起來接著打，他們也死了就由最近的步槍兵補上 → 要讓小隊失去反裝甲能力得把整組清掉
+// 移動：每一邊一份流場（flowfield.js），終點是對面的後方；戰壕格成本比較低 → 順著壕溝走
+//   看到敵人就停下：附近 6 格內有戰壕就跳進去（只露頭：被打到的高度只剩 INF.trenchTop），沒有就蹲低
+//   機體走近 4 格內就閃開（不然被踩死）；殘骸、坑都照地形
+// 機體打步兵：雜魚的目標可以是小隊（squadProxy：小隊最密的那一點，aimY 很低 → 子彈往地上打）；飛彈、垂直飛彈不鎖步兵（ai.js）
+//   命中照每個士兵算：子彈從士兵身邊 0.18 格內、夠低地飛過去（fx.js SHOT）、爆炸（fx.js BLAST）、被踩到、殘骸壓到
+// 死法和血肉照路人（civilians.js、gore.js；設定的血腥效果）
+import * as THREE from 'three';
+import { G, HEADLESS, scene } from './core.js';
+import { H, W, grid, gridVer, rayBlock, tileC, tileR, toWorldX, toWorldZ } from './arena.js';
+import { BLAST, SHOT, explosion, spawnGlow, spawnPuff, RAMP } from './fx.js';
+import { BAL } from './parts.js';
+import { mechs, hitMech } from './mech.js';
+import { makeExitField } from './flowfield.js';
+import { bloodMist, bloodPool, clearGore, gib, meatSpray } from './gore.js';
+import { sfx } from './audio.js';
+import { extraTargets } from './weapons.js';
+
+export const INF = {
+  squadN: 10, walk: 1.5, run: 2.2, see: 26, mgRange: 24, atRange: 26, rifleRange: 22,
+  setup: 1.2, mgDmg: 4, mgRate: 9, mgBurst: 1.3, mgRest: 1.4, atDmg: 85, atSpeed: 26, atReload: 9, atKb: 6,
+  rifleRate: [1.0, 1.7], trenchTop: 0.22, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
+};
+const MAX = 240;
+const R = (a, b) => a + Math.random() * (b - a);
+const TEAM = {
+  blue: { shirt: 0x40505e, pants: 0x2c343e, helm: 0x3e6a96, dir: 1 },
+  red: { shirt: 0x6a5038, pants: 0x463626, helm: 0x9a3a2e, dir: -1 },
+};
+// 統計（infDebug().stat，測試場看效果用）
+const STAT = { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0 };
+let soldiers = [], squads = [], trench = null, trenchMesh = null, meshes = null, fields = {}, shells = [], sqId = 0, map = null;
+
+// ---------- 場地：一片空地 + 兩邊各兩道鋸齒戰壕 ----------
+// 150 × 90，四周圍牆；中間幾塊荒地、泥地；戰壕是格子的規則（不是挖下去的地形）：步兵在裡面只露頭，機體照樣走過去
+export function infantryArena() {
+  const Wd = 150, Hd = 90;
+  const g = Array.from({ length: Hd }, (_, r) => Array.from({ length: Wd }, (_, c) => (r === 0 || c === 0 || r === Hd - 1 || c === Wd - 1) ? '#' : '.'));
+  let s = 7;
+  const rnd = () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return (s >>> 0) / 4294967296; };
+  for (let k = 0; k < 40; k++) {   // 荒地、泥地斑塊
+    const c0 = 10 + Math.floor(rnd() * (Wd - 20)), r0 = 4 + Math.floor(rnd() * (Hd - 8)), rr = 2 + rnd() * 5, ch = rnd() < 0.7 ? 'd' : 'm';
+    for (let r = Math.floor(r0 - rr); r <= r0 + rr; r++) for (let c = Math.floor(c0 - rr); c <= c0 + rr; c++) if (r > 0 && c > 0 && r < Hd - 1 && c < Wd - 1 && (r - r0) ** 2 + (c - c0) ** 2 < rr * rr) g[r][c] = ch;
+  }
+  // 戰壕：c = 中心的欄，鋸齒（每 6 格往前 / 往後折 2 格），2 格寬
+  const lines = [];
+  for (const [c, dir] of [[25, 1], [43, 1], [Wd - 26, -1], [Wd - 44, -1]]) {
+    const cells = [];
+    for (let r = 4; r < Hd - 4; r++) { const zig = Math.floor(r / 6) % 2 ? 2 : 0, cc = c + zig * dir; cells.push([cc, r], [cc + 1, r]); if (r % 6 === 0) for (let k = 0; k <= 2; k++) cells.push([c + k * dir, r], [c + 1 + k * dir, r]); }
+    lines.push({ c, dir, cells });
+  }
+  return { id: 'infantry-field', W: Wd, H: Hd, grid: g, buildings: [], side: Wd / 2 - 8, trenches: lines, infantry: true };
+}
+
+const key = (c, r) => r * W + c;
+const inTrench = (x, z) => { if (!trench) return false; const c = tileC(x), r = tileR(z); return c >= 0 && r >= 0 && c < W && r < H && trench[key(c, r)] === 1; };
+const walkable = (c, r) => c >= 0 && r >= 0 && c < W && r < H && grid[r][c] !== '#' && grid[r][c] !== 'v';
+const free = (x, z) => walkable(tileC(x), tileR(z));
+
+function makeMeshes() {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const mk = (sx, sy, sz, n, cast = true) => {
+    const geo = new THREE.BoxGeometry(sx, sy, sz).translate(0, sy / 2, 0);
+    const m = new THREE.InstancedMesh(geo, mat, n);
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    m.frustumCulled = false; m.castShadow = cast; m.count = 0;
+    scene.add(m);
+    return m;
+  };
+  return { legs: mk(0.15, 0.22, 0.1, MAX), body: mk(0.2, 0.22, 0.13, MAX), head: mk(0.12, 0.11, 0.12, MAX), gun: mk(0.06, 0.06, 0.34, MAX), shell: mk(0.09, 0.09, 0.22, 40) };
+}
+// 戰壕的畫法：壕底一片暗色、前後兩道沙包（低的方塊）
+function buildTrenchMesh(lines) {
+  if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); }
+  const set = new Set();
+  for (const L of lines) for (const [c, r] of L.cells) set.add(key(c, r));
+  const cells = [...set], bags = [];
+  for (const k of cells) {
+    const c = k % W, r = (k - c) / W;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!set.has(key(c + dc, r + dr))) bags.push([toWorldX(c) + dc * 0.55, toWorldZ(r) + dr * 0.55, dc !== 0]);
+  }
+  const floor = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x1e1a16, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), cells.length);
+  const M4 = new THREE.Matrix4();
+  cells.forEach((k, i) => { const c = k % W, r = (k - c) / W; floor.setMatrixAt(i, M4.makeTranslation(toWorldX(c), 0.004, toWorldZ(r))); });
+  floor.receiveShadow = true;
+  const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0x8a7a5a }), bags.length);
+  const Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), col = new THREE.Color();
+  bags.forEach(([x, z, alongZ], i) => { bm.setMatrixAt(i, M4.compose(P.set(x, 0.08, z), Q, alongZ ? S.set(0.22, 0.16, 1.02) : S.set(1.02, 0.16, 0.22))); bm.setColorAt(i, col.setHex([0x8a7a5a, 0x7a6c50, 0x948462][i % 3])); });
+  bm.castShadow = bm.receiveShadow = true;
+  scene.add(floor); scene.add(bm);
+  trenchMesh = { floor, bags: bm };
+}
+
+export function clearInfantry() {
+  Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0 });
+  soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null;
+  if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); trenchMesh = null; }
+  if (meshes) for (const k in meshes) meshes[k].count = 0;
+  clearGore();
+}
+
+// 開場（main.js startInfantryField，resetWorld 之後）
+export function startInfantry(M) {
+  clearInfantry();
+  if (HEADLESS) return;
+  map = M;
+  meshes ??= makeMeshes();
+  trench = new Uint8Array(W * H);
+  for (const L of M.trenches) for (const [c, r] of L.cells) trench[key(c, r)] = 1;
+  buildTrenchMesh(M.trenches);
+  // 流場：藍軍往右邊（紅軍的後方）、紅軍往左邊
+  const box = { c0: 0, r0: 0, c1: W - 1, r1: H - 1 }, cost = (c, r) => walkable(c, r) ? (trench[key(c, r)] ? 0 : 3) : -1;
+  const col = c => Array.from({ length: H - 2 }, (_, i) => ({ c, r: i + 1 }));
+  fields.blue = makeExitField(2); fields.blue.setup(col(W - 3), box, cost); fields.blue.step(1e4, 0);
+  fields.red = makeExitField(2); fields.red.setup(col(2), box, cost); fields.red.step(1e4, 0);
+  for (const team of ['blue', 'red']) {
+    const back = M.trenches.filter(L => (L.dir === 1) === (team === 'blue')).sort((a, b) => team === 'blue' ? a.c - b.c : b.c - a.c);
+    for (let i = 0; i < 8; i++) {
+      const L = back[i % 2], r = 8 + (i * 9.3) % (H - 16), cell = L.cells.reduce((b, q) => Math.abs(q[1] - r) < Math.abs(b[1] - r) ? q : b, L.cells[0]);
+      spawnSquad(team, toWorldX(cell[0]), toWorldZ(cell[1]));
+    }
+  }
+}
+
+function spawnSquad(team, x, z) {
+  if (soldiers.filter(s => !s.gone).length + INF.squadN > MAX) return null;
+  const S = { id: ++sqId, team, members: [], state: 'move', holdT: 0, seenT: -99, tgt: null, x, z,
+    proxy: { squad: true, id: 'sq' + sqId, team, x, z, vx: 0, vz: 0, r: 1.3, aimY: 0.3, alive: true, firedT: -99, k: 1 } };
+  S.proxy.sq = S;
+  const roles = ['mg', 'mg2', 'at', 'at2', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle', 'rifle'];
+  roles.forEach((role, i) => {
+    const a = i / roles.length * 6.28, rr = 0.6 + (i % 3) * 0.35;
+    let px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+    if (!free(px, pz)) { px = x; pz = z; }
+    soldiers.push({ sq: S, team, role, x: px, z: pz, vx: 0, vz: 0, yaw: TEAM[team].dir > 0 ? Math.PI / 2 : -Math.PI / 2, alive: true, dead: false, gone: false,
+      setT: 0, cd: R(0, 1.5), burst: 0, rest: R(0, 1), ph: Math.random() * 6, kneel: 0, slot: { a, r: rr }, pick: 0 });
+    S.members.push(soldiers[soldiers.length - 1]);
+  });
+  extraTargets.push(S.proxy);
+  squads.push(S);
+  return S;
+}
+// 增援：小隊太少就從自己那一邊進場
+export function reinforceInfantry(team, n = 1) {
+  for (let i = 0; i < n; i++) {
+    if (squads.filter(S => S.team === team && S.members.some(m => m.alive)).length >= INF.maxSquads) return;
+    const x = team === 'blue' ? -W / 2 + 4 : W / 2 - 4, z = R(-H / 2 + 8, H / 2 - 8);
+    spawnSquad(team, x, z);
+  }
+}
+
+// ---------- 死 ----------
+function die(s, cause, dx = 0, dz = 0, power = 1) {
+  if (!s.alive) return;
+  s.alive = false; s.dead = true;
+  STAT.deaths[cause] = (STAT.deaths[cause] ?? 0) + 1;
+  const g = BAL.gore, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l, low = inTrench(s.x, s.z) ? -0.3 : 0;
+  s.corpse = { fy: Math.atan2(ux, uz), f: 0, flat: 1, vx: 0, vz: 0, low };
+  if (cause === 'blast' && g) {
+    s.gone = true;
+    const pw = 3 + 3 * power;
+    const thr = (oy, sx, sy, sz, c, bleed) => gib({ x: s.x, y: oy, z: s.z, vx: ux * pw * R(0.5, 1.2) + R(-1.5, 1.5), vy: (3 + 3 * power) * R(0.6, 1.3), vz: uz * pw * R(0.5, 1.2) + R(-1.5, 1.5), sx, sy, sz, c, bleed, spin: 12 });
+    const T = TEAM[s.team];
+    if (Math.random() < 0.75) { thr(0.47, 0.12, 0.11, 0.12, T.helm, 0.2); thr(0.32, 0.2, 0.2, 0.13, T.shirt, 0.3); thr(0.11, 0.07, 0.22, 0.1, T.pants, 0.22); if (Math.random() < 0.6) thr(0.11, 0.07, 0.22, 0.1, T.pants, 0.22); }
+    meatSpray(s.x, 0.25, s.z, 8 + Math.round(5 * power), 2 + 2 * power, ux * pw * 0.4, uz * pw * 0.4);
+    bloodMist(s.x, 0.25, s.z, 7, 1.5 + power, ux * 1.5, uz * 1.5);
+    bloodPool(s.x, s.z, R(0.5, 0.8));
+  } else if (cause === 'blast' || cause === 'knock') {
+    s.corpse.vx = ux * (2 + 2 * power); s.corpse.vz = uz * (2 + 2 * power);
+    if (g) { bloodMist(s.x, 0.25, s.z, 2, 0.8, ux, uz); bloodPool(s.x + ux * 0.6, s.z + uz * 0.6, R(0.3, 0.45)); }
+  } else if (cause === 'crush') {
+    s.corpse.f = 1; s.corpse.flat = 0.25; s.corpse.squashed = true;
+    if (g) { bloodPool(s.x, s.z, R(0.5, 0.75)); meatSpray(s.x, 0.08, s.z, 7, 1.4, ux * 1.2, uz * 1.2); bloodMist(s.x, 0.12, s.z, 4, 1.3, ux, uz); }
+  } else if (cause === 'buried') { s.gone = true; if (g) bloodPool(s.x, s.z, R(0.5, 0.8)); }
+  else if (g) { bloodMist(s.x, 0.32 + low, s.z, 3, 0.9, ux * 1.5, uz * 1.5); bloodPool(s.x + ux * 0.3, s.z + uz * 0.3, R(0.4, 0.55)); meatSpray(s.x, 0.3, s.z, 2, 0.8, ux * 1.5, uz * 1.5); }
+  passOn(s);
+}
+// 射手 / 砲手死了：同一組的副手接，副手也沒了就找最近的步槍兵
+function passOn(s) {
+  if (s.role !== 'mg' && s.role !== 'at') return;
+  const S = s.sq, alt = s.role + '2';
+  let heir = S.members.find(m => m.alive && m.role === alt);
+  if (!heir) { let bd = Infinity; for (const m of S.members) if (m.alive && m.role === 'rifle') { const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < bd) { bd = d; heir = m; } } }
+  if (!heir) return;
+  heir.role = s.role; heir.pick = { x: s.x, z: s.z }; heir.setT = 0; heir.cd = Math.max(heir.cd, s.role === 'at' ? INF.atReload * 0.5 : 0.5);
+}
+// 被打到的高度：在壕溝裡只露頭、蹲著低一點
+const topOf = s => inTrench(s.x, s.z) ? INF.trenchTop : s.kneel > 0.5 ? INF.kneelTop : INF.standTop;
+
+// 機體的子彈（weapons.js SHOT）：從士兵身邊夠近、夠低地飛過
+function onShot(x, y, z, dx, dy, dz, len) {
+  for (const s of soldiers) {
+    if (!s.alive) continue;
+    const ox = s.x - x, oz = s.z - z, t = ox * dx + oz * dz;
+    if (t < 0 || t > len) continue;
+    if ((ox - dx * t) ** 2 + (oz - dz * t) ** 2 > 0.034) continue;
+    if (y + dy * t > topOf(s)) continue;
+    die(s, 'shot', dx, dz);
+  }
+}
+// 爆炸（fx.js BLAST）：中心炸開、外圈震倒；在壕溝裡範圍小一半
+function onBlast(x, z, sc) {
+  for (const s of soldiers) {
+    const d = Math.hypot(s.x - x, s.z - z), k = inTrench(s.x, s.z) ? 0.5 : 1, kr = (0.7 + 0.9 * sc) * k;
+    if (!s.alive) { if (s.corpse && !s.gone && d < kr && BAL.gore) die2(s, x, z, sc); continue; }
+    if (d < kr) die(s, 'blast', s.x - x, s.z - z, sc);
+    else if (d < kr * 1.7) die(s, 'knock', s.x - x, s.z - z, sc);
+  }
+}
+function die2(s, x, z, sc) { s.alive = true; die(s, 'blast', s.x - x, s.z - z, sc); }
+SHOT.list.push(onShot);
+BLAST.list.push(onBlast);
+
+// ---------- 目標 ----------
+const hostileMechs = team => mechs.filter(m => m.alive && !m.drop && m.team !== team && m.team !== 'none');
+const sees = (x, z, tx, tz, y = 0.45) => { const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz) || 1; return rayBlock(x, z, dx / d, dz / d, d, y) >= d - 0.6; };
+function nearestMech(s, range) {
+  let best = null, bd = range;
+  for (const m of hostileMechs(s.team)) { const d = Math.hypot(m.x - s.x, m.z - s.z); if (d < bd && sees(s.x, s.z, m.x, m.z)) { bd = d; best = m; } }
+  return best;
+}
+function nearestSoldier(s, range) {
+  let best = null, bd = range;
+  for (const o of soldiers) { if (!o.alive || o.team === s.team) continue; const d = Math.hypot(o.x - s.x, o.z - s.z); if (d < bd && sees(s.x, s.z, o.x, o.z, 0.3)) { bd = d; best = o; } }
+  return best;
+}
+
+// ---------- 開火 ----------
+function tracer(x, y, z, tx, ty, tz, hex = RAMP.spark) {
+  const dx = tx - x, dy = ty - y, dz = tz - z, d = Math.hypot(dx, dy, dz) || 1, sp = 70;
+  spawnGlow({ x, y, z, vx: dx / d * sp, vy: dy / d * sp, vz: dz / d * sp, life: d / sp, s0: 0.05, s1: 0.04, ramp: hex, drag: 0 });
+}
+function flash(x, y, z, k = 1) { spawnGlow({ x, y, z, life: 0.06, s0: 0.12 * k, s1: 0.02, ramp: RAMP.spark }); }
+const PARTS_AT = ['armL', 'armR', 'wpnL', 'wpnR', 'backL', 'backR', 'legs'];
+function mgFire(s, m, dt) {
+  // 一陣一陣：每秒 INF.mgRate 發；打機體：命中率照距離，打中先打頭（頭壞了打軀幹）
+  s.burst -= dt;
+  if (s.burst <= 0) { if ((s.rest -= dt) > 0) return; s.burst = INF.mgBurst; s.rest = INF.mgRest * R(0.7, 1.3); }
+  s.cd -= dt;
+  while (s.cd <= 0) {
+    s.cd += 1 / INF.mgRate;
+    const y0 = topOf(s) - 0.05;
+    if (m.squad === undefined && m.parts) {
+      STAT.mgShots++;
+      const d = Math.hypot(m.x - s.x, m.z - s.z), p = Math.max(0.15, 0.85 - d / 40) * (Math.hypot(m.vx, m.vz) > 4 ? 0.7 : 1);
+      const hy = (m.model?.hipY ?? 1) * (m.k ?? 1) + 0.9;
+      if (Math.random() < p) {
+        const part = m.parts.head && !m.parts.head.broken ? 'head' : 'torso';
+        STAT.mgHits++; STAT.parts['mg:' + part] = (STAT.parts['mg:' + part] ?? 0) + 1;
+        hitMech(m, INF.mgDmg, (m.x - s.x) / d, (m.z - s.z) / d, 0.02, 'kinetic', part, INF.mgDmg);
+        if (Math.random() < 0.4) tracer(s.x, y0, s.z, m.x, hy, m.z);
+      } else if (Math.random() < 0.4) tracer(s.x, y0, s.z, m.x + R(-1.2, 1.2), hy + R(-0.6, 0.8), m.z + R(-1.2, 1.2));
+    } else {
+      const o = m, d = Math.hypot(o.x - s.x, o.z - s.z);
+      if (Math.random() < 0.35) tracer(s.x, y0, s.z, o.x + R(-0.5, 0.5), 0.3, o.z + R(-0.5, 0.5));
+      // 掃射：目標附近的人都可能中
+      for (const v of soldiers) if (v.alive && v.team !== s.team && Math.hypot(v.x - o.x, v.z - o.z) < 1.2 && Math.random() < (0.1 - d / 400) * (inTrench(v.x, v.z) ? 0.3 : 1)) STAT.byMg++, die(v, 'shot', v.x - s.x, v.z - s.z);
+    }
+    if (Math.random() < 0.5) flash(s.x + Math.sin(s.yaw) * 0.3, y0, s.z + Math.cos(s.yaw) * 0.3, 0.8);
+  }
+  if (Math.random() < dt * 6) sfx.mg?.({ x: s.x, z: s.z });
+}
+function atFire(s, m) {
+  // 照目標現在的速度補一半的提前量，加一點誤差
+  const d = Math.hypot(m.x - s.x, m.z - s.z), t = d / INF.atSpeed;
+  const tx = m.x + m.vx * t * 0.6 + R(-0.5, 0.5) * d / 20, tz = m.z + m.vz * t * 0.6 + R(-0.5, 0.5) * d / 20;
+  const dx = tx - s.x, dz = tz - s.z, l = Math.hypot(dx, dz) || 1, y0 = topOf(s) + 0.05;
+  shells.push({ x: s.x, y: y0, z: s.z, dx: dx / l, dz: dz / l, dy: ((m.model?.hipY ?? 1) * (m.k ?? 1) + 0.3 - y0) / l, left: INF.atRange * 1.3, team: s.team, from: s });
+  // 後焰：往後噴一道火光 + 一團煙（暴露位置）
+  for (let i = 0; i < 6; i++) spawnGlow({ x: s.x, y: y0, z: s.z, vx: -dx / l * R(4, 9) + R(-1, 1), vy: R(0, 1.5), vz: -dz / l * R(4, 9) + R(-1, 1), life: R(0.12, 0.25), s0: 0.16, s1: 0.04, ramp: RAMP.fire, drag: 2 });
+  for (let i = 0; i < 5; i++) spawnPuff({ x: s.x - dx / l * R(0.3, 1.2), y: y0, z: s.z - dz / l * R(0.3, 1.2), vx: -dx / l * R(0.5, 1.5), vy: R(0.2, 0.6), vz: -dz / l * R(0.5, 1.5), life: R(1.2, 2), s: R(0.3, 0.5), c0: 0xb0aca4, c1: 0x6e6a64, drag: 1.4 });
+  flash(s.x + dx / l * 0.4, y0, s.z + dz / l * 0.4, 1.6);
+  sfx.cannon?.({ x: s.x, z: s.z });
+  s.cd = INF.atReload * R(0.9, 1.1);
+  STAT.atFired++;
+}
+function stepShells(dt) {
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const b = shells[i], step = INF.atSpeed * dt;
+    let hit = null, ht = step;
+    for (const m of mechs) {
+      if (!m.alive || m.drop || m.team === b.team) continue;
+      const ox = m.x - b.x, oz = m.z - b.z, t = ox * b.dx + oz * b.dz;
+      if (t < 0 || t > ht) continue;
+      if ((ox - b.dx * t) ** 2 + (oz - b.dz * t) ** 2 < m.r * m.r * 0.8) { hit = m; ht = t; }
+    }
+    const wall = rayBlock(b.x, b.z, b.dx, b.dz, ht, b.y, b.dy);
+    if (wall < ht) { hit = null; ht = wall; }
+    b.x += b.dx * ht; b.z += b.dz * ht; b.y += b.dy * ht; b.left -= ht;
+    if (Math.random() < 0.7) spawnPuff({ x: b.x, y: b.y, z: b.z, life: 0.5, s: 0.1, c0: 0xc8c4bc, c1: 0x7a7670, drag: 1 });
+    if (hit) {
+      const opts = PARTS_AT.filter(k => hit.parts[k] && !hit.parts[k].broken && hit.parts[k].g?.visible !== false);
+      const part = opts.length ? opts[Math.floor(Math.random() * opts.length)] : 'torso';
+      STAT.atHits++; STAT.parts['at:' + part] = (STAT.parts['at:' + part] ?? 0) + 1;
+      hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', part, INF.atDmg);
+      explosion(b.x, Math.max(0.4, b.y), b.z, 0.5);
+      shells.splice(i, 1); continue;
+    }
+    if (wall <= step - 1e-3 || b.left <= 0 || b.y < 0.05) { explosion(b.x, Math.max(0.2, b.y), b.z, 0.45); shells.splice(i, 1); }
+  }
+}
+
+// ---------- 每幀 ----------
+let decideT = 0;
+export function updateInfantry(dt, enemies) {
+  if (HEADLESS || !map) return;
+  pickFoes(enemies, dt);
+  for (const team of ['blue', 'red']) fields[team].step(1.5, G.now);
+  // 小隊：中心、代理目標（給機體瞄）、要不要停下來打
+  decideT -= dt;
+  const decide = decideT <= 0;
+  if (decide) decideT = 0.3;
+  for (const S of squads) {
+    const live = S.members.filter(m => m.alive);
+    if (!live.length) { S.dead = true; S.proxy.alive = false; continue; }
+    let cx = 0, cz = 0;
+    for (const m of live) { cx += m.x; cz += m.z; }
+    cx /= live.length; cz /= live.length;
+    // 代理目標放在最密的那個人身上（隊形散開時中心可能是空地）
+    let best = live[0], bn = -1;
+    for (const m of live) { let n = 0; for (const o of live) if (Math.hypot(o.x - m.x, o.z - m.z) < 1.5) n++; if (n > bn) { bn = n; best = m; } }
+    const P = S.proxy;
+    P.vx = (best.x - P.x) / Math.max(dt, 1e-3) * 0.1 + P.vx * 0.9; P.vz = (best.z - P.z) / Math.max(dt, 1e-3) * 0.1 + P.vz * 0.9;
+    P.x = best.x; P.z = best.z; P.aimY = live.every(m => inTrench(m.x, m.z)) ? 0.15 : 0.3;
+    P.alive = live.length >= 2 || live.some(m => m.role === 'at' || m.role === 'mg');   // 剩一兩個沒武器的：不再算一個目標
+    S.x = cx; S.z = cz;
+    if (decide) {
+      const foeM = nearestMech({ x: cx, z: cz, team: S.team }, INF.see), foeS = nearestSoldier({ x: cx, z: cz, team: S.team }, INF.see - 4);
+      if (foeM || foeS) { S.seenT = G.now; S.state = 'fight'; }
+      else if (S.state === 'fight' && G.now - S.seenT > 4) S.state = 'move';
+      // 打的時候：附近 6 格有戰壕就進去（每人挑一格）
+      if (S.state === 'fight' && !S.cover) S.cover = trenchNear(cx, cz, 6);
+      if (S.state === 'move') S.cover = null;
+    }
+  }
+  extraTargets.splice(0, extraTargets.length, ...squads.filter(S => !S.dead && S.proxy.alive).map(S => S.proxy));
+  if (squads.length > 40) squads = squads.filter(S => !S.dead);
+  // 士兵
+  const ms = mechs.filter(m => m.alive && !m.drop && !m.fly && (m.flyH ?? 0) < 0.3);
+  const buckets = new Map();
+  for (const s of soldiers) if (s.alive) { const k = key(tileC(s.x), tileR(s.z)); (buckets.get(k) ?? buckets.set(k, []).get(k)).push(s); }
+  const tmpD = { x: 0, z: 0 };
+  for (const s of soldiers) {
+    if (!s.alive) { if (s.corpse && !s.gone) corpse(s, dt, ms); continue; }
+    if (!free(s.x, s.z)) { die(s, 'buried'); continue; }
+    const S = s.sq;
+    let fx = 0, fz = 0, flee = 0;
+    for (const m of ms) {
+      const dx = s.x - m.x, dz = s.z - m.z, d = Math.hypot(dx, dz);
+      if (d < m.r * 0.85) { die(s, 'crush', m.vx + dx, m.vz + dz); sfx.crunch?.({ x: s.x, z: s.z }); break; }
+      if (d < INF.avoidMech) { flee = 1; const k = (INF.avoidMech - d) / INF.avoidMech * 2.2 / (d || 1); fx += dx * k; fz += dz * k; }
+    }
+    if (!s.alive) continue;
+    // 撿起倒下同伴的武器
+    if (s.pick) { const dx = s.pick.x - s.x, dz = s.pick.z - s.z, d = Math.hypot(dx, dz); if (d < 0.3) s.pick = 0; else { fx += dx / d * 1.5; fz += dz / d * 1.5; } }
+    let want = 0;   // 想走的速度（0 = 停下）
+    if (S.state === 'move' || flee || s.pick) {
+      const F = fields[s.team].dirAt(s.x, s.z, tmpD);
+      if (S.state === 'move' && !s.pick) { if (F) { fx += F.x; fz += F.z; } }
+      // 隊形：靠回小隊中心
+      const cx = S.x + Math.cos(s.slot.a) * s.slot.r * 1.6, cz = S.z + Math.sin(s.slot.a) * s.slot.r * 1.6, ox = cx - s.x, oz = cz - s.z, od = Math.hypot(ox, oz);
+      if (od > 1.2) { fx += ox / od * 0.6; fz += oz / od * 0.6; }
+      want = flee ? INF.run : s.pick ? INF.run : INF.walk;
+    } else if (S.cover) {
+      // 打的時候進壕溝：每人照自己的位置排開
+      const c = S.cover, tx = c.x + Math.cos(s.slot.a) * s.slot.r * 0.3, tz = c.z + (s.slot.a / 6.28 - 0.5) * 7;
+      if (!inTrench(s.x, s.z) || Math.hypot(tx - s.x, tz - s.z) > 1.5) {
+        const dx = tx - s.x, dz = tz - s.z, d = Math.hypot(dx, dz) || 1;
+        if (d > 0.4) { fx += dx / d; fz += dz / d; want = INF.run; }
+      }
+    }
+    // 分散
+    const c0 = tileC(s.x), r0 = tileR(s.z);
+    for (let rr = r0 - 1; rr <= r0 + 1; rr++) for (let cc = c0 - 1; cc <= c0 + 1; cc++) {
+      const b = buckets.get(key(cc, rr));
+      if (b) for (const o of b) { if (o === s) continue; const dx = s.x - o.x, dz = s.z - o.z, l2 = dx * dx + dz * dz; if (l2 < 0.2 && l2 > 1e-6) { const l = Math.sqrt(l2); fx += dx / l * (0.45 - l) * 3; fz += dz / l * (0.45 - l) * 3; if (!want) want = 0.6; } }
+    }
+    const fl = Math.hypot(fx, fz);
+    const tx = fl > 1e-3 && want ? fx / fl * want : 0, tz = fl > 1e-3 && want ? fz / fl * want : 0;
+    const a = Math.min(1, dt * 6);
+    s.vx += (tx - s.vx) * a; s.vz += (tz - s.vz) * a;
+    const nx = s.x + s.vx * dt, nz = s.z + s.vz * dt;
+    if (free(nx, s.z)) s.x = nx; else s.vx = 0;
+    if (free(s.x, nz)) s.z = nz; else s.vz = 0;
+    const v = Math.hypot(s.vx, s.vz);
+    s.ph += dt * v * 9;
+    // 停下來的時候：架槍計時、蹲低
+    const still = v < 0.35;
+    s.setT = still ? s.setT + dt : 0;
+    s.kneel += ((still && S.state === 'fight' ? 1 : 0) - s.kneel) * Math.min(1, dt * 5);
+    if (v > 0.3) s.yaw = Math.atan2(s.vx, s.vz);
+    // 開火
+    if (S.state !== 'fight' || s.pick) continue;
+    if (s.role === 'mg') {
+      const m = nearestMech(s, INF.mgRange), o = m ? null : nearestSoldier(s, INF.mgRange);
+      const T = m ?? o;
+      if (T) { s.yaw = Math.atan2(T.x - s.x, T.z - s.z); if (s.setT > INF.setup) mgFire(s, T, dt); }
+    } else if (s.role === 'at') {
+      s.cd -= dt;
+      const m = nearestMech(s, INF.atRange);
+      if (m) { s.yaw = Math.atan2(m.x - s.x, m.z - s.z); if (s.setT > INF.setup && s.cd <= 0) atFire(s, m); }
+    } else if (s.role === 'rifle') {
+      s.cd -= dt;
+      if (s.cd <= 0) {
+        s.cd = R(INF.rifleRate[0], INF.rifleRate[1]);
+        const o = nearestSoldier(s, INF.rifleRange);
+        if (o) {
+          s.yaw = Math.atan2(o.x - s.x, o.z - s.z);
+          const d = Math.hypot(o.x - s.x, o.z - s.z), y0 = topOf(s) - 0.05;
+          flash(s.x + Math.sin(s.yaw) * 0.25, y0, s.z + Math.cos(s.yaw) * 0.25, 0.5);
+          if (Math.random() < 0.3) tracer(s.x, y0, s.z, o.x, 0.3, o.z, RAMP.spark);
+          if (Math.random() < Math.max(0.05, 0.28 - d / 90) * (inTrench(o.x, o.z) ? 0.35 : o.kneel > 0.5 ? 0.65 : 1)) STAT.byRifle++, die(o, 'shot', o.x - s.x, o.z - s.z);
+          if (Math.random() < 0.15) sfx.enemyShot?.({ x: s.x, z: s.z });
+        }
+      }
+    }
+  }
+  stepShells(dt);
+  if (soldiers.length > MAX + 60) soldiers = soldiers.filter(s => !s.gone);
+  draw();
+}
+// 雜魚機挑目標（每 0.5 秒）：最近的敵方機體或步兵小隊；有砲的小隊、機體看起來近一點（優先打）
+let foeT = 0;
+function pickFoes(list, dt) {
+  if ((foeT -= dt) > 0) return;
+  foeT = 0.5;
+  for (const e of list) {
+    if (!e.alive) continue;
+    let best = null, bd = Infinity;
+    for (const m of mechs) { if (!m.alive || m.drop || m.team === e.team || m.team === 'none') continue; const d = Math.hypot(m.x - e.x, m.z - e.z) * 0.85; if (d < bd) { bd = d; best = m; } }
+    for (const P of extraTargets) { if (!P.alive || P.team === e.team) continue; const at = P.sq.members.some(m => m.alive && m.role === 'at'); const d = Math.hypot(P.x - e.x, P.z - e.z) * (at ? 0.8 : 1); if (d < bd) { bd = d; best = P; } }
+    if (best) e.foe = best;
+  }
+}
+// 附近的戰壕：回傳那一段的中心（同一欄、往上下延伸）
+function trenchNear(x, z, rad) {
+  let best = null, bd = rad;
+  const c0 = tileC(x), r0 = tileR(z);
+  for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) {
+    if (c < 0 || r < 0 || c >= W || r >= H || !trench[key(c, r)]) continue;
+    const d = Math.hypot(c - c0, r - r0);
+    if (d < bd) { bd = d; best = { x: toWorldX(c), z: toWorldZ(r) }; }
+  }
+  return best;
+}
+function corpse(s, dt, ms) {
+  const C = s.corpse;
+  if (C.f < 1) C.f = Math.min(1, C.f + dt * 3.2);
+  if (C.vx || C.vz) {
+    const nx = s.x + C.vx * dt, nz = s.z + C.vz * dt;
+    if (free(nx, nz)) { s.x = nx; s.z = nz; } else C.vx = C.vz = 0;
+    const k = Math.max(0, 1 - dt * 5); C.vx *= k; C.vz *= k;
+    if (Math.abs(C.vx) + Math.abs(C.vz) < 0.05) C.vx = C.vz = 0;
+  }
+  if (!free(s.x, s.z)) { s.gone = true; return; }
+  if (C.squashed) return;
+  for (const m of ms) if (Math.hypot(s.x - m.x, s.z - m.z) < m.r * 0.85) {
+    C.squashed = true; C.flat = 0.25; C.f = 1;
+    if (BAL.gore) { bloodPool(s.x, s.z, R(0.45, 0.6)); meatSpray(s.x, 0.06, s.z, 4, 1.1); }
+    break;
+  }
+}
+
+// ---------- 畫 ----------
+const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), QF = new THREE.Quaternion(), QY = new THREE.Quaternion(), QP = new THREE.Quaternion();
+const P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), OFF = new THREE.Vector3(), AX = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), XA = new THREE.Vector3(1, 0, 0), FLAT = new THREE.Matrix4(), col = new THREE.Color();
+function put(mesh, i, x, y, z, q, hex, flat = 1, sx = 1) {
+  M4.compose(P3.set(x, y, z), q, S3.set(sx, 1, 1));
+  if (flat !== 1) M4.premultiply(FLAT.makeScale(1, flat, 1));
+  mesh.setMatrixAt(i, M4);
+  col.setHex(hex); mesh.instanceColor.setXYZ(i, col.r, col.g, col.b);
+}
+function draw() {
+  const { legs, body, head, gun, shell } = meshes;
+  let n = 0, ng = 0;
+  for (const s of soldiers) {
+    if (s.gone || n >= MAX) continue;
+    const T = TEAM[s.team];
+    if (!s.alive) {
+      if (!s.corpse) continue;
+      const C = s.corpse, f = C.f * C.f * (3 - 2 * C.f), sx = Math.sin(C.fy), sz = Math.cos(C.fy);
+      QF.setFromAxisAngle(AX.set(sz, 0, -sx), f * Math.PI / 2 * 0.97); QY.setFromAxisAngle(UP, s.yaw); Q.copy(QF).multiply(QY);
+      const lift = 0.065 * f + (C.low ?? 0) * (1 - f);
+      const part = (mesh, oy, hex) => { OFF.set(0, oy, 0).applyQuaternion(QF); put(mesh, n, s.x + OFF.x, OFF.y + lift, s.z + OFF.z, Q, hex, C.flat); };
+      part(legs, 0, T.pants); part(body, 0.21, T.shirt); part(head, 0.43, T.helm);
+      n++; continue;
+    }
+    const v = Math.hypot(s.vx, s.vz), run = Math.min(1, v / 1.4), bob = Math.abs(Math.sin(s.ph)) * 0.05 * run;
+    const sink = inTrench(s.x, s.z) ? -0.3 : -0.12 * s.kneel;   // 壕溝裡：整個人往下（地面擋住下半身）
+    const lean = 0.3 * run + 0.25 * s.kneel;
+    QY.setFromAxisAngle(UP, s.yaw); QP.setFromAxisAngle(XA, lean); Q.copy(QY).multiply(QP);
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    put(legs, n, s.x, sink + bob * 0.5, s.z, QY, T.pants, 1 - 0.3 * s.kneel);
+    put(body, n, s.x + fx * 0.05 * (run + s.kneel), sink + 0.21 - 0.06 * s.kneel + bob, s.z + fz * 0.05 * (run + s.kneel), Q, T.shirt);
+    put(head, n, s.x + fx * 0.11 * (run + s.kneel), sink + 0.43 - 0.08 * s.kneel + bob, s.z + fz * 0.11 * (run + s.kneel), Q, T.helm);
+    if ((s.role === 'mg' || s.role === 'at') && ng < MAX) {
+      const at = s.role === 'at';
+      put(gun, ng++, s.x + fx * 0.12 + fz * (at ? 0.08 : 0), sink + (at ? 0.42 : 0.3) - 0.08 * s.kneel, s.z + fz * 0.12 - fx * (at ? 0.08 : 0), QY, at ? 0x4a5236 : 0x1c1c1e, 1, at ? 1.25 : 1);
+    }
+    n++;
+  }
+  for (const m of [legs, body, head]) { m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+  gun.count = ng; gun.instanceMatrix.needsUpdate = true; gun.instanceColor.needsUpdate = true;
+  let k = 0;
+  for (const b of shells) { if (k >= 40) break; QY.setFromAxisAngle(UP, Math.atan2(b.dx, b.dz)); put(shell, k++, b.x, b.y - 0.045, b.z, QY, 0x3a3a2e); }
+  shell.count = k; shell.instanceMatrix.needsUpdate = true; shell.instanceColor.needsUpdate = true;
+}
+
+export const infInfo = () => {
+  const o = { blue: { men: 0, squads: 0, mg: 0, at: 0 }, red: { men: 0, squads: 0, mg: 0, at: 0 }, dead: soldiers.filter(s => !s.alive).length, shells: shells.length };
+  for (const s of soldiers) if (s.alive) { o[s.team].men++; if (s.role === 'mg') o[s.team].mg++; if (s.role === 'at') o[s.team].at++; }
+  for (const S of squads) if (!S.dead) o[S.team].squads++;
+  return o;
+};
+export const infDebug = () => ({ soldiers, squads, shells, fields, stat: STAT, inTrench });
