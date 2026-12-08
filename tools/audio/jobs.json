@@ -248,5 +248,269 @@
     "note": "跳彈"
    }
   ]
+ },
+ "partBreak": {
+  "desc": "部位被打壞（手臂 / 頭 / 武器掉下來）",
+  "opt": {
+   "maxLen": 1.4,
+   "tailDb": -38,
+   "take": 3,
+   "minGap": 0.8
+  },
+  "src": [
+   {
+    "file": "Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
+    "note": "金屬碎片掉落"
+   },
+   {
+    "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_metal_impact_002.wav",
+    "note": "拆除機器人金屬撞擊"
+   },
+   {
+    "file": "Mechanical Wave - Torturing Metal/METLImpt_Metal Impact-03_MWSFX_TM.wav",
+    "note": "金屬撞擊"
+   }
+  ]
+ },
+ "crash": {
+  "desc": "撞牆、機體互撞、打樁拳打牆",
+  "opt": {
+   "maxLen": 0.9,
+   "tailDb": -34,
+   "take": 3,
+   "minGap": 0.6
+  },
+  "src": [
+   {
+    "file": "Pole Position Production - Bumper Cars/Bumper Car - t4 - EXT - IMPACTS - Start Maneuvers Hit Stop Various - ORTF - MKH8040.wav",
+    "note": "碰碰車撞擊",
+    "thrDb": -12
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Oil Barrel - HIT - Hammer - Take 2.wav",
+    "note": "油桶錘擊",
+    "pitch": 0.75
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Iron - Thick - HIT - Hammer.wav",
+    "note": "厚鐵錘擊",
+    "pitch": 0.7
+   }
+  ]
+ },
+ "collapse": {
+  "desc": "建築倒塌（以前借用爆炸聲）",
+  "opt": {
+   "maxLen": 4.0,
+   "tailDb": -40,
+   "take": 2,
+   "minGap": 3.0,
+   "fade": 0.4
+  },
+  "src": [
+   {
+    "file": "Justsoundeffects - Stones and Debris/DESTRClpse_Massive Wall Collapsing_JSE_SD.wav",
+    "note": "整面牆倒"
+   },
+   {
+    "file": "BluezoneCorp - Building Collapse/Bluezone_BC0275_building_collapse_debris_falling_rock_rubble_008.wav",
+    "note": "建築倒塌碎石"
+   },
+   {
+    "file": "BluezoneCorp - Building Collapse/Bluezone_BC0275_building_collapse_debris_falling_rock_rubble_glass_010.wav",
+    "note": "倒塌 + 玻璃"
+   }
+  ]
+ },
+ "crunch": {
+  "desc": "踩扁路邊物（車、路燈、欄杆）",
+  "opt": {
+   "maxLen": 0.8,
+   "tailDb": -34,
+   "take": 3,
+   "minGap": 0.5
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_small_014.wav",
+    "note": "小玻璃碎"
+   },
+   {
+    "file": "Mechanical Wave - Torturing Metal/METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav",
+    "note": "金屬碎片",
+    "pitch": 1.1
+   },
+   {
+    "file": "Pole Position - The Metal Hit Sweeteners Library/Toolbox - DROP.wav",
+    "note": "工具箱掉落"
+   }
+  ]
+ },
+ "step": {
+  "desc": "腳步（硬地：柏油 / 水泥；其他地面先照舊合成）",
+  "opt": {
+   "maxLen": 0.45,
+   "tailDb": -30,
+   "take": 4,
+   "minGap": 0.35,
+   "fade": 0.5
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_robot_mechanical_footsteps_rusty_creak_005.wav",
+    "note": "機器人機械腳步"
+   },
+   {
+    "file": "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_015.wav",
+    "note": "石頭撞擊，降速變重",
+    "pitch": 0.6
+   },
+   {
+    "file": "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_041.wav",
+    "note": "石頭撞擊，降速",
+    "pitch": 0.6
+   }
+  ]
+ },
+ "land": {
+  "desc": "跳躍 / 空投落地",
+  "opt": {
+   "maxLen": 1.2,
+   "tailDb": -38,
+   "take": 2,
+   "minGap": 0.8
+  },
+  "src": [
+   {
+    "file": "344 Audio - Epic Impacts Vol. 1/Impact 021.wav",
+    "note": "大撞擊"
+   },
+   {
+    "file": "344 Audio - Epic Impacts Vol. 1/Impact 045.wav",
+    "note": "大撞擊"
+   },
+   {
+    "file": "BluezoneCorp - Stone Impact/Bluezone_BC0297_stone_impact_steel_bar_01_010.wav",
+    "note": "鋼條砸石，降速",
+    "pitch": 0.6
+   }
+  ]
+ },
+ "boost": {
+  "desc": "推進點火（按下的瞬間）",
+  "opt": {
+   "maxLen": 0.7,
+   "tailDb": -30,
+   "take": 3,
+   "minGap": 0.6,
+   "fade": 0.5
+  },
+  "src": [
+   {
+    "file": "InspectorJ - Essentials 03 Fireworks/FRWKComr_InsJ_Fireworks_Launch_Close_01-03.wav",
+    "note": "煙火發射，降速",
+    "pitch": 0.7
+   },
+   {
+    "file": "Pole Position - The Indoor Gun Acoustics 2 Library/Mossberg 12-Gauge - FIRING - Office Corridor - Single Shots - 20m Adjacent Room - M10.wav",
+    "note": "隔壁房間的霰彈槍：悶的砰，降速",
+    "pitch": 0.6,
+    "lp": 2500
+   }
+  ]
+ },
+ "deploy": {
+  "desc": "背部武器 / 裝置展開",
+  "opt": {
+   "maxLen": 0.6,
+   "tailDb": -32,
+   "take": 3,
+   "minGap": 0.4
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Industrial Lever Switch/Bluezone_BC0302_industrial_lever_switch_014.wav",
+    "note": "工業拉桿"
+   },
+   {
+    "file": "BluezoneCorp - Steampunk Mechanical Sounds/Bluezone_BC0282_steampunk_mechanical_mechanism_metal_008.wav",
+    "note": "機械機構"
+   },
+   {
+    "file": "Justsoundeffects - Industrial Robot/MECHHydr_Hydraulic Pressure Releasing_JSE_IR_01_Stereo.wav",
+    "note": "液壓洩壓"
+   }
+  ]
+ },
+ "stow": {
+  "desc": "收起武器",
+  "opt": {
+   "maxLen": 0.5,
+   "tailDb": -50,
+   "take": 3,
+   "minGap": 0.4,
+   "minLen": 0.3,
+   "thrDb": -18
+  },
+  "src": [
+   {
+    "file": "BluezoneCorp - Industrial Lever Switch/Bluezone_BC0302_industrial_lever_switch_039.wav",
+    "note": "工業拉桿"
+   },
+   {
+    "file": "BluezoneCorp - Industrial Lever Switch/Bluezone_BC0302_industrial_lever_switch_small_003.wav",
+    "note": "小拉桿"
+   },
+   {
+    "file": "Justsoundeffects - Industrial Robot/MECHClik_Tools Metal Snapping_JSE_IR_01_Mono.wav",
+    "note": "金屬扣上"
+   }
+  ]
+ },
+ "reload": {
+  "desc": "換彈 / 補給開始",
+  "opt": {
+   "maxLen": 0.8,
+   "tailDb": -50,
+   "take": 3,
+   "minGap": 0.5,
+   "minLen": 0.3,
+   "thrDb": -18
+  },
+  "src": [
+   {
+    "file": "Dramatic Cat - SVD Dragunov/GUNMech_SVD Dragunov 7.62×54R SOURCE Magazine Insert Slow_DRCA_DRAG_CO-100K.wav",
+    "note": "SVD 插彈匣"
+   },
+   {
+    "file": "Pole Position - Pvpjbv 2062 1982/Pvpjbv 2062 - t12 - VAR SFX - Cannon Reloading - ONBOARD - Trolly - MKH8040.wav",
+    "note": "戰車砲裝填"
+   },
+   {
+    "file": "Dramatic Cat - Saiga-12/GUNMech_Saiga 12 Cal.12 SOURCE Chamber Eject Bullet_DRCA_SG12_MKH416.wav",
+    "note": "Saiga 退殼"
+   }
+  ]
+ },
+ "reloadDone": {
+  "desc": "換彈完成 / 補滿",
+  "opt": {
+   "maxLen": 0.6,
+   "tailDb": -50,
+   "take": 3,
+   "minGap": 0.4,
+   "minLen": 0.3,
+   "thrDb": -18
+  },
+  "src": [
+   {
+    "file": "Pole Position - Franchi SPAS-12 Combat Shotgun/SPAS-12 - VAR SFX - Pump Action Fast - Close - MS - MKH418s.wav",
+    "note": "SPAS-12 快速泵動"
+   },
+   {
+    "file": "Pole Position - Colt Python .357 Magnum/Colt Python 357 Magnum - VAR SFX - Loading Gun - CO100K.wav",
+    "note": "左輪裝彈"
+   }
+  ]
  }
 }

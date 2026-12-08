@@ -1,65 +1,353 @@
 {
  "_readme": "遊戲全部音效盤點（2026-12-08）。status：b1 = 第一批（已有候選、遊戲已在用）、todo = 預定換錄音、synth = 建議維持合成（介面 / 警示 / 能量武器）。plan = 預定找的素材（D:/__Sonniss GDC 的資料夾名）。tools/audio/review.py 讀這份做評分頁",
  "groups": [
-  { "name": "武器開火", "items": [
-   { "ev": "sniper", "zh": "狙擊槍", "use": "玩家狙擊槍", "status": "b1" },
-   { "ev": "shotgun", "zh": "霰彈槍", "use": "霰彈槍、打樁拳", "status": "b1" },
-   { "ev": "mg", "zh": "機槍", "use": "玩家機槍（每秒 14 發，一發一聲）", "status": "b1" },
-   { "ev": "autocannon", "zh": "機砲", "use": "玩家機砲（每秒 6 發）", "status": "b1" },
-   { "ev": "enemyShot", "zh": "敵人的槍", "use": "所有敵人的實彈武器", "status": "b1" },
-   { "ev": "cannon", "zh": "加農砲", "use": "玩家背部加農砲、戰車主砲", "status": "b1" },
-   { "ev": "missile", "zh": "飛彈 / 火箭發射", "use": "直射飛彈、垂直飛彈、火箭莢艙", "status": "b1" },
-   { "ev": "lob", "zh": "曲射彈發射", "use": "榴彈、迫擊砲、榴彈砲、燒夷彈", "status": "b1" },
-   { "ev": "ciws", "zh": "近迫機砲", "use": "主動防禦裝置（持續連射）", "status": "todo", "plan": "AK5 / MP5 連發加速、Lynx .50" },
-   { "ev": "flame", "zh": "火焰噴射", "use": "火焰噴射器、汽油投射器", "status": "todo", "plan": "素材少：Campfire、Drill bursts 加工" },
-   { "ev": "beam", "zh": "光束步槍", "use": "光束步槍、脈衝光束", "status": "synth" },
-   { "ev": "saber", "zh": "光束劍揮動", "use": "光束劍", "status": "synth" },
-   { "ev": "saberHit", "zh": "光束劍命中", "use": "光束劍", "status": "synth" }
-  ]},
-  { "name": "命中與爆炸", "items": [
-   { "ev": "hit", "zh": "命中", "use": "子彈打中機體", "status": "b1" },
-   { "ev": "armorHit", "zh": "裝甲擋下", "use": "被剋制裝甲擋下的命中", "status": "b1" },
-   { "ev": "blast", "zh": "砲彈 / 飛彈爆炸", "use": "爆風、建築被炸", "status": "b1" },
-   { "ev": "explode", "zh": "機體爆炸", "use": "機體被擊毀、殘骸殉爆", "status": "b1" },
-   { "ev": "partBreak", "zh": "部位被打壞", "use": "手臂 / 頭 / 武器被打掉", "status": "todo", "plan": "Torturing Metal、Demolisher 金屬撞擊、Metal Hit Sweeteners" },
-   { "ev": "crash", "zh": "撞擊", "use": "撞牆、機體互撞、打樁拳打牆", "status": "todo", "plan": "Bumper Cars 撞擊、Stone Impact、Metal Hit Sweeteners" },
-   { "ev": "collapse", "zh": "建築倒塌", "use": "樓被打塌（現在借用爆炸聲）", "status": "todo", "plan": "BluezoneCorp Building Collapse、Debris & Rubble" },
-   { "ev": "crunch", "zh": "踩扁路邊物", "use": "踩車、踩路燈、踩欄杆", "status": "todo", "plan": "Glass、Cardboard、Stones and Debris" }
-  ]},
-  { "name": "機體移動", "items": [
-   { "ev": "step", "zh": "腳步", "use": "照地面換：柏油 / 沙 / 碎石 / 草 / 水邊", "status": "todo", "plan": "Excavator、Industrial Robot、Stone Impact、RYK Footstep" },
-   { "ev": "servo", "zh": "上半身轉動", "use": "伺服馬達（持續）", "status": "todo", "plan": "Industrial Robot、CV90 Fixing Turret、Tiny Gears" },
-   { "ev": "boost", "zh": "推進點火", "use": "按下推進的瞬間", "status": "todo", "plan": "素材少：Fireworks Launch、Cessna 208 渦輪加工" },
-   { "ev": "glide", "zh": "推進滑行", "use": "按住推進（持續）", "status": "todo", "plan": "素材少：Cessna 208、Industrial gas boiler 加工" },
-   { "ev": "land", "zh": "落地", "use": "跳躍 / 空投落地", "status": "todo", "plan": "Stone Impact、Epic Impacts、Excavator 放鏟" },
-   { "ev": "deploy", "zh": "展開", "use": "背部武器 / 裝置展開", "status": "todo", "plan": "Industrial Lever Switch、Metal Movements、Steampunk Mechanical" },
-   { "ev": "stow", "zh": "收起", "use": "收武器、酸液彈發射", "status": "todo", "plan": "同上" },
-   { "ev": "reload", "zh": "換彈 / 補給開始", "use": "補給站、裝置補充", "status": "todo", "plan": "SVD 換彈匣、Saiga 上膛、Pvpjbv 砲彈裝填" },
-   { "ev": "reloadDone", "zh": "換彈完成", "use": "補滿", "status": "todo", "plan": "SPAS-12 泵動、Colt Python 裝彈" }
-  ]},
-  { "name": "警示與介面（建議維持合成）", "items": [
-   { "ev": "lock", "zh": "鎖定", "use": "鎖上目標", "status": "synth" },
-   { "ev": "lockWarn", "zh": "被鎖定中", "use": "敵人在鎖你", "status": "synth" },
-   { "ev": "lockedWarn", "zh": "已被鎖定", "use": "敵人鎖上你了", "status": "synth" },
-   { "ev": "missileWarn", "zh": "飛彈來襲", "use": "飛彈追過來", "status": "synth" },
-   { "ev": "laserWarn", "zh": "雷射照射", "use": "被狙擊蓄力照到", "status": "synth" },
-   { "ev": "shellWarn", "zh": "砲彈來襲", "use": "火箭 / 加農砲朝你飛來", "status": "synth" },
-   { "ev": "incomingWarn", "zh": "砲擊警報", "use": "砲擊落在附近", "status": "synth" },
-   { "ev": "alarm", "zh": "警報", "use": "離開戰區、目標失敗", "status": "synth" },
-   { "ev": "warp", "zh": "傳送", "use": "傳送門", "status": "synth" },
-   { "ev": "click", "zh": "按鈕", "use": "介面點擊", "status": "synth" },
-   { "ev": "hover", "zh": "滑過按鈕", "use": "介面", "status": "synth" },
-   { "ev": "uiOpen", "zh": "面板打開", "use": "介面", "status": "synth" }
-  ]},
-  { "name": "環境音（每張地圖）", "items": [
-   { "ev": "ambCity", "zh": "城市底噪 / 車流", "use": "市區各版面的背景", "status": "todo", "plan": "UK Big City Exteriors、UK Traffic & Vehicles、UK Motorway" },
-   { "ev": "ambCar", "zh": "車經過 / 卡車 / 喇叭", "use": "市區、城郊", "status": "todo", "plan": "UK Traffic & Vehicles、SUV Dirt Track" },
-   { "ev": "ambSiren", "zh": "警笛", "use": "市區", "status": "todo", "plan": "InMotionAudio UK Police Vehicle、Fire Department Siren" },
-   { "ev": "ambPort", "zh": "港口：浪、海鷗、霧笛、金屬呻吟", "use": "港口、河岸", "status": "todo", "plan": "Industrial Harbor、Seaside Town、Yacht & Marina、Metal Tensions" },
-   { "ev": "ambWind", "zh": "風", "use": "城郊、峽谷、沙埋廢城", "status": "todo", "plan": "Geophonic Design、Wind and Rain" },
-   { "ev": "ambNature", "zh": "鳥叫、樹林", "use": "林地、城郊", "status": "todo", "plan": "Forest Textures、Pure Nature Ambiences、Italian ambience" },
-   { "ev": "ambOldtown", "zh": "鐘聲、木頭嘎吱", "use": "舊城區", "status": "todo", "plan": "Clocks and Mechanics、UK Residential" },
-   { "ev": "ambStrip", "zh": "賭場：歡呼、拉霸、霓虹電流", "use": "賭城大道", "status": "todo", "plan": "UK Seaside Town & Theme Park、Shops & Markets" }
-  ]}
+  {
+   "name": "武器開火",
+   "items": [
+    {
+     "ev": "sniper",
+     "zh": "狙擊槍",
+     "use": "玩家狙擊槍",
+     "status": "b1"
+    },
+    {
+     "ev": "shotgun",
+     "zh": "霰彈槍",
+     "use": "霰彈槍、打樁拳",
+     "status": "b1"
+    },
+    {
+     "ev": "mg",
+     "zh": "機槍",
+     "use": "玩家機槍（每秒 14 發，一發一聲）",
+     "status": "b1"
+    },
+    {
+     "ev": "autocannon",
+     "zh": "機砲",
+     "use": "玩家機砲（每秒 6 發）",
+     "status": "b1"
+    },
+    {
+     "ev": "enemyShot",
+     "zh": "敵人的槍",
+     "use": "所有敵人的實彈武器",
+     "status": "b1"
+    },
+    {
+     "ev": "cannon",
+     "zh": "加農砲",
+     "use": "玩家背部加農砲、戰車主砲",
+     "status": "b1"
+    },
+    {
+     "ev": "missile",
+     "zh": "飛彈 / 火箭發射",
+     "use": "直射飛彈、垂直飛彈、火箭莢艙",
+     "status": "b1"
+    },
+    {
+     "ev": "lob",
+     "zh": "曲射彈發射",
+     "use": "榴彈、迫擊砲、榴彈砲、燒夷彈",
+     "status": "b1"
+    },
+    {
+     "ev": "ciws",
+     "zh": "近迫機砲",
+     "use": "主動防禦裝置（持續連射）",
+     "status": "todo",
+     "plan": "AK5 / MP5 連發加速、Lynx .50"
+    },
+    {
+     "ev": "flame",
+     "zh": "火焰噴射",
+     "use": "火焰噴射器、汽油投射器",
+     "status": "todo",
+     "plan": "素材少：Campfire、Drill bursts 加工"
+    },
+    {
+     "ev": "beam",
+     "zh": "光束步槍",
+     "use": "光束步槍、脈衝光束",
+     "status": "synth"
+    },
+    {
+     "ev": "saber",
+     "zh": "光束劍揮動",
+     "use": "光束劍",
+     "status": "synth"
+    },
+    {
+     "ev": "saberHit",
+     "zh": "光束劍命中",
+     "use": "光束劍",
+     "status": "synth"
+    }
+   ]
+  },
+  {
+   "name": "命中與爆炸",
+   "items": [
+    {
+     "ev": "hit",
+     "zh": "命中",
+     "use": "子彈打中機體",
+     "status": "b1"
+    },
+    {
+     "ev": "armorHit",
+     "zh": "裝甲擋下",
+     "use": "被剋制裝甲擋下的命中",
+     "status": "b1"
+    },
+    {
+     "ev": "blast",
+     "zh": "砲彈 / 飛彈爆炸",
+     "use": "爆風、建築被炸",
+     "status": "b1"
+    },
+    {
+     "ev": "explode",
+     "zh": "機體爆炸",
+     "use": "機體被擊毀、殘骸殉爆",
+     "status": "b1"
+    },
+    {
+     "ev": "partBreak",
+     "zh": "部位被打壞",
+     "use": "手臂 / 頭 / 武器被打掉",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "crash",
+     "zh": "撞擊",
+     "use": "撞牆、機體互撞、打樁拳打牆",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "collapse",
+     "zh": "建築倒塌",
+     "use": "樓被打塌（現在借用爆炸聲）",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "crunch",
+     "zh": "踩扁路邊物",
+     "use": "踩車、踩路燈、踩欄杆",
+     "status": "b1",
+     "batch": 2
+    }
+   ]
+  },
+  {
+   "name": "機體移動",
+   "items": [
+    {
+     "ev": "step",
+     "zh": "腳步",
+     "use": "腳步（只有硬地：柏油 / 水泥換成錄音；沙、碎石、草、水邊還是合成）",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "servo",
+     "zh": "上半身轉動",
+     "use": "伺服馬達（持續）",
+     "status": "todo",
+     "plan": "Industrial Robot、CV90 Fixing Turret、Tiny Gears"
+    },
+    {
+     "ev": "boost",
+     "zh": "推進點火",
+     "use": "按下推進的瞬間",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "glide",
+     "zh": "推進滑行",
+     "use": "按住推進（持續）",
+     "status": "todo",
+     "plan": "素材少：Cessna 208、Industrial gas boiler 加工"
+    },
+    {
+     "ev": "land",
+     "zh": "落地",
+     "use": "跳躍 / 空投落地",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "deploy",
+     "zh": "展開",
+     "use": "背部武器 / 裝置展開",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "stow",
+     "zh": "收起",
+     "use": "收武器、酸液彈發射",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "reload",
+     "zh": "換彈 / 補給開始",
+     "use": "補給站、裝置補充",
+     "status": "b1",
+     "batch": 2
+    },
+    {
+     "ev": "reloadDone",
+     "zh": "換彈完成",
+     "use": "補滿",
+     "status": "b1",
+     "batch": 2
+    }
+   ]
+  },
+  {
+   "name": "警示與介面（建議維持合成）",
+   "items": [
+    {
+     "ev": "lock",
+     "zh": "鎖定",
+     "use": "鎖上目標",
+     "status": "synth"
+    },
+    {
+     "ev": "lockWarn",
+     "zh": "被鎖定中",
+     "use": "敵人在鎖你",
+     "status": "synth"
+    },
+    {
+     "ev": "lockedWarn",
+     "zh": "已被鎖定",
+     "use": "敵人鎖上你了",
+     "status": "synth"
+    },
+    {
+     "ev": "missileWarn",
+     "zh": "飛彈來襲",
+     "use": "飛彈追過來",
+     "status": "synth"
+    },
+    {
+     "ev": "laserWarn",
+     "zh": "雷射照射",
+     "use": "被狙擊蓄力照到",
+     "status": "synth"
+    },
+    {
+     "ev": "shellWarn",
+     "zh": "砲彈來襲",
+     "use": "火箭 / 加農砲朝你飛來",
+     "status": "synth"
+    },
+    {
+     "ev": "incomingWarn",
+     "zh": "砲擊警報",
+     "use": "砲擊落在附近",
+     "status": "synth"
+    },
+    {
+     "ev": "alarm",
+     "zh": "警報",
+     "use": "離開戰區、目標失敗",
+     "status": "synth"
+    },
+    {
+     "ev": "warp",
+     "zh": "傳送",
+     "use": "傳送門",
+     "status": "synth"
+    },
+    {
+     "ev": "click",
+     "zh": "按鈕",
+     "use": "介面點擊",
+     "status": "synth"
+    },
+    {
+     "ev": "hover",
+     "zh": "滑過按鈕",
+     "use": "介面",
+     "status": "synth"
+    },
+    {
+     "ev": "uiOpen",
+     "zh": "面板打開",
+     "use": "介面",
+     "status": "synth"
+    }
+   ]
+  },
+  {
+   "name": "環境音（每張地圖）",
+   "items": [
+    {
+     "ev": "ambCity",
+     "zh": "城市底噪 / 車流",
+     "use": "市區各版面的背景",
+     "status": "todo",
+     "plan": "UK Big City Exteriors、UK Traffic & Vehicles、UK Motorway"
+    },
+    {
+     "ev": "ambCar",
+     "zh": "車經過 / 卡車 / 喇叭",
+     "use": "市區、城郊",
+     "status": "todo",
+     "plan": "UK Traffic & Vehicles、SUV Dirt Track"
+    },
+    {
+     "ev": "ambSiren",
+     "zh": "警笛",
+     "use": "市區",
+     "status": "todo",
+     "plan": "InMotionAudio UK Police Vehicle、Fire Department Siren"
+    },
+    {
+     "ev": "ambPort",
+     "zh": "港口：浪、海鷗、霧笛、金屬呻吟",
+     "use": "港口、河岸",
+     "status": "todo",
+     "plan": "Industrial Harbor、Seaside Town、Yacht & Marina、Metal Tensions"
+    },
+    {
+     "ev": "ambWind",
+     "zh": "風",
+     "use": "城郊、峽谷、沙埋廢城",
+     "status": "todo",
+     "plan": "Geophonic Design、Wind and Rain"
+    },
+    {
+     "ev": "ambNature",
+     "zh": "鳥叫、樹林",
+     "use": "林地、城郊",
+     "status": "todo",
+     "plan": "Forest Textures、Pure Nature Ambiences、Italian ambience"
+    },
+    {
+     "ev": "ambOldtown",
+     "zh": "鐘聲、木頭嘎吱",
+     "use": "舊城區",
+     "status": "todo",
+     "plan": "Clocks and Mechanics、UK Residential"
+    },
+    {
+     "ev": "ambStrip",
+     "zh": "賭場：歡呼、拉霸、霓虹電流",
+     "use": "賭城大道",
+     "status": "todo",
+     "plan": "UK Seaside Town & Theme Park、Shops & Markets"
+    }
+   ]
+  }
  ]
 }

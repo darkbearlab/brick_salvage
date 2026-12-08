@@ -269,11 +269,13 @@ export const sfx = {
   enemyShot(p) { at(p, () => { if (play('enemyShot')) return; tone('sawtooth', 420, 110, 0.1, 0.08); noise(0.06, 0.18, 1400); }); },
   hit(p) { if (!voice('hit', 3, 50)) return; at(p, () => { if (play('hit')) return; tone('square', 320, 90, 0.06, 0.12); noise(0.04, 0.2, 3200); }); },
   armorHit(p) { if (!voice('ahit', 3, 50)) return; at(p, () => { if (play('armorHit')) return; tone('triangle', 1700, 1300, 0.05, 0.08); noise(0.03, 0.12, 6000, 3); }); },
-  partBreak(p) { at(p, () => { tone('sawtooth', 220, 40, 0.45, 0.3); noise(0.4, 0.6, 700, 0.6); tone('square', 2400, 1700, 0.08, 0.03); }); },
+  partBreak(p) { at(p, () => { if (play('partBreak')) return; tone('sawtooth', 220, 40, 0.45, 0.3); noise(0.4, 0.6, 700, 0.6); tone('square', 2400, 1700, 0.08, 0.03); }); },
   // 機體爆炸：中頻爆裂 + 低頻衝擊 + 隆隆尾巴（k = 大小）
   explode(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('explode', Math.min(1.3, k), k > 1.1 ? 0.88 : 1)) return; tone('sawtooth', 120, 25, 0.9, 0.4); noise(0.9, 0.8, 260, 0.4); sub(62, 24, 1.1, 0.3 * Math.min(1.2, k)); rumble(1.6 * Math.min(1.3, k), 0.14, 160); }, 3); },
   blast(p, k = 1) { if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => { if (play('blast', Math.min(1.3, 0.75 + 0.25 * k), k > 1.2 ? 0.9 : 1)) return; tone('triangle', 140, 30, 0.4, 0.3); noise(0.4, 0.6, 500, 0.5); if (k > 1.1) { sub(58, 26, 0.8, 0.16 * Math.min(1.4, k)); rumble(Math.min(1.6, k), 0.1, 150); } }, 2 * k); },
-  boost() { noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); noise(0.35, 0.16, 1800, 0.8, 0.03, 'highpass'); sub(90, 45, 0.18, 0.1); },
+  // 建築倒塌（2026-12-08）：有錄音就放倒塌聲，沒有就照舊借爆炸聲
+  collapse(p, k = 1) { if (!(VOL.real && BANK.collapse)) return this.blast(p, k); if (!Number.isFinite(k) || k <= 0) k = 1; if (!voice('boom')) return; at(p, () => play('collapse', Math.min(1.3, 0.7 + 0.25 * k), k > 1.4 ? 0.9 : 1), 2 * k); },
+  boost() { if (play('boost')) return; noise(0.28, 0.35, 700, 0.6); tone('sawtooth', 90, 180, 0.2, 0.06); noise(0.35, 0.16, 1800, 0.8, 0.03, 'highpass'); sub(90, 45, 0.18, 0.1); },
   // 按住推進：每 0.16 秒呼叫一次 → 接成一條連續的噴射聲（停了自己淡掉）
   glide() {
     holdVoice('glide', () => {
@@ -302,12 +304,13 @@ export const sfx = {
       return { g, src: [s, o], f, o, vol: 0.12 };
     }, (v, t) => { v.o.frequency.setTargetAtTime(73 + Math.random() * 4, t, 0.05); }, 0.08);
   },
-  crash(p) { at(p, () => { tone('triangle', 90, 30, 0.3, 0.3); noise(0.2, 0.5, 380, 0.6); }); },
+  crash(p) { at(p, () => { if (play('crash')) return; tone('triangle', 90, 30, 0.3, 0.3); noise(0.2, 0.5, 380, 0.6); }); },
   // 腳步（2026-12-05）：w = 重量 0～1，越重越低、越響、尾巴越長；加一聲金屬的喀
   // 2026-12-07：p = 那台機體 → 照腳下的地面（柏油 / 沙 / 碎石 / 草和林地 / 水邊）換聲音
   step(w = 0.5, p = null) {
     if (!ctx) return;
     const s = surfaceUnder(p);
+    if (s === HARD && play('step', 0.6 + w * 0.6, 1.12 - w * 0.25)) return;   // 硬地有錄音：越重越低越響（沙、碎石、草、水邊還是合成）
     tone('sine', 62 - w * 22, 26, 0.16 + w * 0.12, (0.1 + w * 0.09) * (s === SAND || s === SOFT ? 0.8 : 1));
     if (s === HARD) { noise(0.09 + w * 0.06, 0.1 + w * 0.08, 340 - w * 120, 0.9); tone('square', 1500 - w * 500, 900, 0.025, 0.012); noise(0.03, 0.03, 4200, 2, 0.01); }
     else if (s === SAND) { noise(0.2 + w * 0.08, 0.09 + w * 0.05, 2600, 0.5, 0, 'highpass'); noise(0.12, 0.08, 500, 0.8); tone('square', 1300 - w * 400, 900, 0.02, 0.006); }
@@ -335,10 +338,10 @@ export const sfx = {
       v.vol = 0.02 + r * 0.025;
     }, 0.1);
   },
-  crunch(p) { at(p, () => { tone('square', 260, 70, 0.12, 0.05); noise(0.16, 0.22, 1800, 0.7); noise(0.12, 0.12, 500, 1); }); },   // 踩扁路邊的東西
-  land() { tone('triangle', 80, 25, 0.5, 0.35); noise(0.45, 0.6, 300, 0.5); sub(55, 28, 0.5, 0.2); },
-  reload() { tone('square', 600, 300, 0.05, 0.08); noise(0.04, 0.15, 3000, 2); },
-  reloadDone() { tone('square', 300, 800, 0.07, 0.1); noise(0.05, 0.2, 2200, 2); },
+  crunch(p) { at(p, () => { if (play('crunch', 0.8)) return; tone('square', 260, 70, 0.12, 0.05); noise(0.16, 0.22, 1800, 0.7); noise(0.12, 0.12, 500, 1); }); },   // 踩扁路邊的東西
+  land() { if (play('land')) return; tone('triangle', 80, 25, 0.5, 0.35); noise(0.45, 0.6, 300, 0.5); sub(55, 28, 0.5, 0.2); },
+  reload() { if (play('reload')) return; tone('square', 600, 300, 0.05, 0.08); noise(0.04, 0.15, 3000, 2); },
+  reloadDone() { if (play('reloadDone')) return; tone('square', 300, 800, 0.07, 0.1); noise(0.05, 0.2, 2200, 2); },
   beam(p) { at(p, () => { tone('sine', 1800, 300, 0.18, 0.12); tone('square', 900, 200, 0.12, 0.05); }); },
   // 機槍（玩家）：一發一聲；沒有取樣就用以前的機砲合成音
   mg(p) { at(p, () => { if (play('mg')) return; tone('square', 700, 160, 0.06, 0.1); noise(0.05, 0.22, 2200, 0.8); noise(0.07, 0.12, 300, 0.7); }); },
@@ -356,8 +359,8 @@ export const sfx = {
   laserWarn() { tone('triangle', 2300, 1900, 0.035, 0.05); },       // 被雷射照到（狙擊蓄力中）：細的高音顫
   shellWarn() { tone('square', 1900, 2600, 0.05, 0.05); },          // 來襲標記：火箭 / 加農砲朝你飛來（一聲短促上揚）
   incomingWarn() { tone('sine', 740, 740, 0.22, 0.07); tone('sine', 520, 520, 0.3, 0.07, 0.24); },   // 來襲標記：砲擊落在你附近（低沉的兩聲警報，像 C-RAM）
-  deploy() { tone('square', 220, 520, 0.12, 0.08); noise(0.14, 0.22, 1600, 1.5); },
-  stow() { tone('square', 480, 200, 0.1, 0.07); noise(0.1, 0.18, 1400, 1.5); },
+  deploy() { if (play('deploy')) return; tone('square', 220, 520, 0.12, 0.08); noise(0.14, 0.22, 1600, 1.5); },
+  stow() { if (play('stow')) return; tone('square', 480, 200, 0.1, 0.07); noise(0.1, 0.18, 1400, 1.5); },
   alarm() { tone('square', 880, 880, 0.16, 0.07); tone('square', 660, 660, 0.2, 0.07, 0.18); },
   warp() { tone('sine', 220, 1800, 1.4, 0.12); tone('triangle', 110, 900, 1.2, 0.06); noise(1.2, 0.18, 4000, 2); },
   flame(p) { at(p, () => { noise(0.16, 0.13, 700, 0.6); tone('sawtooth', 70, 50, 0.12, 0.03); }); },

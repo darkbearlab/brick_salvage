@@ -105,7 +105,7 @@ function render() {
     if (!items.length) return '';
     return `<h2>${esc(g.name)}</h2>` + items.map(it => `
       <section class="card ${it.status}" data-ev="${esc(it.ev)}">
-        <div class="head"><h3>${esc(it.zh)}</h3><span class="code">${esc(it.ev)}</span><span class="st ${it.status}">${ST[it.status]}</span>
+        <div class="head"><h3>${esc(it.zh)}</h3><span class="code">${esc(it.ev)}</span><span class="st ${it.status}">${ST[it.status]}</span>${it.batch === 2 ? '<span class="st todo">第二批・新</span>' : ''}
           <span class="use">${esc(it.use)}</span>${it.plan ? `<span class="plan">${esc(it.plan)}</span>` : ''}</div>
         ${it.cands?.length ? `<div class="rows">${it.cands.map(c => { const k = it.ev + '--' + c.id; return `
           <div class="row${c.inUse ? ' inuse' : ''}">

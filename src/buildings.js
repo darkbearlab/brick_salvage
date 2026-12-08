@@ -572,7 +572,7 @@ function collapse(t, dx, dz, quiet = false) {   // quiet：整棟一起垮的時
       life: R(1.4, 2.4), s: R(0.45, 0.8), c0: t.rock ? 0x9a8c76 : 0xa8a298, c1: t.rock ? 0x5e5448 : 0x6a665e, drag: 1.8, delay: R(0, 0.25) });
   }
   if (!t.rock && Math.random() < 0.6) { explosion(cx, 0.8, cz, 0.45); burnAt(cx, 0.3, cz, R(4, 8), 0.6); }   // 岩石碎掉：只有灰塵
-  sfx.blast({ x: cx, z: cz }, 1.3);
+  sfx.collapse({ x: cx, z: cz }, 1.3);
 }
 const SHADE = new Map();
 const shade = (hex, k) => { const key = hex * 1024 + Math.round(k * 1000); let r = SHADE.get(key); if (r === undefined) { col.setHex(hex).multiplyScalar(k); r = col.getHex(); if (SHADE.size < 50000) SHADE.set(key, r); } return r; };
@@ -614,7 +614,7 @@ function wholeCollapse(B) {
     }
     for (let i = 0; i < Math.min(4, 1 + ts.length / 6); i++) explosion(cx + R(-r, r) * 0.6, 0.8, cz + R(-r, r) * 0.6, 0.5);
   }
-  sfx.blast({ x: cx, z: cz }, 1.6); if (!HEADLESS) addTrauma(0.25);
+  sfx.collapse({ x: cx, z: cz }, 1.6); if (!HEADLESS) addTrauma(0.25);
 }
 // 殘牆：留貼地的一截（每一柱 2～5 塊、高低不一），上面的全部垮掉
 function stub(t) {
