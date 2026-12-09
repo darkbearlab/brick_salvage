@@ -61,15 +61,29 @@
      "ev": "ciws",
      "zh": "近迫機砲",
      "use": "主動防禦裝置（持續連射）",
-     "status": "todo",
-     "plan": "AK5 / MP5 連發加速、Lynx .50"
+     "status": "b1",
+     "batch": 5
+    },
+    {
+     "ev": "ciwsBurst",
+     "zh": "近迫機砲（整串 / 停轉）",
+     "use": "近迫機砲一串連發、收尾",
+     "status": "b1",
+     "batch": 5
     },
     {
      "ev": "flame",
      "zh": "火焰噴射",
      "use": "火焰噴射器、汽油投射器",
-     "status": "todo",
-     "plan": "素材少：Campfire、Drill bursts 加工"
+     "status": "b1",
+     "batch": 5
+    },
+    {
+     "ev": "flameBurst",
+     "zh": "火焰噴射（點火 / 短噴）",
+     "use": "火焰噴射起手、短噴",
+     "status": "b1",
+     "batch": 5
     },
     {
      "ev": "beam",
@@ -126,6 +140,13 @@
      "batch": 2.5
     },
     {
+     "ev": "partBreakX",
+     "zh": "部位被打壞（新素材）",
+     "use": "手臂 / 頭 / 武器被打掉",
+     "status": "b1",
+     "batch": 5
+    },
+    {
      "ev": "crash",
      "zh": "撞擊",
      "use": "撞牆、機體互撞、打樁拳打牆",
@@ -168,8 +189,15 @@
      "ev": "servo",
      "zh": "上半身轉動",
      "use": "伺服馬達（持續）",
-     "status": "todo",
-     "plan": "Industrial Robot、CV90 Fixing Turret、Tiny Gears"
+     "status": "b1",
+     "batch": 5
+    },
+    {
+     "ev": "servoLoop",
+     "zh": "伺服運轉（循環）",
+     "use": "機體轉身 / 手臂轉動時的持續運轉聲",
+     "status": "b1",
+     "batch": 5
     },
     {
      "ev": "boost",
@@ -179,11 +207,25 @@
      "batch": 2
     },
     {
+     "ev": "boostX",
+     "zh": "推進點火（新素材）",
+     "use": "按下推進的那一下",
+     "status": "b1",
+     "batch": 5
+    },
+    {
      "ev": "glide",
      "zh": "推進滑行",
      "use": "按住推進（持續）",
      "status": "b1",
      "batch": 4
+    },
+    {
+     "ev": "jetLoop",
+     "zh": "推進維持（循環，新素材）",
+     "use": "按住推進的持續噴射聲",
+     "status": "b1",
+     "batch": 5
     },
     {
      "ev": "land",
@@ -334,8 +376,8 @@
      "ev": "ambWind",
      "zh": "風",
      "use": "城郊、峽谷、沙埋廢城",
-     "status": "todo",
-     "plan": "Geophonic Design、Wind and Rain"
+     "status": "b1",
+     "batch": 5
     },
     {
      "ev": "ambNature",
@@ -355,8 +397,8 @@
      "ev": "ambStrip",
      "zh": "賭場：歡呼、拉霸、霓虹電流",
      "use": "賭城大道",
-     "status": "todo",
-     "plan": "UK Seaside Town & Theme Park、Shops & Markets"
+     "status": "b1",
+     "batch": 5
     }
    ]
   }

@@ -632,5 +632,447 @@
     "pitch": 0.6
    }
   ]
+ },
+ "ciws": {
+  "desc": "近迫機砲連射（循環，2026-12-09 Freesound CC0）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 0.15
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/165042__rob762x51__minigun-burst-audio.wav",
+    "note": "轉管機槍持續連射",
+    "from": 3,
+    "to": 7
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/611449__seidhepriest__m61a2-minigun.wav",
+    "note": "M61 持續段",
+    "from": 0.3,
+    "to": 2.8
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/239596__mikewest__gatling-gun-close.wav",
+    "note": "Gatling 近距離",
+    "from": 0.5,
+    "to": 4.5
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/153492__steelskull__minigun-shooting-awesome-sound.wav",
+    "note": "轉管機槍，較遠",
+    "from": 1,
+    "to": 8
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/85246__rob762x51__minigun_ver1.wav",
+    "note": "轉管機槍，第二段",
+    "from": 2.5,
+    "to": 5.8
+   }
+  ]
+ },
+ "ciwsBurst": {
+  "desc": "近迫機砲：一串連發 / 停轉收尾（2026-12-09）",
+  "tag": "x",
+  "opt": {
+   "maxLen": 4.5,
+   "tailDb": -45,
+   "minLen": 1.5,
+   "take": 1,
+   "fade": 0.3
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/163119__qubodup__navy-mk-15-phalanx-ciws-anti-air-fast-burst.flac",
+    "note": "Phalanx CIWS 真實快速連發"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/611449__seidhepriest__m61a2-minigun.wav",
+    "note": "M61 整串"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ciws/239596__mikewest__gatling-gun-close.wav",
+    "note": "Gatling 收尾停轉",
+    "from": 4.5,
+    "to": 7.7
+   }
+  ]
+ },
+ "flame": {
+  "desc": "火焰噴射持續段（循環，2026-12-09）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 0.4
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/395039__aslakhostaker__flamethrower_weapon_long_bursts.wav",
+    "note": "火焰噴射器武器，長噴",
+    "from": 2.2,
+    "to": 12
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/395038__aslakhostaker__flamethrower_weapon_short_medium_bursts.wav",
+    "note": "火焰噴射器武器，短噴的中段",
+    "from": 10,
+    "to": 14
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/572395__guialgarve__flame_thrower.wav",
+    "note": "火焰噴射器",
+    "from": 1.5,
+    "to": 11
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/244230__syntaxseed__gas-torch-burn.flac",
+    "note": "瓦斯噴燈燃燒",
+    "from": 1,
+    "to": 12
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/453408__kyles__blowtorch-light-and-run-flame-good-detail-on-off2.flac",
+    "note": "吹管燃燒",
+    "from": 10,
+    "to": 30
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/243763__nickpeeters__gas-vuur-dakwerken-gasbrander-luchtballon.wav",
+    "note": "屋頂用瓦斯噴槍",
+    "from": 1,
+    "to": 9
+   }
+  ]
+ },
+ "flameBurst": {
+  "desc": "火焰噴射：點火 / 短噴（2026-12-09）",
+  "tag": "x",
+  "opt": {
+   "maxLen": 3.5,
+   "tailDb": -40,
+   "minGap": 1.0,
+   "minLen": 0.8,
+   "take": 4,
+   "fade": 0.35,
+   "thrDb": -25
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/395038__aslakhostaker__flamethrower_weapon_short_medium_bursts.wav",
+    "note": "火焰噴射器短噴"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/flame/244229__syntaxseed__gas-torch-light.flac",
+    "note": "噴燈點火",
+    "from": 3.5,
+    "take": 2
+   }
+  ]
+ },
+ "servo": {
+  "desc": "機體伺服 / 液壓動作（2026-12-09）",
+  "tag": "x",
+  "opt": {
+   "maxLen": 2.0,
+   "tailDb": -35,
+   "minGap": 0.6,
+   "minLen": 0.3,
+   "take": 3,
+   "fade": 0.4,
+   "thrDb": -14,
+   "keepDb": -14
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/123253__skullsmasha__mechanicalclamp.wav",
+    "note": "液壓夾具"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/212941__nuckan__hydraulics.wav",
+    "note": "液壓"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/403075__chainsaw_dinner_party__homemade-hydraulic-hoist.wav",
+    "note": "自製液壓吊車"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/637811__kyles__scissor-lifts-machines-up-down-hydraulic-movements2.flac",
+    "note": "剪式升降機"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/693568__schots__canal-lock-doors-opening-and-closing.wav",
+    "note": "運河閘門開關"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/866648__andriejus__hydraulic-press-working-and-shut-down.wav",
+    "note": "液壓機"
+   }
+  ]
+ },
+ "servoLoop": {
+  "desc": "機體伺服運轉聲（循環，2026-12-09）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 0.5
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/234283__vumseplutten1709__engine5.wav",
+    "note": "馬達運轉",
+    "from": 10,
+    "to": 25
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/412204__editboy23__factory-with-robotic-arm-movements-and-metal-sounds.wav",
+    "note": "工廠機械手臂",
+    "from": 2,
+    "to": 14
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/866648__andriejus__hydraulic-press-working-and-shut-down.wav",
+    "note": "液壓機運轉",
+    "from": 3,
+    "to": 18
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/servo/453306__kyles__machine-hydraulic-metal-cutter.flac",
+    "note": "液壓切割機",
+    "from": 5,
+    "to": 20
+   }
+  ]
+ },
+ "partBreakX": {
+  "desc": "部位破壞：新素材（2026-12-09）",
+  "tag": "x",
+  "opt": {
+   "maxLen": 2.2,
+   "tailDb": -45,
+   "minGap": 0.6,
+   "minLen": 0.5,
+   "take": 3,
+   "fade": 0.4,
+   "thrDb": -16,
+   "keepDb": -12
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/562198__gristi__snd_metal_smash.wav",
+    "note": "金屬砸爛"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/859154__qubodup__loud-bang-crashing-metal-chunk-dropped-in-metal-dumpster.flac",
+    "note": "金屬塊砸進鐵桶",
+    "thrDb": -30,
+    "clipOk": true
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/587443__samsterbirdies__scrap-metal-dropping-crashing.flac",
+    "note": "廢金屬掉落"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/675486__craigsmith__s35-22-steel-girders-wrench-and-tear-creaking-metal.wav",
+    "note": "鋼樑扭曲撕裂",
+    "maxLen": 3.0
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/451665__kyles__school-bus-truck-destroy-crush-smash-window-break-metal-bend-wreck-crunch-with-forklift-yes-a-forklift-because-why-not.flac",
+    "note": "校車被壓爛"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/partBreak/451369__kyles__demolition-site-machines-diggers-tearing-buildings-apart-broken-glass-metal-concrete-debris-rubble-rumble-slight-echo-and-crowd5-india.flac",
+    "note": "拆除現場"
+   }
+  ]
+ },
+ "boostX": {
+  "desc": "推進點火：新素材（2026-12-09）",
+  "tag": "x",
+  "opt": {
+   "maxLen": 3.5,
+   "tailDb": -35,
+   "minGap": 2.0,
+   "minLen": 1.0,
+   "take": 3,
+   "fade": 0.4
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/162242__surrey_film__eurofighter-afterburner-woomph.wav",
+    "note": "戰機後燃器轟一聲",
+    "from": 7,
+    "to": 16,
+    "take": 1
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/182794__qubodup__rocket-launch.flac",
+    "note": "火箭發射起步"
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/704945__c-v__jet-engine-start-cart.wav",
+    "note": "噴射引擎啟動",
+    "from": 5,
+    "to": 25,
+    "take": 1
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/18525__technicus__jet-truck.wav",
+    "note": "噴射卡車",
+    "take": 1
+   }
+  ]
+ },
+ "jetLoop": {
+  "desc": "推進維持聲（循環，2026-12-09）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 0.5
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/104883__stoneyj__afterburner-sound.wav",
+    "note": "後燃器持續",
+    "from": 10,
+    "to": 18
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/18525__technicus__jet-truck.wav",
+    "note": "噴射卡車持續",
+    "from": 2,
+    "to": 10
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/205581__qubodup__jet-turbine-noise.flac",
+    "note": "噴射渦輪",
+    "from": 10,
+    "to": 25
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/613855__felixblume__rocket-launch-rumble-at-canaveral.wav",
+    "note": "火箭發射低頻轟鳴",
+    "from": 20,
+    "to": 40
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/803852__sanderboah__rocket-launch.wav",
+    "note": "火箭發射",
+    "from": 5,
+    "to": 20
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/boost/704945__c-v__jet-engine-start-cart.wav",
+    "note": "噴射引擎運轉",
+    "from": 30,
+    "to": 50
+   }
+  ]
+ },
+ "ambStrip": {
+  "desc": "賭城大道環境音（循環，2026-12-09）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 1.5
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/195907__elliotgoldner__atmos_-walk-around-greektown-casino-detroit.wav",
+    "note": "底特律賭場內走動",
+    "from": 20,
+    "to": 50
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/277444__mhtaylor67__casino-floor-phoenix-az-audio-field-recording-mono.wav",
+    "note": "鳳凰城賭場大廳",
+    "from": 10,
+    "to": 40
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/765064__getwecked__casino-ambiance.wav",
+    "note": "賭場環境",
+    "from": 60,
+    "to": 90
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/438129__craigsmith__g16-05-casino-ambience.wav",
+    "note": "賭場環境",
+    "from": 5,
+    "to": 35
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/79088__markystar__akasakapachinkoparlorlunchtime_4micsstereoexpanded.wav",
+    "note": "赤坂柏青哥店",
+    "from": 10,
+    "to": 40
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambStrip/320006__disasterservices__quarters-from-machine.wav",
+    "note": "硬幣掉出機台",
+    "from": 10,
+    "to": 40
+   }
+  ]
+ },
+ "ambWind": {
+  "desc": "峽谷 / 沙漠風（循環，2026-12-09）",
+  "tag": "x",
+  "loop": true,
+  "opt": {
+   "xfade": 1.5
+  },
+  "src": [
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/827840__sassaby__wind-in-the-mexican-desert.wav",
+    "note": "墨西哥沙漠風",
+    "from": 20,
+    "to": 50
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/848732__tedmasterweb__wind-blowing-through-canyon.wav",
+    "note": "峽谷風",
+    "from": 10,
+    "to": 40
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/438869__craigsmith__g56-14-dry-wind-gusts.wav",
+    "note": "乾燥陣風",
+    "from": 10,
+    "to": 40
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/710090__felixblume__self-storage-exterior-with-loud-gust-of-wind-blowing-sand-and-bushes-city-siren-far.wav",
+    "note": "強陣風吹沙，遠處警笛",
+    "from": 30,
+    "to": 60
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/667738__felixblume__loud-wind-pushing-tumbleweed-on-dry-grass-with-muffled-gust-of-wind-sometimes-cars-passing-close-on-the-road-behind-recorded-in-magdalena-road-new-mexico.wav",
+    "note": "風滾草、乾草地",
+    "from": 30,
+    "to": 60
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/156414__felixblume__wind-blowing-into-some-cactus-spine-on-the-top-of-the-mountain-in-the-desert-of-atacama-chile.wav",
+    "note": "阿塔卡馬沙漠山頂",
+    "from": 20,
+    "to": 50
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/527431__brunoauzet__desert-gale-force-wind-on-window.wav",
+    "note": "沙漠強風打窗",
+    "from": 30,
+    "to": 60
+   },
+   {
+    "file": "D:/_遊戲素材/__sfx_extra/ambWind/852882__fran_marenco__low-wind-guts-vegetation.wav",
+    "note": "低風、植物",
+    "from": 20,
+    "to": 50
+   }
+  ]
  }
 }
