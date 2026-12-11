@@ -154,7 +154,9 @@ function newSquad(team, p, lane, task = null, back = 0) {
 function spawnGrunt(team, at = null) {
   const p = F.pts.find(q => q.type === 'hq' && q.home === team && q.owner === team) ?? F.pts.find(q => q.owner === team);
   if (!p) return null;
-  const pos = at ?? { x: p.x + (Math.random() - 0.5) * 16, z: p.z + (Math.random() - 0.5) * 16 };
+  if (!at && p.type === 'hq' && threatened(p, team)) return null;   // 本陣被攻：不在圈裡生雜魚機（2026-12-11 試玩：生在圈裡 → 清空了也讀不了條）
+  const back = team === 'blue' ? -1 : 1;
+  const pos = at ?? { x: p.x + back * (FRONT.capR + 6 + Math.random() * 6), z: p.z + (Math.random() - 0.5) * 30 };   // 生在本陣後面、圈外
   return F.ctx.spawn(team, FRONT.units[Math.floor(Math.random() * FRONT.units.length)], pos);
 }
 export function clearFront() {
@@ -193,6 +195,12 @@ export function stepFront(dt, enemies) {
 // 玩家：自己的區段裡回耐久、補給站附近補彈藥
 function stepPlayer(dt, me) {
   if (!me?.alive || me.drop) return;
+  const ehq = F.pts.find(p => p.type === 'hq' && p.home === 'red');
+  if (ehq.owner === 'red' && !canTake(ehq, 'blue') && Math.hypot(me.x - ehq.x, me.z - ehq.z) < FRONT.capR + 8 && F.t > (F.lockT ?? 0)) {
+    F.lockT = F.t + 20;
+    const left = F.pts.filter(q => q.type !== 'hq' && q.home === 'red' && q.owner === 'red').map(q => q.label).join('、');
+    banner(`敵方本陣還鎖著：先拿下 ${left} 其中 ${2 - F.pts.filter(q => q.type !== 'hq' && q.home === 'red' && q.owner === 'blue').length} 個`, 6);
+  }
   const near = nearestPt(me.x, me.z);
   if (near.owner === 'blue' && Math.hypot(near.x - me.x, near.z - me.z) < FRONT.regenR)
     for (const p of Object.values(me.parts ?? {})) if (p.hp > 0 && !p.broken) p.hp = Math.min(p.max, p.hp + p.max * FRONT.regen * dt);
@@ -449,7 +457,7 @@ function chip(p) {
   const bar = (v, c) => `<div style="height:3px;margin-top:2px;background:rgba(255,255,255,.12)"><div style="height:3px;width:${v.toFixed(0)}%;background:${c}"></div></div>`;
   const rout = p.rout.blue > 0 || p.rout.red > 0;
   return `<div style="display:inline-block;width:46px;margin:0 3px;vertical-align:top">
-    <div style="border:1px solid ${TEAM_CSS[p.owner]};background:rgba(10,14,20,.55);padding:1px 0;font-weight:600;color:${TEAM_CSS[p.owner]};${p.contested ? 'animation:none;opacity:.75' : ''}">${p.label}${p.type === 'supply' ? '＋' : ''}${rout ? '！' : ''}</div>
+    <div style="border:1px solid ${TEAM_CSS[p.owner]};background:rgba(10,14,20,.55);padding:1px 0;font-weight:600;color:${TEAM_CSS[p.owner]};${p.contested ? 'animation:none;opacity:.75' : ''}">${p.label}${p.type === 'supply' ? '＋' : ''}${rout ? '！' : ''}${p.type === 'hq' && !canTake(p, other(p.owner)) ? '<span style="opacity:.7;font-weight:400">鎖</span>' : ''}</div>
     ${p.prog > 0 ? `<div style="height:2px;background:${TEAM_CSS[p.capBy] ?? '#fff'};width:${(p.prog * 100).toFixed(0)}%"></div>` : ''}
     ${bar(p.morale.blue, TEAM_CSS.blue)}${bar(p.morale.red, TEAM_CSS.red)}</div>`;
 }
