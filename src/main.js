@@ -56,6 +56,7 @@ import { updateLockWarn } from './lockwarn.js';
 import { updateThreats } from './threatmark.js';
 import { cityGameMap } from './cityart.js';
 import { inCombatZone, setCombatZone, updateCombatZone } from './combatzone.js';
+import { FRONT, clearFront, frontMap, frontMarks, frontPlayerDown, frontRespawnAt, startFront, stepFront } from './frontline.js';
 import { aceSpots, clearOp, opFailed, opMarks, opPost, opText, refillMech, startOp, stepOp } from './operation.js';
 import { spawnCivilians, updateCivilians } from './civilians.js';
 import { clearInfantry, infInfo, infantryArena, reinforceInfantry, startBarrage, startInfantry, updateInfantry } from './infantry.js';
@@ -99,6 +100,7 @@ function spawnPlayer(x = PLAYER_START.x, z = PLAYER_START.z, yaw = Math.PI, lo =
     if (MODE.name === 'conquest') { conquestDeath(player); toast('機體損毀・選擇下一台機體'); return; }   // 據點戰：戰績、階段，開選機體畫面
     if (MODE.name === 'theseus') { if (MODE.result !== 'win') { MODE.endT = 3.4; MODE.result = 'lose'; } return; }
     if (MODE.name === 'duel' || MODE.name === 'endless' || MODE.name === 'explore') { MODE.endT = 3.4; MODE.result = 'lose'; }
+    else if (MODE.name === 'front') { respawnT = FRONT.respawn; frontPlayerDown(player); toast(`機體損毀・${FRONT.respawn} 秒後在本陣重新出擊`); }
     else { respawnT = 2.5; toast('機體損毀'); }
   };
   return player;
@@ -124,6 +126,7 @@ function resetWorld(map = null) {
   unlockView();   // 拼裝連戰鎖住的視角：離開就換回設定的（還在這個模式的話 thWorld 會再鎖上）
   clearConquest(); G.noKillCam = false; $('cqOver').classList.add('hidden');
   clearInfantry();   // 步兵測試場的步兵、戰壕
+  clearFront();   // 大戰線的據點標示、戰況列
   if (TH?.op) { clearOp(TH.op); TH.op = null; TH.obj = null; }   // 作戰（operation.js）
   if (TH?.obj) { clearObjective(TH.obj); TH.obj = null; }   // 市區目標戰的標示（objectives.js）
   $('cqPick').classList.add('hidden'); document.body.classList.remove('cqplay'); cqPickKey = ''; cqOrderKey = '';
@@ -516,6 +519,48 @@ function startConquestMode(fresh = false) {
   document.querySelector('#watch .whint').textContent = '拖曳 / WASD 自由鏡頭・滾輪縮放・Q / E 上一台 / 下一台・F 跟隨・V 俯視 / 追尾・1～6 指定・Tab 總覽・Esc 暫停';
   $('cqCamBar').classList.remove('hidden');
   startConquest(CQ_ARENA, toast);
+}
+// ---------- 大戰線（獨立模式，原型，2026-12-11；src/frontline.js、提案 docs/FRONTLINE_PROPOSAL.md）----------
+// 玩家開整備組好的機體當藍軍，跟一千多個步兵、雙方雜魚機搶據點；被擊墜在本陣重新出擊，本陣被打下才輸
+let FRONT_MAP = null;
+function frontSpawn(team, kind, at, opts = {}) {
+  if (opts.ace) {
+    const P = ENEMY_PRESETS[Math.floor(Math.random() * ENEMY_PRESETS.length)];
+    const e = spawnEnemy(player, P, at, { team, colors: GRUNT_COLORS, diff: DIFFS.normal, noDrop: true });
+    e.ai.flank = infGroup();
+    return e;
+  }
+  const e = spawnEnemy(player, gruntOf(kind), at, { team, colors: team === 'blue' ? BLUE_COLORS : GRUNT_COLORS, grunt: true, noDrop: true });
+  e.ai.flank = infGroup();
+  return e;
+}
+function startFrontline() {
+  FRONT_MAP ??= frontMap();
+  resetWorld(FRONT_MAP); applyHeavy(); applySwarm();
+  MODE.name = 'front';
+  AI.sandbox = false; AI.passive = false; AI.diff = DIFFS.normal;
+  const at = frontRespawnAt(FRONT_MAP);
+  spawnPlayer(at.x, at.z, Math.PI / 2);
+  player.team = 'blue';
+  showHud();
+  initMinimap([{ buildings: FRONT_MAP.buildings }]); revealAll();
+  startFront(FRONT_MAP, { toast, spawn: frontSpawn, player: () => player, remove: e => removeEnemy(e) });
+  toast('大戰線（試作）：拿下敵方本陣');
+}
+function frontRespawn() {
+  const at = frontRespawnAt();
+  spawnPlayer(at.x, at.z, Math.PI / 2);
+  player.team = 'blue';
+  toast('重新出擊');
+}
+function showFrontResult(r) {
+  G.paused = true;
+  sfx.click();
+  showPanel(r === 'win' ? '大戰線・勝利' : r === 'lose' ? '大戰線・敗北' : '大戰線・平手', r === 'win' ? '拿下敵方本陣' : r === 'lose' ? '我方本陣失守' : '時間到，雙方據點一樣多', [
+    { label: '再打一場', primary: true, run: startFrontline },
+    { label: '整備', run: () => { hidePanel(); openGarageFrom('result'); } },
+    { label: '回主選單', run: showMenu },
+  ]);
 }
 // ---------- 步兵測試場（2026-12-08，純觀戰；src/infantry.js）----------
 // 一片空地 + 兩邊各兩道戰壕；藍紅各 8 個十人小隊 + 6 台雜魚機（戰車、步兵戰車、吉普、飛彈車、人型）；
@@ -1691,14 +1736,14 @@ function showPanel(title, html, buttons) {
 }
 function hidePanel() { $('panel').classList.add('hidden'); }
 const panelOpen = () => !$('panel').classList.contains('hidden');
-function restart() { MODE.name === 'city' ? startCity(MODE.city.seed) : MODE.name === 'theseus' ? startTheseus() : MODE.name === 'online' ? startOnline() : MODE.name === 'conquest' ? startConquestPlay() : MODE.name === 'explore' ? startRun() : MODE.name === 'endless' ? startEndless() : MODE.name === 'duel' ? startDuel(MODE.duel.preset, MODE.duel.diffKey) : MODE.name === 'watch' ? nextWatch() : startSandbox(); }
+function restart() { MODE.name === 'front' ? startFrontline() : MODE.name === 'city' ? startCity(MODE.city.seed) : MODE.name === 'theseus' ? startTheseus() : MODE.name === 'online' ? startOnline() : MODE.name === 'conquest' ? startConquestPlay() : MODE.name === 'explore' ? startRun() : MODE.name === 'endless' ? startEndless() : MODE.name === 'duel' ? startDuel(MODE.duel.preset, MODE.duel.diffKey) : MODE.name === 'watch' ? nextWatch() : startSandbox(); }
 const WATCH_LIMIT = 180;   // 觀戰一場最多幾秒（遊戲時間）
 const nextWatch = () => MODE.kind === 'conquest' ? startConquestMode() : MODE.kind === 'infantry' ? (MODE.sub === 'line' ? startInfantryLine() : MODE.sub === 'assault' ? startInfantryAssault() : startInfantryField()) : startBrainPack();
 function pause() {
   if (veilActive()) return;   // 轉場遮幕蓋著的時候不能暫停（不然離開模式後遮幕的 callback 還會跑）
   hideBrief();
   G.paused = true;
-  showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}・視角 ${VIEW_NAMES[TH.R.view]}<br>重新開始會從第 1 場重來（可以重選視角）` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
+  showPanel('暫停', MODE.name === 'theseus' ? `拼裝連戰・第 ${TH.R.stage} 場 / ${TR.RULES.stages}・視角 ${VIEW_NAMES[TH.R.view]}<br>重新開始會從第 1 場重來（可以重選視角）` : MODE.name === 'explore' ? `遠征・地圖 #${EX.map.seed}<br>${runSummary()}` : MODE.name === 'endless' ? `無盡模式・${mmss(EN.t)}・擊破 ${EN.kills}` : MODE.name === 'duel' ? `對戰・${DIFFS[MODE.duel.diffKey].name}` : MODE.name === 'watch' ? `觀戰（王牌 vs 雜魚包）・第 ${MODE.round} 場` : MODE.name === 'front' ? '大戰線（試作）・拿下敵方本陣就贏，我方本陣被打下就輸' : MODE.name === 'conquest' ? '據點戰・你是藍隊 1 號機・Tab 地圖與戰績' : MODE.name === 'online' ? '線上據點戰（伺服器上跑，暫停不會停住比賽）・Tab 地圖與戰績' : '試玩場', [
     { label: '繼續', primary: true, run: () => { hidePanel(); G.paused = false; } },
     { label: MODE.name === 'watch' ? '下一場' : '重新開始', run: restart },
     ...(MODE.name === 'theseus' && TH && !garage.open ? [{ label: TH.auto ? '關掉自動駕駛（自己開）' : '開自動駕駛', run: () => { thAuto(!TH.auto); hidePanel(); G.paused = false; toast(TH.auto ? '自動駕駛：電腦接手' : '自動駕駛關掉了：換你開'); } }] : []),
@@ -1770,6 +1815,7 @@ $('mExplore').onclick = () => {
   ]);
 };
 $('mConquest').onclick = () => { unlockAudio(); sfx.click(); startConquestPlay(); };
+$('mFront').onclick = () => { unlockAudio(); sfx.click(); startFrontline(); };
 $('mOnline').onclick = () => { unlockAudio(); sfx.click(); startOnline(); };
 $('mWatchMenu').onclick = () => {
   unlockAudio(); sfx.click();
@@ -2185,6 +2231,7 @@ function step(t) {
     else if (player.alive) applyFrame(player, localFrame(), dt);   // 本地玩家的控制器：鍵盤 / 手把 → 操作幀 → 執行器（control.js）
     else if (MODE.name === 'sandbox' && (respawnT -= dt) <= 0) { spawnPlayer(); toast('重新出擊'); }
     else if (MODE.name === 'city' && (respawnT -= dt) <= 0) { spawnPlayer(MODE.city.start.x, MODE.city.start.z, Math.PI); }
+    else if (MODE.name === 'front' && (respawnT -= dt) <= 0) frontRespawn();
     updateCombatState(watching);
     if (MODE.name === 'endless') updateEndless(dt);
     if (MODE.name === 'theseus') { updateThWaves(dt); if (!MODE.result) aarTick(dt); }
@@ -2201,6 +2248,7 @@ function step(t) {
     const cq = (watching || MODE.name === 'conquest') && MODE.kind === 'conquest';
     if (cq) cqPre(dt);
     // 其他機體：各自的控制器出幀 → 執行器照做（ai.js stepMech：內建 AI / 外掛大腦 / 遠端）；據點戰沒有對手就不打（不要拿玩家 = 隊友當目標）
+    if (MODE.name === 'front' && !MODE.result) { const r = stepFront(dt, enemies); if (r) { MODE.result = r; MODE.endT = 4; toast(r === 'win' ? '拿下敵方本陣' : r === 'lose' ? '我方本陣失守' : '時間到'); } }   // 大戰線（frontline.js）
     if (watching && MODE.kind === 'infantry') MODE.sub === 'line' ? lineStep(dt) : MODE.sub === 'assault' ? assaultStep(dt) : infStep(dt);   // 步兵測試場
     const objE = TH?.obj?.convoy ? e => objEnemyPost(TH.obj, e) : null;   // 市區的攔截車隊：運輸車照路線開往出口
     for (const e of enemies.slice()) stepMech(e, dt, e.foe ?? (cq ? NOBODY : player), cq ? cqPost : objE);
@@ -2235,7 +2283,7 @@ function step(t) {
       toast('時間到');
     }
     // 對戰結束：倒下的動畫播一下再出結果；觀戰：自動下一場
-    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? veilIn(() => { if (MODE.name === 'theseus') thEnd(); }) : showResult(MODE.result === 'win');
+    if (MODE.endT > 0 && (MODE.endT -= raw) <= 0) watching ? nextWatch() : MODE.name === 'conquest' ? showCqResult(MODE.result) : MODE.name === 'endless' ? showEndlessResult() : MODE.name === 'explore' ? showExploreResult() : MODE.name === 'theseus' ? veilIn(() => { if (MODE.name === 'theseus') thEnd(); }) : MODE.name === 'front' ? showFrontResult(MODE.result) : showResult(MODE.result === 'win');
   }
   if (!playing || dt > 0 || garage.open) updateParticles(playing ? dt : raw);
   else if ((warping || hopping) && !G.paused) updateParticles(raw);
@@ -2425,6 +2473,7 @@ function step(t) {
   updateAimCursor(shoulder && !flatView() && player.alive && !G.paused && !panelOpen() && !settingsOpen());
   updateReticle(playing && !watching && player.alive && !garage.open && !G.paused && !panelOpen() && input.source === 'mouse' && MODE.name !== 'menu');
   if (MODE.name === 'endless') updateEndlessHud();
+  if (MODE.name === 'front' && playing && !garage.open) updateMinimap(raw, player, enemies.filter(e => e.team === 'red'), [], null, frontMarks());
   if (MODE.name === 'theseus' && playing && !garage.open && TH) updateMinimap(raw, player, enemies, [], null, TH.op ? opMarks(TH.op) : TH.obj ? objMarks(TH.obj) : null);
   if (MODE.name === 'explore' && EX) { updateFog(raw, player.x, player.z); fogVisibility(dt); updateExploreHud(); updateMinimap(raw, player, enemies, EX.squads.filter(S => S.layer === EX.layer), EX); }
   // 據點戰・參戰：上方的分數 / 階段 / 巢穴、兩隊名單（觀戰那一套）+ 給玩家的指令
@@ -2532,7 +2581,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => { cqCam.drag = null; });
 addEventListener('wheel', e => { if (cqOn() && !cqUi(e)) { cqCam.zoom = Math.max(0.5, Math.min(2.6, cqCam.zoom * Math.exp(e.deltaY * 0.0012))); e.preventDefault(); } }, { passive: false });
-window.__dbg = { ENEMY_PRESETS, startInfantryField, startInfantryLine, startInfantryAssault, get line() { return line; }, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
+window.__dbg = { ENEMY_PRESETS, startFrontline, startInfantryField, startInfantryLine, startInfantryAssault, get line() { return line; }, startCity, startTheseus, get TH() { return TH; }, startOnline, get online() { return onlineInfo(); }, get player() { return player; }, cqCam, startConquestMode, startConquestPlay, cqPickInfo, pushFrame, setCtrl, get cq() { return cqState(); }, enemies, mechs, AI, G, input, sensors, MODE, startDuel, startSandbox, startBrainPack, startEndless, startRun, startStage, callReinforcements, warpOut, startBoss, useLink, switchLayer, props, get EN() { return EN; }, get EX() { return EX; }, showMenu, paused: false };
 showMenu();
 { const q = new URLSearchParams(location.search).get('city'); if (q != null) startCity(Math.max(1, Math.floor(+q) || 1)); }   // 都市地圖試作：?city=種子
 camTarget.set(player.x, 0, player.z);

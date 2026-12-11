@@ -40,7 +40,12 @@ export const INF = {
   //     散開：機體 8 格內，人跟人拉開到 0.9 格
   doctrine: 'bbr', holdMax: 6,   // 2026-12-08 戰壕防線 A/B 各 20 場（150 秒）：擊毀機體 5.05 → 6.4 場均、每擊毀一台死的步兵 39 → 32、王牌平均 27 → 24 秒打掉；差距約 1.4 個標準誤，還不算確定
   duck: 2.2, duckR: 6, wireSlow: 0.3, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
+  // 大戰線（frontline.js，2026-12-11）用的開關；其他模式維持預設 = 跟原本一樣
+  //   capOnMech：同一台機體同一幀最多被幾個機槍手 / 砲手打（多的改打步兵或等）；vsPlayer：打玩家機體的傷害倍率；noFF：機體的子彈不打自己人的步兵
+  capOnMech: Infinity, vsPlayer: 1, noFF: false,
 };
+// 大戰線的鉤子：onDeath(s) = 有人倒下（算玩家附近的擊殺、區段的傷亡）
+export const INF_HOOK = { onDeath: null };
 const MAX_ALIVE = 1600;   // 活的最多幾個（2026-12-11：300 → 1600）
 const CORPSES = 1500;   // 屍體（環狀，滿了蓋掉最舊的）
 const LIVE_CAP = MAX_ALIVE + 20, SEE_MAX = 6, FX_FRAME = 90, SND_FRAME = 4;   // SEE_MAX：一次找目標最多做幾次視線檢查；FX_FRAME / SND_FRAME：每幀步兵的火光（glow 數）/ 槍聲額度
@@ -63,6 +68,7 @@ let soldiers = [], squads = [], trench = null, trenchMesh = null, meshes = null,
 let cslot = null, cnext = 0, cused = 0, cDirty = false;   // 屍體的環
 let bHead = null, bNext = null, bUsed = null, bUsedN = 0, bArr = [];   // 分格（每幀重建；bArr = 建的時候的 soldiers）
 let fxB = FX_FRAME, sndB = SND_FRAME;
+let goals = [], goalI = 0;   // 大戰線：往各據點的流場
 const cand = [];   // 找目標的暫存
 
 // ---------- 場地：一片空地 + 兩邊各兩道鋸齒戰壕 ----------
@@ -144,7 +150,8 @@ export function clearInfantry() {
   Object.assign(STAT, { mgShots: 0, mgHits: 0, atFired: 0, atHits: 0, parts: {}, deaths: {}, byRifle: 0, byMg: 0, through: 0, shells: 0, sos: 0, smoke: 0, wireCut: 0 });
   support = {}; barrageUntil = 0; sos = null; sosReady = 0; arty = []; smokeFx = []; wire = null;
   if (wireMesh) { scene.remove(wireMesh); wireMesh = null; }
-  soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null;
+  soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null; goals = [];
+  INF.capOnMech = Infinity; INF.vsPlayer = 1; INF.noFF = false; INF_HOOK.onDeath = null;
   if (cslot) cslot.fill(null);
   cnext = cused = 0; bUsedN = 0; bArr = soldiers; bHead = null;
   if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); trenchMesh = null; }
@@ -171,8 +178,8 @@ export function startInfantry(M, opts = {}) {
   // 流場：藍軍往右邊（紅軍的後方）、紅軍往左邊
   const box = { c0: 0, r0: 0, c1: W - 1, r1: H - 1 }, cost = (c, r) => walkable(c, r) ? (trench[key(c, r)] ? 0 : wire[key(c, r)] ? 12 : 3) : -1;   // 鐵絲網：繞缺口
   const col = c => Array.from({ length: H - 2 }, (_, i) => ({ c, r: i + 1 }));
-  fields.blue = makeExitField(2); fields.blue.setup(col(W - 3), box, cost); fields.blue.step(1e4, 0);
-  fields.red = makeExitField(2); fields.red.setup(col(2), box, cost); fields.red.step(1e4, 0);
+  fields.blue = makeExitField(2); fields.red = makeExitField(2);
+  if (!opts.none) { fields.blue.setup(col(W - 3), box, cost); fields.blue.step(1e4, 0); fields.red.setup(col(2), box, cost); fields.red.step(1e4, 0); }   // 大戰線：小隊都照據點的流場走，這兩份不用算
   if (opts.defend) {
     const team = opts.defend, lines = M.trenches.filter(L => L.dir === (team === 'blue' ? 1 : -1)).sort((a, b) => team === 'blue' ? b.c - a.c : a.c - b.c);
     const put = (L, n) => { for (let i = 0; i < n; i++) { const r = 6 + (i + 0.5) * (H - 12) / n, cell = L.cells.reduce((b, q) => Math.abs(q[1] - r) < Math.abs(b[1] - r) ? q : b, L.cells[0]); spawnSquad(team, toWorldX(cell[0]), toWorldZ(cell[1]), true); } };
@@ -180,6 +187,7 @@ export function startInfantry(M, opts = {}) {
     if (opts.assault) reinforceInfantry(opts.assault, opts.attackers ?? 6, 'assault', 99);
     return;
   }
+  if (opts.none) return;   // 大戰線：小隊由 frontline.js 自己放
   for (const team of ['blue', 'red']) {
     const back = M.trenches.filter(L => L.dir === (team === 'blue' ? 1 : -1)).sort((a, b) => team === 'blue' ? a.c - b.c : b.c - a.c);
     for (let i = 0; i < 8; i++) {
@@ -258,6 +266,7 @@ function die(s, cause, dx = 0, dz = 0, power = 1) {
   else if (g) { bloodMist(s.x, 0.32 + low, s.z, 3, 0.9, ux * 1.5, uz * 1.5); bloodPool(s.x + ux * 0.3, s.z + uz * 0.3, R(0.4, 0.55)); meatSpray(s.x, 0.3, s.z, 2, 0.8, ux * 1.5, uz * 1.5); }
   if (s.gone) corpseGone(s); else toRing(s);
   passOn(s);
+  INF_HOOK.onDeath?.(s);
 }
 // 屍體放進環（已經在環裡的：原地重畫）；滿了蓋掉最舊的
 function toRing(s) {
@@ -287,11 +296,12 @@ const topOf = s => inTrench(s.x, s.z) ? INF.trenchTop : s.kneel > 0.5 ? INF.knee
 
 // 機體的子彈（weapons.js SHOT）：從士兵身邊夠近、夠低地飛過
 //   一發子彈只打倒一個人（最前面那個）；在壕溝裡的大多被胸牆、沙包擋掉（INF.trenchStop）
-function onShot(x, y, z, dx, dy, dz, len) {
+function onShot(x, y, z, dx, dy, dz, len, team) {
   if (!bHead || !soldiers.length) return;
   let hit = null, ht = Infinity;
+  const ff = INF.noFF ? team : null;
   const test = s => {
-    if (!s.alive) return;
+    if (!s.alive || s.team === ff) return;
     const ox = s.x - x, oz = s.z - z, t = ox * dx + oz * dz;
     if (t < 0 || t > len || t >= ht) return;
     if ((ox - dx * t) ** 2 + (oz - dz * t) ** 2 > 0.034) return;
@@ -409,7 +419,7 @@ function mgFire(s, m, dt) {
       if (Math.random() < p) {
         const part = m.parts.head && !m.parts.head.broken ? 'head' : 'torso';
         STAT.mgHits++; STAT.parts['mg:' + part] = (STAT.parts['mg:' + part] ?? 0) + 1;
-        hitMech(m, INF.mgDmg, (m.x - s.x) / d, (m.z - s.z) / d, 0.02, 'kinetic', part, INF.mgDmg);
+        hitMech(m, INF.mgDmg * (m.isPlayer ? INF.vsPlayer : 1), (m.x - s.x) / d, (m.z - s.z) / d, 0.02, 'kinetic', part, INF.mgDmg);
         if (Math.random() < 0.6) tracer(s.x, y0, s.z, m.x, hy, m.z, RAMP.fire);
       } else if (Math.random() < 0.5) tracer(s.x, y0, s.z, m.x + R(-1.2, 1.2), hy + R(-0.6, 0.8), m.z + R(-1.2, 1.2), RAMP.fire);
     } else {
@@ -452,18 +462,19 @@ function stepShells(dt) {
     b.x += b.dx * ht; b.z += b.dz * ht; b.y += b.dy * ht; b.left -= ht;
     if (Math.random() < 0.7) spawnPuff({ x: b.x, y: b.y, z: b.z, life: 0.5, s: 0.1, c0: 0xc8c4bc, c1: 0x7a7670, drag: 1 });
     if (hit) {
+      const atD = INF.atDmg * (hit.isPlayer ? INF.vsPlayer : 1);
       if (b.doc === 'bbr') {
         // 盲跛繞背：雜魚機照方向裝甲；王牌機腳沒壞打腳，壞了打軀幹（照從哪一面打進去）
         const asp = aspectOf(hit, b.fx, b.fz);
         STAT.atHits++; STAT.parts['at:' + asp] = (STAT.parts['at:' + asp] ?? 0) + 1;
-        if (hit.grunt) hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', BAL.gruntParts && !hit.vehicle && hit.parts.legs && !hit.parts.legs.broken ? 'legs' : undefined, INF.atDmg);   // 人型雜魚：先打腳；載具照方向裝甲（側背打得斷履帶）
-        else if (hit.parts.legs && !hit.parts.legs.broken) { STAT.parts['at:legs'] = (STAT.parts['at:legs'] ?? 0) + 1; hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', 'legs', INF.atDmg); }
-        else { STAT.parts['at:torso'] = (STAT.parts['at:torso'] ?? 0) + 1; hitMech(hit, INF.atDmg * ASPECT_MUL[asp], b.dx, b.dz, INF.atKb, 'kinetic', 'torso', INF.atDmg); }
+        if (hit.grunt) hitMech(hit, atD, b.dx, b.dz, INF.atKb, 'kinetic', BAL.gruntParts && !hit.vehicle && hit.parts.legs && !hit.parts.legs.broken ? 'legs' : undefined, INF.atDmg);   // 人型雜魚：先打腳；載具照方向裝甲（側背打得斷履帶）
+        else if (hit.parts.legs && !hit.parts.legs.broken) { STAT.parts['at:legs'] = (STAT.parts['at:legs'] ?? 0) + 1; hitMech(hit, atD, b.dx, b.dz, INF.atKb, 'kinetic', 'legs', INF.atDmg); }
+        else { STAT.parts['at:torso'] = (STAT.parts['at:torso'] ?? 0) + 1; hitMech(hit, atD * ASPECT_MUL[asp], b.dx, b.dz, INF.atKb, 'kinetic', 'torso', INF.atDmg); }
       } else {
         const opts = PARTS_AT.filter(k => hit.parts[k] && !hit.parts[k].broken && hit.parts[k].g?.visible !== false);
         const part = opts.length ? opts[Math.floor(Math.random() * opts.length)] : 'torso';
         STAT.atHits++; STAT.parts['at:' + part] = (STAT.parts['at:' + part] ?? 0) + 1;
-        hitMech(hit, INF.atDmg, b.dx, b.dz, INF.atKb, 'kinetic', part, INF.atDmg);
+        hitMech(hit, atD, b.dx, b.dz, INF.atKb, 'kinetic', part, INF.atDmg);
       }
       explosion(b.x, Math.max(0.4, b.y), b.z, 0.5);
       shells.splice(i, 1); continue;
@@ -477,8 +488,10 @@ let decideT = 0;
 export function updateInfantry(dt, enemies) {
   if (HEADLESS || !map) return;
   fxB = FX_FRAME; sndB = SND_FRAME;
+  if (INF.capOnMech < Infinity) for (const m of mechs) m.infN = 0;
   pickFoes(enemies, dt);
   for (const team of ['blue', 'red']) fields[team].step(1.5, G.now);
+  if (goals.length) { const t0 = performance.now(); for (let k = 0; k < goals.length && performance.now() - t0 < 2; k++) goals[(goalI++) % goals.length].step(1, G.now); }
   // 小隊：中心、代理目標（給機體瞄）、要不要停下來打
   decideT -= dt;
   const decide = decideT <= 0;
@@ -499,6 +512,7 @@ export function updateInfantry(dt, enemies) {
     S.x = cx; S.z = cz;
     if (decide) {
       const foeM = nearestMech({ x: cx, z: cz, team: S.team }, INF.see), foeS = nearestSoldier({ x: cx, z: cz, team: S.team }, INF.see - 4);
+      if (S.rout) { S.state = 'move'; S.cover = null; continue; }   // 潰逃：一路跑回本陣，不停下來打
       if (foeM || foeS) { S.seenT = G.now; S.state = 'fight'; }
       else if (S.state === 'fight' && G.now - S.seenT > 4) S.state = S.hold ? 'wait' : 'move';
       if (S.hold) { S.cover = S.home; continue; }
@@ -556,12 +570,12 @@ export function updateInfantry(dt, enemies) {
     if (s.pick) { const dx = s.pick.x - s.x, dz = s.pick.z - s.z, d = Math.hypot(dx, dz); if (d < 0.3) s.pick = 0; else { fx += dx / d * 1.5; fz += dz / d * 1.5; } }
     let want = 0;   // 想走的速度（0 = 停下）
     if (S.state === 'move' || flee || s.pick) {
-      const F = fields[s.team].dirAt(s.x, s.z, tmpD);
+      const F = (S.goalF ?? fields[s.team]).dirAt(s.x, s.z, tmpD);
       if (S.state === 'move' && !s.pick) { if (F) { fx += F.x; fz += F.z; } }
       // 隊形：靠回小隊中心
       const cx = S.x + Math.cos(s.slot.a) * s.slot.r * 1.6, cz = S.z + Math.sin(s.slot.a) * s.slot.r * 1.6, ox = cx - s.x, oz = cz - s.z, od = Math.hypot(ox, oz);
       if (od > 1.2) { fx += ox / od * 0.6; fz += oz / od * 0.6; }
-      want = flee ? INF.run : s.pick ? INF.run : INF.walk;
+      want = flee || s.pick || S.rout ? INF.run : INF.walk;
     } else if (S.cover) {
       // 打的時候進壕溝：每人照自己的位置排開
       const c = S.cover;
@@ -596,7 +610,8 @@ export function updateInfantry(dt, enemies) {
     s.kneel += ((still && S.state === 'fight' ? 1 : 0) - s.kneel) * Math.min(1, dt * 5);
     if (v > 0.3) s.yaw = Math.atan2(s.vx, s.vz);
     // 開火
-    if (S.state !== 'fight' || s.pick || G.now < (S.duckT ?? 0)) continue;
+    if (S.state !== 'fight' || s.pick || G.now < (S.duckT ?? 0) || S.rout) continue;
+    if (S.fireK != null && S.fireK < 1 && Math.random() > S.fireK) continue;   // 大戰線：士氣動搖的小隊打得少
     if (s.role === 'mg') {
       if (G.now >= s.tT || (s.T && !stillOk(s.T, s, INF.mgRange))) {   // 目標每 0.25～0.4 秒重找一次（目標死了 / 跑出射程就馬上重找）
         if (INF.doctrine === 'bbr') s.T = nearestMechWhere(s, INF.mgRange, m => m.parts.head && !m.parts.head.broken && (!m.grunt || BAL.gruntParts)) ?? nearestSoldier(s, INF.mgRange) ?? nearestMech(s, INF.mgRange);
@@ -604,11 +619,14 @@ export function updateInfantry(dt, enemies) {
         s.tT = G.now + R(0.25, 0.4);
       }
       const T = s.T;
+      if (T && T.parts && !T.sq && (T.infN ?? 0) >= INF.capOnMech) { s.T = nearestSoldier(s, INF.mgRange); continue; }   // 這台已經被夠多人打了：改打步兵
+      if (T && T.parts && !T.sq) T.infN = (T.infN ?? 0) + 1;
       if (T) { s.yaw = Math.atan2(T.x - s.x, T.z - s.z); if (s.setT > INF.setup) mgFire(s, T, dt); }
     } else if (s.role === 'at') {
       s.cd -= dt;
       if (G.now >= s.mT || (s.M && !stillOk(s.M, s, INF.atRange))) { s.M = nearestMech(s, INF.atRange); s.mT = G.now + R(0.25, 0.4); }
-      const m = s.M;
+      let m = s.M;
+      if (m && (m.infN ?? 0) >= INF.capOnMech) m = null; else if (m) m.infN = (m.infN ?? 0) + 1;
       if (m) {
         s.yaw = Math.atan2(m.x - s.x, m.z - s.z);
         if (s.setT > INF.setup && s.cd <= 0) {
@@ -869,3 +887,28 @@ export const infInfo = () => {
   return o;
 };
 export const infDebug = () => ({ INF, soldiers, squads, shells, fields, stat: STAT, inTrench, cslot });
+
+// ---------- 大戰線（frontline.js）用 ----------
+const fieldCost = (c, r) => walkable(c, r) ? (trench[key(c, r)] ? 0 : wire[key(c, r)] ? 12 : 3) : -1;
+// 往 (x, z) 半徑 rad 格的流場（一開場就算好；之後地形變了最快每 minGap 秒重算，每幀跟其他的分 2 毫秒）
+export function goalField(x, z, rad = 4, minGap = 8) {
+  const F = makeExitField(minGap), c0 = tileC(x), r0 = tileR(z), src = [];
+  for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) if (Math.hypot(c - c0, r - r0) <= rad && walkable(c, r)) src.push({ c, r });
+  F.setup(src, { c0: 0, r0: 0, c1: W - 1, r1: H - 1 }, fieldCost); F.step(1e4, 0);
+  goals.push(F);
+  return F;
+}
+export const spawnSquadAt = (team, x, z) => spawnSquad(team, x, z);
+export const liveSquads = () => squads.filter(S => !S.dead);
+// 派小隊：goal = { F 流場, x, z }；hold = 到了就守（frontline.js 判斷到了沒）
+export function orderSquad(S, F) { S.goalF = F; S.hold = false; S.cover = null; if (S.state === 'wait') S.state = 'move'; }
+export function holdSquad(S, x, z) { S.hold = true; S.state = 'wait'; S.home = { x, z }; S.cover = S.home; S.goalF = null; }
+// (x, z) 半徑 r 格內雙方各幾個活人
+export function infCount(x, z, r) {
+  const o = { blue: 0, red: 0 };
+  if (!bHead) return o;
+  const c0 = tileC(x), r0 = tileR(z), n = Math.ceil(r), r2 = r * r;
+  for (let rr = Math.max(0, r0 - n); rr <= Math.min(H - 1, r0 + n); rr++) for (let cc = Math.max(0, c0 - n); cc <= Math.min(W - 1, c0 + n); cc++)
+    for (let i = bHead[rr * W + cc]; i >= 0; i = bNext[i]) { const s = bArr[i]; if (s.alive && (s.x - x) ** 2 + (s.z - z) ** 2 < r2) o[s.team]++; }
+  return o;
+}

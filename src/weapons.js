@@ -809,7 +809,7 @@ function stepBullet(s, i, dt) {
     return;
   }
   if (s.trail) for (let k = 0; k < 3; k++) spawnPuff({ x: s.x + s.dx * ht * k / 3, y: s.y, z: s.z + s.dz * ht * k / 3, life: 0.35, s: 0.07, c0: 0xc8c8c8, c1: 0x6a6a6a, drag: 0 });
-  if (SHOT.list.length && !HEADLESS && Math.min(s.y, s.y + dy * Math.min(wall, ht)) < 0.6) for (const f of SHOT.list) f(s.x, s.y, s.z, s.dx, dy, s.dz, Math.min(wall, ht));   // 流彈打到路人（civilians.js）、步兵（infantry.js）
+  if (SHOT.list.length && !HEADLESS && Math.min(s.y, s.y + dy * Math.min(wall, ht)) < 0.6) for (const f of SHOT.list) f(s.x, s.y, s.z, s.dx, dy, s.dz, Math.min(wall, ht), s.team);   // 流彈打到路人（civilians.js）、步兵（infantry.js）
   if (wall < ht) {
     s.x += s.dx * wall; s.z += s.dz * wall; s.y = wallY(s.x, s.y + dy * wall, s.z, s.dx, s.dz);
     hitSparks(s.x, s.y, s.z, -s.dx, -s.dz, s.heavy ? 1.6 : 0.6);
