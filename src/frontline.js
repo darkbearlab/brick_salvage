@@ -17,10 +17,11 @@ export const FRONT = {
   W: 360, H: 240,
   limit: 20 * 60,                       // 時間上限（秒）：到了比據點數
   capR: 11, capT: 20, playerW: 10, gruntW: 5, aceW: 8,
-  squads0: { blue: 46, red: 56 },       // 開場幾隊（每隊 10 人）
-  cap: { blue: 70, red: 82 },           // 最多幾隊（合計 ≤ 1520 人，infantry.js MAX_ALIVE 1600）
+  squads0: { blue: 50, red: 52 },       // 開場幾隊（每隊 10 人）
+  cap: { blue: 75, red: 78 },           // 最多幾隊（合計 ≤ 1520 人，infantry.js MAX_ALIVE 1600）
   every: { barracks: 9, hq: 7 },        // 兵站 / 本陣每幾秒生一隊
-  grunts: { red: { every: 20, n: 4, cap: 24 }, blue: { every: 26, n: 2, cap: 10 } },
+  grunts: { red: { every: 22, n: 3, cap: 14 }, blue: { every: 26, n: 2, cap: 10 } },   // 2026-12-11 試玩：紅軍 24 台全堆在兵站、全部打玩家 → 每秒吃 149 點；改成只從本陣出、最多 14 台
+  spawnSafe: 35, spawnBack: 18,         // 兵站附近 35 格有敵人就不生兵；生在據點往自己本陣退 18 格的地方（不在圈裡一直補）
   units: ['jeep', 'jeep', 'ifv', 'ifv', 'tank', 'atgm', 'trooper', 'trooper', 'bazooka', 'mortar'],
   garrison: 3,                          // 每個自己的據點留幾隊守
   push: 1.25,                           // 一路上我方小隊是敵方的幾倍就往前推（不管士氣，只要沒動搖）
@@ -28,7 +29,9 @@ export const FRONT = {
   regen: 0.012, regenR: 30,             // 在自己的區段裡：每秒回 1.2% 耐久（每個沒壞的部位）
   supplyR: 12, supplyK: 0.08,           // 補給站 / 本陣附近：每秒補 8% 彈藥
   killR: 22, ammoPer: 20, ammoK: 0.1,   // 玩家附近倒下 20 個敵兵 → 實彈武器補 10%
-  vsPlayer: 0.5, capOnMech: 16,         // 步兵打玩家的傷害 ×0.5；同一台機體同時最多 16 個機槍手 / 砲手在打（刮痧、不淹死）
+  vsPlayer: 0.4, vsPlayerAT: 0.35, capOnMech: 8, capAT: 2, mechFoeCap: 4,   // 刮痧不淹死：步兵機槍打玩家 ×0.4、無後座力砲 ×0.35；同一台機體最多 8 個機槍手、2 個砲手、4 台敵方雜魚機（14 格內的照打）
+  capWin: 1.5,                          // 佔領：圈裡攻方的人數是守方的 1.5 倍以上才會讀條（玩家算 10 人）
+  follow: 45,                           // 玩家離某一路的下一個敵方據點 45 格內 → 那一路的我軍跟著往前打
   assaults: [180, 540, 900],            // 總攻擊的時間（秒）
   raidAt: 360, raidEvery: 360, raidEarly: 150,   // 王牌突襲：第 6 分鐘起每 6 分鐘；藍軍先拿下紅軍那半邊的據點 → 最早 150 秒就來
   respawn: 6,
@@ -126,7 +129,7 @@ export function startFront(map, ctx) {
   F = { map, ctx, t: 0, tick: 0, pts: map.points.map(p => ({ ...p, owner: p.team, prog: 0, capBy: null, morale: { blue: FRONT.morale.base, red: FRONT.morale.base }, loss: { blue: 0, red: 0 }, rout: { blue: 0, red: 0 }, spT: 3 + Math.random() * 4, warnT: 0 })),
     gT: { blue: 8, red: 4 }, assaultI: 0, raidT: FRONT.raidAt, raid: null, aces: [], kills: 0, banner: null, result: null, stat: { caps: { blue: 0, red: 0 }, aces: 0, downs: 0 } };
   startInfantry(map, { none: true });
-  INF.capOnMech = FRONT.capOnMech; INF.vsPlayer = FRONT.vsPlayer; INF.noFF = true;
+  INF.capOnMech = FRONT.capOnMech; INF.capAT = FRONT.capAT; INF.vsPlayer = FRONT.vsPlayer; INF.vsPlayerAT = FRONT.vsPlayerAT; INF.mechFoeCap = FRONT.mechFoeCap; INF.noFF = true;
   INF_HOOK.onDeath = onDeath;
   ROUTE.perFrame = FRONT.routes;   // 整張圖都算得到的路線場一份 5～9 毫秒：大地圖上每幀最多重算 1 份（不然 3 份一起算會卡到 26 毫秒）
   for (const p of F.pts) p.F = goalField(p.x, p.z, 4);
@@ -142,15 +145,15 @@ export function startFront(map, ctx) {
   // 雜魚機：開場各一些
   for (const team of ['blue', 'red']) for (let i = 0; i < (team === 'red' ? 12 : 5); i++) spawnGrunt(team);
 }
-function newSquad(team, p, lane, task = null) {
-  const S = spawnSquadAt(team, p.x + (Math.random() - 0.5) * 14, p.z + (Math.random() - 0.5) * 14);
+function newSquad(team, p, lane, task = null, back = 0) {
+  const S = spawnSquadAt(team, p.x - (team === 'blue' ? 1 : -1) * back + (Math.random() - 0.5) * 14, p.z + (Math.random() - 0.5) * 14);
   if (!S) return null;
   S.fr = { lane, task, pt: task === 'garrison' ? p.id : null };
   return S;
 }
 function spawnGrunt(team, at = null) {
-  const own = F.pts.filter(p => p.owner === team && p.type !== 'supply');
-  const p = own[Math.floor(Math.random() * own.length)] ?? F.pts.find(q => q.type === 'hq' && q.home === team);
+  const p = F.pts.find(q => q.type === 'hq' && q.home === team && q.owner === team) ?? F.pts.find(q => q.owner === team);
+  if (!p) return null;
   const pos = at ?? { x: p.x + (Math.random() - 0.5) * 16, z: p.z + (Math.random() - 0.5) * 16 };
   return F.ctx.spawn(team, FRONT.units[Math.floor(Math.random() * FRONT.units.length)], pos);
 }
@@ -223,11 +226,11 @@ function stepCapture(dt) {
   for (const p of F.pts) {
     const n = infCount(p.x, p.z, FRONT.capR), st = { blue: n.blue, red: n.red };
     for (const m of mechs) if (m.alive && !m.drop && (m.team === 'blue' || m.team === 'red') && Math.hypot(m.x - p.x, m.z - p.z) < FRONT.capR) st[m.team] += m.isPlayer ? FRONT.playerW : m.grunt ? FRONT.gruntW : FRONT.aceW;
-    p.contested = st.blue > 0 && st.red > 0;
-    const t = other(p.owner);
-    if (!p.contested && st[t] > 0 && canTake(p, t)) {
+    const t = other(p.owner), win = st[t] > 0 && st[t] >= st[p.owner] * FRONT.capWin;   // 攻方壓過守方 1.5 倍就讀條（不用清到一個不剩）
+    p.contested = st.blue > 0 && st.red > 0 && !win;
+    if (win && canTake(p, t)) {
       if (p.capBy !== t) { p.capBy = t; p.prog = 0; }
-      p.prog += dt * Math.min(3, Math.max(0.5, st[t] / 10)) / FRONT.capT;
+      p.prog += dt * Math.min(3, Math.max(0.5, (st[t] - st[p.owner]) / 10)) / FRONT.capT;
       if (p.prog >= 1) capture(p, t);
     } else if (!p.contested) { p.prog = Math.max(0, p.prog - dt / FRONT.capT); if (!p.prog) p.capBy = null; }
   }
@@ -264,6 +267,7 @@ function stepMorale(dt, me) {
     F.ctx.toast('擊倒敵方王牌：附近我軍士氣大振');
   }
 }
+const threatened = (p, t) => infCount(p.x, p.z, FRONT.spawnSafe)[other(t)] > 0 || mechs.some(m => m.alive && m.team === other(t) && Math.hypot(m.x - p.x, m.z - p.z) < FRONT.spawnSafe);
 const nearSquads = (t, p) => liveSquads().filter(S => S.team === t && Math.hypot(S.x - p.x, S.z - p.z) < 30).length;
 
 // ---------- 生兵 ----------
@@ -274,9 +278,9 @@ function stepSpawns(dt, enemies) {
     if (p.type === 'supply' || (p.spT -= dt) > 0) continue;
     p.spT = FRONT.every[p.type];
     const t = p.owner;
-    if (count[t] >= FRONT.cap[t] || p.contested) continue;
-    const lane = p.lane >= 0 ? p.lane : weakLane(t);
-    if (newSquad(t, p, lane)) { count[t]++; p.morale[t] = Math.min(100, p.morale[t] + FRONT.morale.reinforce * 0.2); }
+    if (count[t] >= FRONT.cap[t] || p.contested || threatened(p, t)) continue;
+    const me = F.ctx.player(), lane = p.lane >= 0 ? p.lane : t === 'blue' && me?.alive && Math.random() < 0.5 ? nearestPt(me.x, me.z).lane >= 0 ? nearestPt(me.x, me.z).lane : weakLane(t) : weakLane(t);
+    if (newSquad(t, p, lane, null, p.type === 'hq' ? 0 : FRONT.spawnBack)) { count[t]++; p.morale[t] = Math.min(100, p.morale[t] + FRONT.morale.reinforce * 0.2); }
   }
   for (const t of ['blue', 'red']) {
     const R = FRONT.grunts[t];
@@ -340,10 +344,11 @@ function command() {
       // 人多就推：這一路我方的小隊比敵方多 FRONT.push 倍（士氣沒有動搖）→ 也往前打
       const n = { blue: 0, red: 0 }; for (const S of sq) if (!S.rout && S.fr.lane === L && S.fr.task !== 'garrison') n[S.team]++;
       const strong = n[team] >= Math.max(4, n[other(team)] * FRONT.push);
+      const me = F.ctx.player(), lead = team === 'blue' && target && me?.alive && Math.hypot(me.x - target.x, me.z - target.z) < FRONT.follow;   // 玩家打到前面去了：跟上
       for (const S of mine) {
         if (S.fr.task === 'garrison' || S.fr.lane !== L) continue;
         S.fireK = mor < M.shaken ? 0.5 : 1;
-        if (target && mor >= M.shaken && (mor >= M.attack || strong || target.morale[team] >= M.attack || target.capBy === team)) { S.fr.task = 'attack'; goHold(S, target, 0.6); }
+        if (target && mor >= M.shaken && (mor >= M.attack || strong || lead || target.morale[team] >= M.attack || target.capBy === team)) { S.fr.task = 'attack'; goHold(S, target, 0.6); }
         else if (mor < M.shaken && back !== front) { S.fr.task = 'fallback'; goHold(S, back); }
         else { S.fr.task = 'front'; goHold(S, front, 1, team === 'blue' ? 1 : -1); }
       }

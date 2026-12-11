@@ -42,7 +42,8 @@ export const INF = {
   duck: 2.2, duckR: 6, wireSlow: 0.3, kneelTop: 0.38, standTop: 0.55, avoidMech: 4, maxSquads: 10,
   // 大戰線（frontline.js，2026-12-11）用的開關；其他模式維持預設 = 跟原本一樣
   //   capOnMech：同一台機體同一幀最多被幾個機槍手 / 砲手打（多的改打步兵或等）；vsPlayer：打玩家機體的傷害倍率；noFF：機體的子彈不打自己人的步兵
-  capOnMech: Infinity, vsPlayer: 1, noFF: false,
+  capOnMech: Infinity, capAT: Infinity, vsPlayer: 1, vsPlayerAT: 1, noFF: false, mechFoeCap: Infinity,
+  //   capAT：同一台機體同時最多幾個無後座力砲手在瞄；vsPlayerAT：砲打玩家的倍率；mechFoeCap：同一台機體最多被幾台敵方雜魚機當目標
 };
 // 大戰線的鉤子：onDeath(s) = 有人倒下（算玩家附近的擊殺、區段的傷亡）
 export const INF_HOOK = { onDeath: null };
@@ -151,7 +152,7 @@ export function clearInfantry() {
   support = {}; barrageUntil = 0; sos = null; sosReady = 0; arty = []; smokeFx = []; wire = null;
   if (wireMesh) { scene.remove(wireMesh); wireMesh = null; }
   soldiers = []; squads = []; shells = []; extraTargets.length = 0; trench = null; map = null; goals = [];
-  INF.capOnMech = Infinity; INF.vsPlayer = 1; INF.noFF = false; INF_HOOK.onDeath = null;
+  INF.capOnMech = Infinity; INF.capAT = Infinity; INF.vsPlayer = 1; INF.vsPlayerAT = 1; INF.noFF = false; INF.mechFoeCap = Infinity; INF_HOOK.onDeath = null;
   if (cslot) cslot.fill(null);
   cnext = cused = 0; bUsedN = 0; bArr = soldiers; bHead = null;
   if (trenchMesh) { scene.remove(trenchMesh.floor); scene.remove(trenchMesh.bags); trenchMesh = null; }
@@ -462,7 +463,7 @@ function stepShells(dt) {
     b.x += b.dx * ht; b.z += b.dz * ht; b.y += b.dy * ht; b.left -= ht;
     if (Math.random() < 0.7) spawnPuff({ x: b.x, y: b.y, z: b.z, life: 0.5, s: 0.1, c0: 0xc8c4bc, c1: 0x7a7670, drag: 1 });
     if (hit) {
-      const atD = INF.atDmg * (hit.isPlayer ? INF.vsPlayer : 1);
+      const atD = INF.atDmg * (hit.isPlayer ? INF.vsPlayerAT : 1);
       if (b.doc === 'bbr') {
         // 盲跛繞背：雜魚機照方向裝甲；王牌機腳沒壞打腳，壞了打軀幹（照從哪一面打進去）
         const asp = aspectOf(hit, b.fx, b.fz);
@@ -488,7 +489,7 @@ let decideT = 0;
 export function updateInfantry(dt, enemies) {
   if (HEADLESS || !map) return;
   fxB = FX_FRAME; sndB = SND_FRAME;
-  if (INF.capOnMech < Infinity) for (const m of mechs) m.infN = 0;
+  if (INF.capOnMech < Infinity || INF.capAT < Infinity) for (const m of mechs) { m.infN = 0; m.atN = 0; }
   pickFoes(enemies, dt);
   for (const team of ['blue', 'red']) fields[team].step(1.5, G.now);
   if (goals.length) { const t0 = performance.now(); for (let k = 0; k < goals.length && performance.now() - t0 < 2; k++) goals[(goalI++) % goals.length].step(1, G.now); }
@@ -562,7 +563,10 @@ export function updateInfantry(dt, enemies) {
     for (const m of ms) {
       const dx = s.x - m.x, dz = s.z - m.z, d = Math.hypot(dx, dz);
       if (d < md) md = d;
-      if (d < m.r * 0.85) { die(s, 'crush', m.vx + dx, m.vz + dz); if (sndB-- > 0) sfx.crunch?.({ x: s.x, z: s.z }); break; }
+      if (d < m.r * 0.85) {
+        if (INF.noFF && m.team === s.team) { const k = (m.r * 0.85 - d) / (d || 1); const nx = s.x + dx * k, nz = s.z + dz * k; if (free(nx, nz)) { s.x = nx; s.z = nz; } }   // 大戰線：自己人被擠開、不會被輾
+        else { die(s, 'crush', m.vx + dx, m.vz + dz); if (sndB-- > 0) sfx.crunch?.({ x: s.x, z: s.z }); break; }
+      }
       if (d < INF.avoidMech) { flee = 1; const k = (INF.avoidMech - d) / INF.avoidMech * 2.2 / (d || 1); fx += dx * k; fz += dz * k; }
     }
     if (!s.alive) continue;
@@ -626,7 +630,7 @@ export function updateInfantry(dt, enemies) {
       s.cd -= dt;
       if (G.now >= s.mT || (s.M && !stillOk(s.M, s, INF.atRange))) { s.M = nearestMech(s, INF.atRange); s.mT = G.now + R(0.25, 0.4); }
       let m = s.M;
-      if (m && (m.infN ?? 0) >= INF.capOnMech) m = null; else if (m) m.infN = (m.infN ?? 0) + 1;
+      if (m && (m.atN ?? 0) >= INF.capAT) m = null; else if (m) m.atN = (m.atN ?? 0) + 1;
       if (m) {
         s.yaw = Math.atan2(m.x - s.x, m.z - s.z);
         if (s.setT > INF.setup && s.cd <= 0) {
@@ -672,12 +676,14 @@ let foeT = 0;
 function pickFoes(list, dt) {
   if ((foeT -= dt) > 0) return;
   foeT = 0.5;
-  for (const e of list) {
+  const n = INF.mechFoeCap < Infinity ? new Map() : null;   // 每台機體已經被幾台雜魚機當目標（近的先挑）
+  const order = n ? list.filter(e => e.alive).sort((a, b) => (a.grunt ? 1 : 0) - (b.grunt ? 1 : 0)) : list;   // 王牌先挑，不受限
+  for (const e of order) {
     if (!e.alive) continue;
     let best = null, bd = Infinity;
-    for (const m of mechs) { if (!m.alive || m.drop || m.team === e.team || m.team === 'none') continue; const d = Math.hypot(m.x - e.x, m.z - e.z) * 0.85; if (d < bd) { bd = d; best = m; } }
+    for (const m of mechs) { if (!m.alive || m.drop || m.team === e.team || m.team === 'none') continue; if (n && e.grunt && (n.get(m) ?? 0) >= INF.mechFoeCap && Math.hypot(m.x - e.x, m.z - e.z) > 14) continue; const d = Math.hypot(m.x - e.x, m.z - e.z) * 0.85; if (d < bd) { bd = d; best = m; } }
     for (const P of extraTargets) { if (!P.alive || P.team === e.team) continue; const at = P.sq.members.some(m => m.alive && m.role === 'at'); const d = Math.hypot(P.x - e.x, P.z - e.z) * (at ? 0.8 : 1); if (d < bd) { bd = d; best = P; } }
-    if (best) e.foe = best;
+    if (best) { e.foe = best; if (n && best.parts) n.set(best, (n.get(best) ?? 0) + 1); }
   }
 }
 // 衝鋒的下一個掩體：往敵方那一邊前進 3～9 格的戰壕 / 彈坑格（橫向偏太多的扣分），挑前進最多的
