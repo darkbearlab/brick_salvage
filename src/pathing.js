@@ -132,14 +132,20 @@ export function updateFlow(dt, x, z) {
 // key = 目標（機體 id）；目標換格子且過了 0.3 秒、或每 0.6 秒重算；now = 遊戲時間（G.now）
 const routes = new Map();
 // 效能統計（tools/sim/massbench.mjs）：路線場重算花了多少毫秒、幾次
-export const PATH_STAT = { ms: 0, n: 0 };
+export const PATH_STAT = { ms: 0, n: 0, skip: 0 };
+// 每幀最多重算幾份（2026-12-11 戰壕防線 50 台雜魚：目標是一直在動的步兵小隊 → 每幀重算 30 幾份、50 ms）
+//   超過的：已經有的那份先照舊用（往目標舊的那格走），還沒有的回傳 null（呼叫的地方改走直線）；照次數不照時間 → 無頭模擬結果一樣固定
+export const ROUTE = { perFrame: 3, keep: 40 };
+let budNow = NaN, bud = 0;
 export function routeDir(key, now, fx, fz, tx, tz) {
+  if (now !== budNow) { budNow = now; bud = ROUTE.perFrame; }
   let F = routes.get(key);
   if (!F) {
+    if (bud <= 0) { PATH_STAT.skip++; return null; }
     let old = null;
     // 滿了丟最久沒用的那份（陣列拿來重用）；used 比現在還晚 = 上一場留下的（遊戲時間歸零了）→ 最先丟
     //   2026-11-29：原本沒處理這個 → 伺服器開下一場後，舊的 24 份永遠丟不掉，新的一直互相擠掉、幾乎每次都重算整張圖（第二場慢 10 倍、線上卡頓斷線）
-    if (routes.size >= 24) { let ok = null, ot = Infinity; for (const [k, R] of routes) { const u = R.used > now ? -Infinity : R.used; if (u < ot) { ot = u; ok = k; } } old = routes.get(ok); routes.delete(ok); }
+    if (routes.size >= ROUTE.keep) { let ok = null, ot = Infinity; for (const [k, R] of routes) { const u = R.used > now ? -Infinity : R.used; if (u < ot) { ot = u; ok = k; } } old = routes.get(ok); routes.delete(ok); }
     F = old ?? spare.pop() ?? makeField(t => t === '#' || t === 'v', 160, 'route'); F.t = -99; F.jit = undefined; F.srcC = F.srcR = -99; routes.set(key, F);   // 2026-11-28：方框 80 → 160（目標在 80 格外時算不到路線，機體只好走直線撞牆）
   }
   F.used = now;
@@ -147,7 +153,10 @@ export function routeDir(key, now, fx, fz, tx, tz) {
   // 重算：地形變了（gridVer）、目標換格子（最多每 0.3 秒）、保險最久 3 秒
   // 保險的那 3 秒每份錯開一點（2026-12-08：同一波出生的單位原本會在同一幀一起重算，大混戰卡一下）
   F.jit ??= [...String(key)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 1000 / 1000;
-  if (F.mapG !== grid || F.mapW !== W || F.mapH !== H || F.ver !== gridVer || now < F.t || ((c !== F.srcC || r !== F.srcR) && now - F.t > 0.3) || now - F.t > 3 + F.jit) {
+  const must = F.mapG !== grid || F.mapW !== W || F.mapH !== H || F.srcC === -99;   // 換了地圖 / 從來沒算過：一定要算
+  if (must || F.ver !== gridVer || now < F.t || ((c !== F.srcC || r !== F.srcR) && now - F.t > 0.3) || now - F.t > 3 + F.jit) {
+    if (!must && bud <= 0) { PATH_STAT.skip++; return F.dirAt(fx, fz); }
+    bud--;
     F.mapG = grid; F.mapW = W; F.mapH = H; F.ver = gridVer; F.srcC = c; F.srcR = r; F.t = now;
     const t0 = performance.now(); F.compute(c, r); PATH_STAT.ms += performance.now() - t0; PATH_STAT.n++;
   }

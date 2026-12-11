@@ -573,9 +573,11 @@ function infStep(dt) {
   if ((infStep.pT = (infStep.pT ?? 0) - dt) <= 0) { infStep.pT = 0.5; infPanel(); }
 }
 // ---------- 戰壕防線測試場（2026-12-08，純觀戰）----------
-// 藍軍只有步兵：前線 6 隊、後線 4 隊守在左邊兩道戰壕（不往前推），每 LINE.reinf 秒補一隊（最多 LINE.squads 隊，先補人少的那段）
+// 藍軍只有步兵：前線 LINE.front 隊、後線 LINE.rear 隊守在左邊兩道戰壕（不往前推），每 LINE.reinf 秒補一隊（最多 LINE.squads 隊，先補人少的那段）
+// 2026-12-11 大軍：步兵 10 隊 → 40 隊開場、最多 60 隊、每 4 秒補 2 隊；紅軍機體也加多（開場 14 → 38、每 22 秒一波 16 台、最多 22 → 55 台）
+//   150 秒左右：每擊毀一台機體死約 26 個步兵（舊版約 32），步兵慢慢被消耗但守得住；整幀約 9.5 毫秒（隱藏的窗格，含繪圖）
 // 紅軍從右邊衝：開場 LINE.first 台雜魚 + 一台配裝很差的王牌（LINE_ACE）；之後每 LINE.every 秒一波 LINE.wave 台（場上最多 LINE.cap 台）；王牌被打掉 LINE.aceBack 秒後再來一台
-const LINE = { first: 14, wave: 6, every: 30, cap: 22, aceBack: 30, reinf: 15, squads: 12,
+const LINE = { first: 38, wave: 16, every: 22, cap: 55, aceBack: 30, reinf: 4, reinfN: 2, squads: 60, front: 24, rear: 16,
   units: ['jeep', 'jeep', 'ifv', 'ifv', 'tank', 'atgm', 'trooper', 'trooper', 'brawler', 'scout', 'bazooka', 'mortar'] };
 // 配裝很差的王牌：輕軀幹、鏡面裝甲（怕實彈）、狙擊槍（一發一發，打不到散開的人）、光束劍、直射飛彈（鎖不到步兵）、右背空著
 const LINE_ACE = { name: '雜牌王牌', faction: 'base', head: 'std', core: 'light', legs: 'biped', armL: 'saber', armR: 'sniper', backL: 'missile', backR: null,
@@ -606,7 +608,7 @@ function startInfantryLine(kit = null) {
   cqCam.free = true; cqCam.x = -LINE_ARENA.W / 2 + 50; cqCam.z = 0; cqCam.zoom = 1.5; cqCam.chase = false;
   document.querySelector('#watch .whint').textContent = '拖曳 / WASD 移動鏡頭・滾輪縮放・Esc 暫停';
   $('cqCamBar').classList.add('hidden');
-  startInfantry(LINE_ARENA, { defend: 'blue', front: 6, rear: 4 });
+  startInfantry(LINE_ARENA, { defend: 'blue', front: LINE.front, rear: LINE.rear });
   line = { t: LINE.every, rT: LINE.reinf, waves: 1, aces: 0, aceT: 0, ace: null, killed: 0, kit: kit ?? LINE_ACE };
   for (let i = 0; i < LINE.first; i++) lineSpawn(LINE.units[i % LINE.units.length], (i / (LINE.first - 1) - 0.5) * (LINE_ARENA.H - 20));
   lineAce();
@@ -622,7 +624,7 @@ function lineStep(dt) {
     for (let i = 0; i < LINE.wave && red.length + i < LINE.cap; i++) lineSpawn(LINE.units[Math.floor(Math.random() * LINE.units.length)]);
   }
   if (line.ace && !line.ace.alive && (line.aceT += dt) > LINE.aceBack) lineAce();
-  if ((line.rT -= dt) <= 0) { line.rT = LINE.reinf; reinforceInfantry('blue', 1, true, LINE.squads); }
+  if ((line.rT -= dt) <= 0) { line.rT = LINE.reinf; reinforceInfantry('blue', LINE.reinfN, true, LINE.squads); }
   if ((lineStep.pT = (lineStep.pT ?? 0) - dt) <= 0) {
     lineStep.pT = 0.5;
     const I = infInfo(), A = line.ace;
@@ -637,7 +639,8 @@ function lineStep(dt) {
 //   每 ASSAULT.every 秒紅軍補 ASSAULT.wave 隊（最多 ASSAULT.red 隊）、藍軍補 1 隊（最多 ASSAULT.blue 隊）
 //   火力支援（infantry.js ART）：紅軍開場砲擊 ASSAULT.barrage 秒、之後每 ASSAULT.barrageEvery 秒再打 ASSAULT.barrage2 秒，跳掩體時丟煙；
 //   藍軍有鐵絲網（前線前面，留缺口）、看到敵兵在無人地帶就叫阻絕射擊
-const ASSAULT = { front: 5, rear: 3, start: 12, wave: 3, every: 15, red: 18, blue: 10, barrage: 30, barrageEvery: 60, barrage2: 12 };
+// 2026-12-11 大軍：守方 8 → 48 隊開場（最多 60）、攻方 12 → 50 隊開場、每波 3 → 10 隊（最多 100 隊）；守方每波補 3 隊
+const ASSAULT = { front: 30, rear: 18, start: 50, wave: 10, every: 12, red: 100, blue: 60, blueWave: 3, barrage: 30, barrageEvery: 60, barrage2: 12 };
 let assault = null;
 function startInfantryAssault() {
   resetWorld(ASSAULT_ARENA);
@@ -661,7 +664,7 @@ function assaultStep(dt) {
   if ((assault.t -= dt) <= 0) {
     assault.t = ASSAULT.every; assault.waves++;
     reinforceInfantry('red', ASSAULT.wave, 'assault', ASSAULT.red);
-    reinforceInfantry('blue', 1, true, ASSAULT.blue);
+    reinforceInfantry('blue', ASSAULT.blueWave, true, ASSAULT.blue);
   }
   if ((assault.bT -= dt) <= 0) { assault.bT = ASSAULT.barrageEvery; startBarrage(ASSAULT.barrage2); }
   if ((assaultStep.pT = (assaultStep.pT ?? 0) - dt) <= 0) {
