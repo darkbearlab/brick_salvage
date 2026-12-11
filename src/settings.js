@@ -15,6 +15,7 @@ import { LIVE_VIEWS, VIEW_NAMES, setViewMode, setViewSens, setViewSmooth, turnin
 import { BAL } from './parts.js';
 import { autoCfg, setAuto } from './autolock.js';
 import { VOL, setVol } from './audio.js';
+import { setCrowd } from './civilians.js';
 
 const KEY = 'bricksalvage.gfx';
 // 每一項：選項（值、顯示文字）、說明（花在哪）
@@ -31,11 +32,12 @@ const ITEMS = [
   { k: 'dio', name: '模型桌效果', opts: [[true, '開'], [false, '關']], note: '四角模糊、暗角、調色（O 鍵也能切）' },
   { k: 'grade', name: '地圖調色', opts: [[true, '開'], [false, '關']], note: '每種地圖一套色調（黃昏偏暖、夜裡偏紫、沙塵暴偏黃）+ 淡淡的暗角；幾乎不花效能' },
   { k: 'grain', name: '膠片顆粒', opts: [[true, '開'], [false, '關']], note: '畫面上一層很細的雜訊顆粒；幾乎不花效能' },
+  { k: 'crowd', name: '路人數量', opts: [['flood', '逃難潮'], ['many', '多'], ['few', '少']], note: '城市裡逃難的人車：逃難潮同時最多約 1600 人、一直從建築裡湧出來；人越多越吃 CPU；下一場生效' },
 ];
 const PRESETS = {
-  high: { name: '高', v: { scale: 1, msaa: 4, shadow: 2048, tone: true, surf: true, bloom: true, lights: true, haze: 2, hfog: true, dio: true, grade: true, grain: true } },
-  mid: { name: '中', v: { scale: 1, msaa: 2, shadow: 1024, tone: true, surf: true, bloom: true, lights: true, haze: 1, hfog: true, dio: true, grade: true, grain: false } },
-  low: { name: '低', v: { scale: 0.7, msaa: 0, shadow: 1024, tone: true, surf: false, bloom: false, lights: false, haze: 0, hfog: true, dio: false, grade: true, grain: false } },
+  high: { name: '高', v: { scale: 1, msaa: 4, shadow: 2048, tone: true, surf: true, bloom: true, lights: true, haze: 2, hfog: true, dio: true, grade: true, grain: true, crowd: 'flood' } },
+  mid: { name: '中', v: { scale: 1, msaa: 2, shadow: 1024, tone: true, surf: true, bloom: true, lights: true, haze: 1, hfog: true, dio: true, grade: true, grain: false, crowd: 'many' } },
+  low: { name: '低', v: { scale: 0.7, msaa: 0, shadow: 1024, tone: true, surf: false, bloom: false, lights: false, haze: 0, hfog: true, dio: false, grade: true, grain: false, crowd: 'few' } },
 };
 const S = { ...PRESETS.high.v, perf: false };
 try {
@@ -45,6 +47,11 @@ try {
     const base = Object.values(PRESETS).find(P => Object.keys(P.v).every(k => k === 'grade' || k === 'grain' || k === 'dio' || !(k in saved) || saved[k] === P.v[k]));
     if (!('grade' in saved)) saved.grade = base ? base.v.grade : true;
     if (!('grain' in saved)) saved.grain = base ? base.v.grain : false;
+  }
+  // 2026-12-11 加的「路人數量」：舊存檔照它對得上的預設（高 = 逃難潮、中 = 多、低 = 少），對不上就「多」
+  if (!('crowd' in saved)) {
+    const base = Object.values(PRESETS).find(P => Object.keys(P.v).every(k => k === 'crowd' || k === 'dio' || !(k in saved) || saved[k] === P.v[k]));
+    saved.crowd = base ? base.v.crowd : 'many';
   }
   Object.assign(S, saved);
 } catch { /* 讀不到就用預設 */ }
@@ -77,6 +84,7 @@ function apply(k) {
   if (all || k === 'surf') setSurface(S.surf !== false);
   if (all || k === 'grade') setGradeOn(S.grade !== false);
   if (all || k === 'grain') setGrain(!!S.grain);
+  if (all || k === 'crowd') setCrowd(S.crowd);
   if (k === 'dio') setDiorama(S.dio);
   if (all || k === 'perf') setPerfPanel(S.perf);
 }
